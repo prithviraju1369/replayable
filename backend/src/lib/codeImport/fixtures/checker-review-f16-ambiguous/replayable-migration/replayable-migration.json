@@ -1,0 +1,24 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "javascript", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [ { "id": "open", "title": "Open the shop", "steps": [ { "open": "{{BASE_URL}}/", "src": "features/step_definitions/steps.js:7" } ] } ],
+  "tests": [
+    { "id": "features-cart-adding-a-product", "title": "Adding a product",
+      "from": [ { "file": "features/cart.feature", "test": "Adding a product" } ],
+      "steps": [
+        { "use": "open", "src": "features/cart.feature:4" },
+        { "click": { "css": "#add" }, "src": ["features/cart.feature:5", "features/step_definitions/steps.js:11"] },
+        { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": ["features/cart.feature:6", "features/step_definitions/steps.js:23"] }
+      ] },
+    { "id": "features-cart-adding-by-size", "title": "Adding a product by its size",
+      "from": [ { "file": "features/cart.feature", "test": "Adding a product by its size" } ],
+      "steps": [
+        { "use": "open", "src": "features/cart.feature:9" },
+        { "click": { "css": "#size-3" }, "src": ["features/cart.feature:10", "features/step_definitions/steps.js:19"] }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"bc727186120985dc","kit":3,"files":3,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":1,"explained":0,"otherTests":0,"otherFiles":0,"unused":1,"untied":0,"untiedAt":[],"missing":["features/step_definitions/steps.js:23 an assertion"],"differs":[{"at":"features/step_definitions/steps.js:19","how":"the step looks at a value, which the line and the names in it do not have"}],"checks":1,"conditional":0,"strange":0,"repo":"6253da30f9eefdec"}
+}

@@ -1,0 +1,33 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "codeceptjs", "language": "javascript", "part": "tests" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "tests-shop-adds-to-the-cart", "title": "Adding to the cart",
+      "from": [ { "file": "tests/shop_test.js", "test": "adds to the cart" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "tests/shop_test.js:4" },
+        { "type": "1", "into": { "css": "#qty" }, "src": "tests/shop_test.js:5" },
+        { "click": { "css": "#add" }, "src": "tests/shop_test.js:6" },
+        { "check": "text", "on": { "css": "#cartbadge" }, "contains": "1", "src": ["tests/shop_test.js:7", "pages/cart.js:5"] }
+      ] },
+    { "id": "tests-shop-adds-to-the-wishlist", "title": "Adding to the wishlist",
+      "from": [ { "file": "tests/shop_test.js", "test": "adds to the wishlist" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "tests/shop_test.js:11" },
+        { "click": { "css": "#wish" }, "src": "tests/shop_test.js:12" },
+        { "check": "text", "on": { "css": "#wishbadge" }, "contains": "1", "src": ["tests/shop_test.js:13", "pages/wishlist.js:5"] }
+      ] },
+    { "id": "tests-shop-adds-two-to-the-cart", "title": "Adding two to the cart",
+      "from": [ { "file": "tests/shop_test.js", "test": "adds two to the cart" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "tests/shop_test.js:17" },
+        { "type": "2", "into": { "css": "#qty" }, "src": "tests/shop_test.js:18" },
+        { "click": { "css": "#add" }, "src": "tests/shop_test.js:19" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"237db13d08e01d77","kit":3,"files":1,"testFiles":1,"tests":3,"converted":3,"leftOut":0,"assertions":2,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["pages/cart.js:5 an assertion"],"differs":[],"checks":2,"conditional":0,"strange":0,"repo":"f7566709569a1e1b"}
+}

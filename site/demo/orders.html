@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My orders · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <div class="section-title">
+    <h1>My orders</h1>
+    <a class="btn btn-secondary btn-small" href="/demo/files/orders.csv" download="my-orders.csv">Export as CSV</a>
+  </div>
+  <div class="toolbar">
+    <div class="field">
+      <label for="status-filter">Show</label>
+      <select id="status-filter">
+        <option value="">All orders</option><option>Placed</option><option>Shipped</option><option>Delivered</option><option>Returned</option>
+      </select>
+    </div>
+  </div>
+  <table class="data" id="orders-table">
+    <thead><tr><th>Order</th><th>Date</th><th>Status</th><th class="num">Total</th><th></th></tr></thead>
+    <tbody></tbody>
+    <tfoot><tr><td colspan="3"><b>Total of the orders shown</b></td><td class="num"><b id="orders-sum" data-testid="orders-sum"></b></td><td></td></tr></tfoot>
+  </table>
+  <p class="muted" id="orders-shown" style="margin-top:10px"></p>
+  <button class="btn btn-secondary" type="button" id="load-more">Load more orders</button>
+  <div id="order-detail" class="card" style="margin-top:18px" hidden></div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> filter by status, load more orders (five at a time), open an order with View, cancel a placed order (the browser asks you to confirm), export the list.</p>
+      <ol>
+        <li><b>Repeat while something is shown</b>: a block “repeat while ‘Load more orders’ is shown” that clicks it. Then check “Showing 12 of 12 orders”.</li>
+        <li><b>Once for each row</b>: a block that clicks View on every row and checks the detail says “Order”.</li>
+        <li><b>Totals</b>: click the totals of the rows → “what they add up to” and compare with “Total of the orders shown”.</li>
+        <li><b>Browser dialogs</b>: press Cancel order on a placed order and answer the question. Your answer (OK or Cancel) is recorded and replayed.</li>
+        <li><b>Only if</b>: “Only if ‘Cancel order’ is shown”, so the test works whether or not there is a placed order.</li>
+        <li><b>Filter</b>: choose Delivered and check that every status shown contains “Delivered”.</li>
+      </ol>
+      <span class="feat">Blocks: repeat, only if</span><span class="feat">Tables</span><span class="feat">Several values</span><span class="feat">Dialogs</span><span class="feat">Downloads</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  if (!D.requireUser()) return;
+  var HISTORY = [
+    ['AL-10412', '2026-11-02', 'Delivered', 81.97], ['AL-10388', '2026-10-21', 'Delivered', 129.00], ['AL-10350', '2026-10-05', 'Returned', 29.99],
+    ['AL-10311', '2026-09-28', 'Delivered', 15.99], ['AL-10297', '2026-09-14', 'Shipped', 57.98], ['AL-10240', '2026-08-30', 'Delivered', 9.99],
+    ['AL-10201', '2026-08-11', 'Delivered', 49.99], ['AL-10188', '2026-07-25', 'Returned', 7.99], ['AL-10150', '2026-07-02', 'Delivered', 179.00],
+    ['AL-10123', '2026-06-18', 'Delivered', 31.98], ['AL-10099', '2026-06-01', 'Placed', 23.98], ['AL-10045', '2026-05-09', 'Delivered', 45.97]
+  ].map(function (r) { return { order: r[0], date: r[1], status: r[2], total: r[3] }; });
+  var orders = D.read('demo_orders', []).concat(HISTORY).slice(0, 12);
+  var shown = 5;
+  var tbody = D.$('#orders-table tbody'), filter = D.$('#status-filter'), more = D.$('#load-more'), detail = D.$('#order-detail');
+  var CHIP = { Placed: 'chip-info', Shipped: 'chip-warn', Delivered: 'chip-ok', Returned: 'chip-bad', Cancelled: 'chip-bad' };
+
+  function render() {
+    var list = orders.filter(function (o) { return !filter.value || o.status === filter.value; });
+    var visible = list.slice(0, shown);
+    tbody.textContent = '';
+    visible.forEach(function (o) {
+      var actions = [D.el('button', { class: 'btn btn-secondary btn-small', type: 'button', text: 'View', onclick: function () { view(o); } })];
+      if (o.status === 'Placed') actions.push(D.el('button', { class: 'btn btn-danger btn-small', type: 'button', style: 'margin-left:6px', text: 'Cancel order', onclick: function () {
+        if (window.confirm('Cancel order ' + o.order + '? This cannot be undone.')) { o.status = 'Cancelled'; D.toast('Order ' + o.order + ' was cancelled'); }
+        else D.toast('Order ' + o.order + ' was kept');
+        render();
+      } }));
+      tbody.appendChild(D.el('tr', { 'data-testid': 'order-row' }, [
+        D.el('td', { text: o.order }), D.el('td', { text: o.date }),
+        D.el('td', {}, [D.el('span', { class: 'chip ' + (CHIP[o.status] || ''), 'data-testid': 'order-status', text: o.status })]),
+        D.el('td', { class: 'num', 'data-testid': 'order-total', text: D.money(o.total) }),
+        D.el('td', {}, actions)
+      ]));
+    });
+    var sum = visible.reduce(function (s, o) { return s + o.total; }, 0);
+    D.$('#orders-sum').textContent = D.money(Math.round(sum * 100) / 100);
+    D.$('#orders-shown').textContent = 'Showing ' + visible.length + ' of ' + list.length + ' orders';
+    more.hidden = visible.length >= list.length;
+  }
+  function view(o) {
+    detail.hidden = false;
+    detail.textContent = '';
+    detail.appendChild(D.el('h2', { style: 'margin-top:0', text: 'Order ' + o.order }));
+    detail.appendChild(D.el('p', { text: 'Placed on ' + o.date + '. Status: ' + o.status + '. Total ' + D.money(o.total) + '.' }));
+    detail.appendChild(D.el('button', { class: 'btn btn-secondary btn-small', type: 'button', text: 'Close', onclick: function () { detail.hidden = true; } }));
+  }
+  more.addEventListener('click', function () {
+    more.disabled = true; more.textContent = 'Loading…';
+    setTimeout(function () { shown += 5; more.disabled = false; more.textContent = 'Load more orders'; render(); }, 600);
+  });
+  filter.addEventListener('change', function () { shown = 5; render(); });
+  render();
+})();
+</script>
+</body>
+</html>

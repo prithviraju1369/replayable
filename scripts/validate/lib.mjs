@@ -1,0 +1,39 @@
+import { chromium } from 'playwright';
+import fs from 'fs'; import os from 'os'; import path from 'path'; import { spawn } from 'child_process';
+export const API=process.env.QA_API_URL||'http://localhost:5001', PLAT=new URL('../..',import.meta.url).pathname.replace(/\/$/,''), EXT=process.env.QA_EXTENSION_DIST||PLAT+'/../replayable-recorder/dist'; // QA_EXTENSION_DIST: a build somewhere else (a working copy of the extension)
+const dir=path.dirname(new URL(import.meta.url).pathname); const STATE=process.env.QA_VALIDATE_STATE||path.join(dir,'state.json');
+export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+export async function call(method,p,body,token,extra={}){const r=await fetch(API+'/api'+p,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{}),...extra},body:body===undefined?undefined:JSON.stringify(body)});let d={};try{d=await r.json()}catch{};return {...d,status:r.status,ok:r.ok,_raw:d};}
+export async function must(method,p,body,token){const r=await call(method,p,body,token);if(!r.ok)throw new Error(`${method} ${p} → ${r.status} ${JSON.stringify(r._raw).slice(0,300)}`);return r;}
+export function state(){return JSON.parse(fs.readFileSync(STATE,'utf8'));}
+export function saveState(s){fs.writeFileSync(STATE,JSON.stringify(s,null,1));}
+// Public demo sites use passwords that are in breach lists; Chrome's own "password found in a data
+// breach" prompt then blocks all input to the page in this automated browser. The test profile turns
+// that prompt off (it is the browser's feature, unrelated to the product under test).
+function testProfile(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qa-val-'));fs.mkdirSync(path.join(dir,'Default'),{recursive:true});fs.writeFileSync(path.join(dir,'Default','Preferences'),JSON.stringify({credentials_enable_service:false,profile:{password_manager_enabled:false,password_manager_leak_detection:false}}));return dir;}
+export async function launchExt(){const ctx=await chromium.launchPersistentContext(testProfile(),{channel:'chromium',headless:true,viewport:{width:1280,height:900},args:[`--disable-extensions-except=${EXT}`,`--load-extension=${EXT}`]});
+  const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker'); const s=state();
+  await sw.evaluate(async({api,key})=>{await chrome.storage.local.set({backendUrl:api,backendApiKey:key,openDashboardOnStop:false});},{api:API,key:s.orgKey});
+  const extId=new URL(sw.url()).host; const pop=await ctx.newPage(); await pop.goto(`chrome-extension://${extId}/popup.html`).catch(()=>{});
+  return {ctx,sw,pop,extId,send:(msg)=>pop.evaluate(m=>chrome.runtime.sendMessage(m),msg)};}
+export async function startRecording(x,page,title,projectId=state().projectId){const url=new URL(page.url());
+  const r=await x.pop.evaluate(async({projectId,title,origin})=>{const [tab]=await chrome.tabs.query({url:origin+'/*'});return chrome.runtime.sendMessage({type:'START_RECORDING',projectId,title,tabId:tab.id});},{projectId,title,origin:url.origin});
+  if(!r?.ok) throw new Error('START_RECORDING: '+JSON.stringify(r)); await page.bringToFront(); await overlayReady(page); await sleep(1200); return r;}
+export async function overlayReady(page){await page.waitForSelector('#qa-capture-overlay',{state:'attached',timeout:20000});}
+export async function stopRecording(x,page){await sleep(2600);const r=await x.send({type:'STOP_RECORDING'});await sleep(2500);const st=await x.sw.evaluate(()=>chrome.storage.local.get(['sessionState']));return {stop:r,sessionId:st.sessionState?.sessionId};}
+// The toolbar's menu has two ways to check ("Something on the page", "The whole page") and three tools. The full panels the menu used to list (Element has…, Values…, Remember a value…) are opened by their kind through the extension itself: these scripts drive every rule of them.
+const LEGACY_CHECKS=[['Element has','element-has'],['Values','list'],['Remember a value','remember'],['Text is on the page','text-visible'],['Element is visible','element-visible'],['Page address or title','url-contains'],['Page is healthy','page-health'],['Looks the same as last time','looks-same'],['Page is accessible','accessible']];
+export async function addCheck(page,label){const legacy=LEGACY_CHECKS.find(([l])=>String(label).startsWith(l));
+  if(legacy){const pop=page.context().pages().find(pg=>pg.url().startsWith('chrome-extension://')&&pg.url().includes('popup.html'));if(!pop)throw new Error('the extension\'s page is not open');const r=await pop.evaluate(kind=>chrome.runtime.sendMessage({type:'START_CHECK',kind}),legacy[1]);if(!r||!r.ok)throw new Error('START_CHECK '+legacy[1]+': '+JSON.stringify(r));await sleep(400);return;}
+  await page.locator('#qa-capture-overlay button',{hasText:'+ Add check'}).click();await page.locator('#qa-capture-overlay [role=menuitem]',{hasText:label}).click();await sleep(400);}
+// After a check is added from a panel the recorder is back to recording by itself (since 2026-11-28): "Done" is pressed only when a check is still open, and no key is sent to the page (an Escape there would be recorded as a step).
+export async function finishCheck(page){const done=page.locator('#qa-capture-overlay button',{hasText:/^Done$/});if(await done.count())await done.first().click();else if(await page.locator('#qa-capture-overlay [role=dialog]').count())await page.keyboard.press('Escape');await sleep(300);}
+export async function getSession(sid,token=state().token){const s=await must('GET',`/sessions/${sid}`,undefined,token);return s.actions||s.session?.actions||[];}
+export function fmt(acts){return acts.map(a=>`${String(a.sequence).padStart(2)} ${a.action_type.padEnd(26)} ${(a.locator_value_1||'').slice(0,46).padEnd(46)} ${(a.value||'').replace(/\s+/g,' ').slice(0,60)}`).join('\n');}
+export async function waitRun(runId,token=state().token,timeout=240000){const t=Date.now();for(;;){const r=await must('GET',`/runs/${runId}`,undefined,token);const run=r.run||r;if(run.status==='completed'||run.status==='failed'){const rr=await must('GET',`/runs/${runId}/results`,undefined,token);return {run,results:rr.results||[]};}if(Date.now()-t>timeout)throw new Error('run timeout '+run.status);await sleep(1500);}}
+export function summary(out){const by={};for(const r of out.results)by[r.status]=(by[r.status]||0)+1;const bad=out.results.filter(r=>r.status==='failed').map(r=>`    step ${r.sequence} ${(r.action_type||r.action_snapshot?.action_type||'')}: ${(r.error_message||'').split('\n')[0].slice(0,150)}`);return `${out.run.status} ${JSON.stringify(by)}${out.run.failure_reason?' reason='+out.run.failure_reason:''}${bad.length?'\n'+bad.join('\n'):''}`;}
+export async function runHosted(sid,body={}){const s=state();const r=await must('POST',`/sessions/${sid}/run`,{execution:'hosted',...body},s.token);const id=r.run?.id||r.runId||r.runs?.[0]?.id;return waitRun(id);}
+export function cli(args,env={}){return new Promise(res=>{const c=spawn(process.execPath,['--env-file='+PLAT+'/.env',PLAT+'/cli/src/index.js',...args],{cwd:PLAT,env:{...process.env,...env}});let out='';c.stdout.on('data',d=>out+=d);c.stderr.on('data',d=>out+=d);c.on('exit',code=>res({code,out}));});}
+export async function runCli(sid,extra=[]){const s=state();const r=await cli(['run',sid,'--worker-key',s.workerKey,'--api-url',API,'--evidence','device',...extra]);const m=r.out.match(/runs\/([0-9a-f-]{36})\/results/);const out=m?await waitRun(m[1]):{run:{status:'?'},results:[]};return {...out,code:r.code,log:r.out};}
+export async function runBrowser(x,sid){let r=await x.send({type:'START_BROWSER_RUN',sessionId:sid});if(r?.needsConfirm)r=await x.send({type:'START_BROWSER_RUN',sessionId:sid,confirmedHosts:r.hosts});if(!r?.runId)throw new Error('START_BROWSER_RUN '+JSON.stringify(r));return waitRun(r.runId);}
+export async function setBug(name=''){await fetch((process.env.QA_FIXTURE_URL||'http://localhost:8940')+'/__bug?set='+name);}

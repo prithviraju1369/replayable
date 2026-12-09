@@ -1,0 +1,717 @@
+import { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { wordsLocators, type WordsKind } from '../lib/wordsLocators';
+import { Select, useDialog } from '../ui';
+import { stepLabel, plainStep, scrollValue } from '../lib/stepLabels';
+import { useProjectTests } from './RunTestEditor';
+import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf, type BlockSpec } from './BlockEditor';
+import { plainTarget } from '../lib/stepLabels';
+import { compareSentence } from '../lib/stepWords.js';
+import { ValueTerms } from './ValueTerms';
+import { COMPARE_IT_OPS, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
+import { BrowserStepFields, browserStepProblem, startSpec, type Spec as BrowserSpec } from './BrowserStepEditor';
+import { RequestPicker } from './RequestPicker';
+import { beforeFirstPage } from '../lib/firstPage';
+
+// 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
+type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
+type LocatorType = 'words' | 'css' | 'xpath';
+
+interface Props {
+  /** The test's project and its own id: for "Run another test's steps". */
+  projectId?: string | null;
+  sessionId?: string | null;
+  actions: { id: string; sequence: number; action_type: string; value?: string | null; url?: string | null; locator_value_1?: string | null; locator_value_2?: string | null; locator_value_3?: string | null }[];
+  /** the test's last run: its requests are offered to pick a forced answer's address from */
+  lastRunId?: string | null;
+  /** the time zone of the test's environment (BROWSER_TIMEZONE), for a time the page's clock is set to */
+  timeZone?: string | null;
+  afterSequence: number | null;
+  onConfirm: (afterSequence: number | null, action: any) => Promise<void>;
+  onClose: () => void;
+  /** "Compare it with another value": the names the step it was opened from remembers (the dialog is set to a comparison) */
+  compare?: { names: string[] } | null;
+  /** the default environment's variables that are not secret: an "only if" may look at them */
+  environmentNames?: string[];
+}
+
+// The usability review of 2026-12-06 (B1, F16): the commonest thing a tester adds, a check of what the
+// page shows, is the first entry, in the recorder's words; the kinds a developer uses are under
+// "Advanced", each with one line that says what it is for.
+const ACTION_TYPES: { value: ActionType; label: string; /** under "Advanced": what it is for, in one line */ example?: string }[] = [
+  { value: 'check', label: 'Check something on the page' },
+  { value: 'wait', label: 'Wait' },
+  { value: 'navigate', label: 'Open a page' },
+  { value: 'wait-for-url', label: 'Wait until a page opens' },
+  { value: 'click', label: 'Click' },
+  { value: 'fill', label: 'Type into a field' },
+  { value: 'select', label: 'Choose from a list' },
+  { value: 'hover', label: 'Point at something' },
+  { value: 'press', label: 'Press a key' },
+  { value: 'scroll', label: 'Scroll' },
+  { value: 'history', label: 'Reload the page, go back or forward' },
+  { value: 'set-offline', label: 'Go offline or back online' },
+  { value: 'run-test', label: "Run another test's steps" },
+  { value: 'element', label: 'Scroll to something, put the cursor in it, set its value…' },
+  { value: 'block', label: 'A block: repeat steps, or run them only if…', example: 'For example: close a pop-up only if it is shown, or add three items with the same steps.' },
+  { value: 'force-response', label: 'Pretend the server answers something', example: 'For example: see what the page shows when the server answers with an error.' },
+  { value: 'email', label: 'Wait for an email', example: 'For example: read the sign-up code your site sends, to type it in the next step.' },
+  { value: 'api-call', label: 'Ask a server directly (API)', example: 'For example: make the order the test needs before it starts, without clicking through the shop.' },
+  { value: 'db-query', label: 'Look something up in a database', example: 'For example: see that the order just placed is really in the orders table.' },
+  { value: 'browser', label: 'Set something in the browser: cookie, storage, window, clock, place, tab', example: 'For example: set a cookie so the cookie banner does not show.' },
+  { value: 'assert-browser', label: 'Check a cookie, a stored value or the tabs', example: 'For example: check that signing in stored a cookie.' },
+];
+const exampleOf = (t: ActionType) => ACTION_TYPES.find(x => x.value === t)?.example || null;
+
+// "Check something on the page": what must be true, in the words of the recorder's check card. Each
+// becomes a step the recorder itself saves (lib/stepWords.js says how it reads), never a kind of its own.
+type CheckKind = 'says' | 'notSays' | 'address' | 'title' | 'thing';
+const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder: string; missing: string }[] = [
+  { value: 'says', label: 'The page says…', field: 'The words the page should show', placeholder: 'Thank you for your order!', missing: 'Write the words the page should show' },
+  { value: 'notSays', label: 'The page does not say…', field: 'The words the page should not show', placeholder: 'Something went wrong', missing: 'Write the words the page should not show' },
+  { value: 'address', label: 'The page address contains…', field: 'A part of the page address', placeholder: '/cart', missing: 'Write a part of the page address, such as /cart' },
+  { value: 'title', label: 'The page title is…', field: 'The page title (the name on the browser tab)', placeholder: 'Your cart', missing: 'Write the page title, as the browser tab shows it' },
+  { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
+];
+type ThingRule = 'shown' | 'says' | 'contains';
+
+// The first is what a person who does not write selectors uses: the words they see on the page.
+// The other two sit under "More choices" (review 2026-12-07): a person who does not write locators never meets them.
+const LOCATOR_TYPES: { value: LocatorType; label: string }[] = [
+  { value: 'words', label: 'Its words, as the page shows them' },
+  { value: 'css', label: 'A CSS locator' },
+  { value: 'xpath', label: 'An XPath locator' },
+];
+const LOCATOR_TIP = 'A locator is how a program finds something on a page (also called a selector). Use it only when the words on it are not enough.';
+
+/** A step in a list to choose from, as it reads on the test page: "6 Check that the address contains /inventory.html". */
+export function stepOption(a: { sequence: number; action_type: string | null }, timeZone: string | null = null): string {
+  const s = plainStep(a as any, { timeZone });
+  return `${a.sequence} ${s.length > 60 ? `${s.slice(0, 59)}…` : s}`;
+}
+
+// Playwright key names, the form the recorder stores for `press` steps.
+const COMMON_KEYS = ['Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, environmentNames = [], timeZone = null }: Props) {
+  const [afterSeq, setAfterSeq] = useState<string>(initialAfter != null ? String(initialAfter) : 'end');
+  const [actionType, setActionType] = useState<ActionType>(compare ? 'compare' : 'check');
+  // "Check something on the page"
+  const [checkKind, setCheckKind] = useState<CheckKind>('says');
+  const [checkText, setCheckText] = useState('');
+  const [thingWords, setThingWords] = useState('');
+  const [thingRule, setThingRule] = useState<ThingRule>('shown');
+  const [thingValue, setThingValue] = useState('');
+  // "Compare it with another value": the remembered value, how it compares, and what it should be.
+  const remembered = comparableInTest(actions);
+  const [compareLeft, setCompareLeft] = useState<string>(compare?.names[0] ?? '');
+  const [compareOp, setCompareOp] = useState('equals');
+  const [compareTerms, setCompareTerms] = useState<Term[]>([]);
+  // Where the comparison goes follows what it uses, until the person chooses a place.
+  const [placeChosen, setPlaceChosen] = useState(false);
+  const compareUses = namesUsed(compareLeft, compareTerms);
+  // (never before the step it was opened from: that step may remember the value again)
+  const comparePlace = Math.max(initialAfter ?? 0, placeAfter(compareUses, remembered) ?? 0) || null;
+  const shownAfter = actionType === 'compare' && !placeChosen && comparePlace != null ? String(comparePlace) : afterSeq;
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
+  const [duration, setDuration] = useState('1');
+  const [url, setUrl] = useState('');
+  const [locatorType, setLocatorType] = useState<LocatorType>('words');
+  // "More choices" of a form that finds something: another way to find it than by its words.
+  const [moreWays, setMoreWays] = useState(false);
+  const [selector, setSelector] = useState('');
+  const [fillValue, setFillValue] = useState('');
+  const [key, setKey] = useState('Enter');
+  const [customKey, setCustomKey] = useState('');
+  const [urlPattern, setUrlPattern] = useState('');
+  const [scrollDir, setScrollDir] = useState<'down' | 'up'>('down');
+  const [scrollAmount, setScrollAmount] = useState('300');
+  const [offline, setOffline] = useState<'on' | 'off'>('on');
+  const [historyMove, setHistoryMove] = useState<'reload' | 'back' | 'forward'>('reload');
+  const [apiMethod, setApiMethod] = useState('GET');
+  const [apiUrl, setApiUrl] = useState('');
+  const [otherTest, setOtherTest] = useState('');
+  const [forcedPattern, setForcedPattern] = useState('');
+  const [forcedStatus, setForcedStatus] = useState('500');
+  const [forcedMethod, setForcedMethod] = useState('');
+  const [dbQuery, setDbQuery] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailKeep, setEmailKeep] = useState<'code' | 'link' | 'none'>('code');
+  // A block holds steps that are already in the test: from one of them to another.
+  const [block, setBlock] = useState<BlockSpec>({ kind: 'repeat', times: 3 });
+  const [blockSelector, setBlockSelector] = useState('');
+  const [blockFrom, setBlockFrom] = useState<string>(actions.length ? String(actions[actions.length - 1].sequence) : '');
+  const [blockTo, setBlockTo] = useState<string>(actions.length ? String(actions[actions.length - 1].sequence) : '');
+  const tests = useProjectTests(actionType === 'run-test' ? projectId : null, sessionId);
+  const [browserSpec, setBrowserSpec] = useState<BrowserSpec>({});
+  const browserKind = actionType === 'browser' || actionType === 'element' || actionType === 'assert-browser' ? actionType : null;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const resolvedAfter = shownAfter === 'end'
+    ? (actions.length > 0 ? actions[actions.length - 1].sequence : null)
+    : (shownAfter === 'start' ? null : Number(shownAfter));
+  const compareProblem = actionType === 'compare'
+    ? (!compareLeft ? 'Choose the value to compare.' : termsProblem(compareTerms, true) || tooManyValues(compareTerms.length) || placeProblem(resolvedAfter, compareUses, remembered))
+    : null;
+  // What an "only if" may look at: values remembered before the block's first step, then the environment's.
+  const blockStart = Number(blockFrom);
+  const blockNames = conditionNames(remembered.filter(r => r.sequence < blockStart).map(r => r.name), environmentNames);
+
+  // How the step finds its element: by the words a person sees (made into the selectors a
+  // run replays), or by a selector typed here.
+  const found = (kind: WordsKind) => (locatorType === 'words'
+    ? { locatorType: 'xpath', locatorValues: wordsLocators(kind, selector) }
+    : { locatorType, locatorValues: [selector.trim()] });
+  const missing = locatorType === 'words' ? 'Say the words on it, as the page shows them' : 'Write the locator';
+
+  // The check as the step it becomes; `problem` when a field is still empty.
+  function checkStep(): { action?: { actionType: string; locatorType?: string; locatorValues?: string[]; value: string }; problem?: string } {
+    if (checkKind === 'thing') {
+      const words = thingWords.replace(/\s+/g, ' ').trim(), value = thingValue.trim();
+      if (!words) return { problem: 'Write the words on it, as the page shows them' };
+      if (thingRule !== 'shown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
+      const rule = thingRule === 'shown' ? { kind: 'state', name: 'visible' } : { kind: 'text', op: thingRule === 'says' ? 'equals' : 'contains', value };
+      return { action: { actionType: 'assert-element-has', locatorType: 'xpath', locatorValues: wordsLocators('anything', words), value: JSON.stringify({ target: `“${words}”`, rules: [rule] }) } };
+    }
+    const text = checkText.replace(/\s+/g, ' ').trim();
+    if (!text) return { problem: CHECK_KINDS.find(k => k.value === checkKind)!.missing };
+    if (checkKind === 'says') return { action: { actionType: 'assert-text-visible', value: text } };
+    if (checkKind === 'notSays') return { action: { actionType: 'assert-text-not-visible', value: text } };
+    if (checkKind === 'address') return { action: { actionType: 'assert-url-contains', value: text } };
+    return { action: { actionType: 'assert-page', value: JSON.stringify({ what: 'title', op: 'equals', value: text }) } };
+  }
+  const checkMade = actionType === 'check' ? checkStep().action : undefined;
+
+  function buildAction(): { actionType: string; url?: string; locatorType?: string; locatorValues?: string[]; value?: string } | null {
+    switch (actionType) {
+      case 'check': {
+        const made = checkStep();
+        if (!made.action) { setError(made.problem || 'Say what should be true'); return null; }
+        return made.action;
+      }
+      case 'wait': {
+        const ms = Math.round(parseFloat(duration) * 1000);
+        if (isNaN(ms) || ms <= 0) { setError('Say how many seconds to wait'); return null; }
+        return { actionType: 'wait', value: String(ms) };
+      }
+      case 'navigate': {
+        if (!url.trim()) { setError('Type the address of the page'); return null; }
+        return { actionType: 'navigate', url: url.trim() };
+      }
+      case 'click':
+      case 'hover': {
+        if (!selector.trim()) { setError(missing); return null; }
+        return { actionType, ...found('control') };
+      }
+      case 'fill': {
+        if (!selector.trim()) { setError(locatorType === 'words' ? 'Say the field\'s label or placeholder, as the page shows it' : 'Write the locator'); return null; }
+        return { actionType: 'fill', ...found('field'), value: fillValue };
+      }
+      case 'select': {
+        // The option as the list shows it. The list itself: by its label, or (most lists
+        // have none) as the one list on the page that offers that option.
+        if (!fillValue.trim()) { setError('Say which option to choose, as the list shows it'); return null; }
+        if (locatorType !== 'words' && !selector.trim()) { setError('Write the locator'); return null; }
+        return { actionType: 'select', ...(locatorType === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators('list', selector, fillValue) } : { locatorType, locatorValues: [selector.trim()] }), value: fillValue.trim() };
+      }
+      case 'wait-for-url': {
+        // Path only, `*` for one changing segment (an id): "/orders/*".
+        let pattern = urlPattern.trim();
+        try { if (/^https?:\/\//i.test(pattern)) pattern = new URL(pattern).pathname; } catch { /* keep what was typed */ }
+        if (!pattern.startsWith('/')) { setError('Enter the path the page should reach, starting with /'); return null; }
+        return { actionType: 'wait-for-url', value: pattern };
+      }
+      case 'press': {
+        const k = key === '_custom' ? customKey.trim() : key;
+        if (!k) { setError('Key is required'); return null; }
+        // With a selector the key goes to that element; without, to the page.
+        return selector.trim()
+          ? { actionType: 'press', ...found('control'), value: k }
+          : { actionType: 'press', value: k };
+      }
+      case 'scroll': {
+        // By so many pixels from where the page stands (`by`, desktop app 1.1.39). A scroll stored
+        // before it was written goes to the top, as it always has (lib/stepLabels.ts scrollMade).
+        return { actionType: 'scroll', value: scrollValue(scrollDir, scrollAmount) };
+      }
+      case 'browser': case 'assert-browser': case 'element': {
+        if (actionType === 'element' && !selector.trim()) { setError(missing); return null; }
+        const problem = browserStepProblem(actionType, browserSpec);
+        if (problem) { setError(problem); return null; }
+        return { actionType, ...(actionType === 'element' ? found(browserSpec.do === 'click' ? 'control' : 'field') : {}), value: JSON.stringify(browserSpec) };
+      }
+      case 'set-offline': return { actionType: 'set-offline', value: offline };
+      case 'history': return { actionType: 'history', value: historyMove };
+      case 'email': {
+        const remember = emailKeep === 'code' ? [{ name: 'CODE', from: 'body', pattern: '\\b\\d{4,8}\\b' }] : emailKeep === 'link' ? [{ name: 'LINK', from: 'link', contains: '' }] : [];
+        return { actionType: 'email', value: JSON.stringify({ mailbox: '{{MAILBOX}}', to: '{{UNIQUE_EMAIL}}', subject: emailSubject.trim(), withinSeconds: 60, checks: [], remember }) };
+      }
+      case 'db-query': {
+        if (!dbQuery.trim()) { setError('Write the query to ask the database'); return null; }
+        return { actionType: 'db-query', value: JSON.stringify({ connection: '{{DATABASE_URL}}', query: dbQuery, write: false, checks: [], remember: [] }) };
+      }
+      case 'force-response': {
+        const pattern = forcedPattern.trim();
+        if (!pattern) { setError('Say which address the page asks for: a path such as /api/orders*, or a full address'); return null; }
+        const code = Number(forcedStatus);
+        if (!(Number.isInteger(code) && code >= 200 && code <= 599)) { setError('The answer code is a number from 200 to 599 (200 is fine, 404 not found, 500 a server error)'); return null; }
+        return { actionType: 'force-response', value: JSON.stringify({ urlPattern: pattern, method: forcedMethod, answer: 'respond', status: code, body: '', headers: {} }) };
+      }
+      case 'run-test': {
+        const picked = (tests || []).find(t => t.id === otherTest);
+        if (!picked) { setError('Choose the test whose steps should run here'); return null; }
+        return { actionType: 'run-test', value: JSON.stringify({ sessionId: picked.id, title: picked.title }) };
+      }
+      case 'compare': {
+        if (compareProblem) { setError(compareProblem); return null; }
+        return { actionType: 'assert-compare', value: JSON.stringify(compareSpecOf(compareLeft, compareOp, compareTerms)) };
+      }
+      case 'api-call': {
+        const address = apiUrl.trim();
+        if (!address) { setError('Enter the address to call: in full (https://…), or a path on your site such as /api/orders'); return null; }
+        if (!/^(https?:\/\/|\/|\{\{)/i.test(address)) { setError('The address starts with https://, with / for a path on your site, or with a variable such as {{BASE_URL}}'); return null; }
+        return { actionType: 'api-call', value: JSON.stringify({ method: apiMethod, url: address, as: 'browser', headers: {}, body: null, checks: [], remember: [] }) };
+      }
+      default: return null;
+    }
+  }
+
+  // A block is two steps: its end goes in first (after the last step it holds), then its
+  // start (before the first), so the numbers the second one counts from are still right.
+  async function addBlock() {
+    setError('');
+    const problem = blockProblem(block, blockSelector);
+    if (problem) { setError(problem); return; }
+    const from = Number(blockFrom), to = Number(blockTo);
+    if (!actions.length || !Number.isFinite(from) || !Number.isFinite(to)) { setError('A block holds steps that are already in the test: add those first'); return; }
+    if (to < from) { setError('The last step the block holds comes after the first'); return; }
+    const before = actions.filter(a => a.sequence < from).map(a => a.sequence);
+    const byElement = block.kind !== 'repeat' && (block.when === 'shown' || block.when === 'notShown');
+    // An "only if" on a remembered value starts after the step that remembers it.
+    const late = block.kind === 'if' && block.when === 'value' ? placeProblem(before.length ? Math.max(...before) : null, namesUsed(conditionName(block), block.terms || []), remembered, 'This block') : null;
+    if (late) { setError(late); return; }
+    setSaving(true);
+    try {
+      await onConfirm(to, { actionType: 'block-end' });
+      await onConfirm(before.length ? Math.max(...before) : null, { actionType: 'block-start', value: JSON.stringify(blockToSave(block)), ...(byElement ? { locatorType: /^(\/|\(\/|\.\/)/.test(blockSelector.trim()) ? 'xpath' : 'css', locatorValues: [blockSelector.trim()] } : {}) });
+      onClose();
+    } catch (err: any) { setError(err.message || 'Failed to add the block'); setSaving(false); }
+  }
+
+  async function handleConfirm() {
+    if (actionType === 'block') return addBlock();
+    setError('');
+    const action = buildAction();
+    if (!action) return;
+    setSaving(true);
+    try {
+      await onConfirm(resolvedAfter, action);
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Failed to add step');
+      setSaving(false);
+    }
+  }
+
+  const needsLocator = actionType === 'element' || actionType === 'click' || actionType === 'fill' || actionType === 'select' || actionType === 'hover' || actionType === 'press';
+  const byWords = locatorType === 'words';
+  const whereLabel = actionType === 'select' ? (byWords ? 'The list\'s label (only if several lists offer that option)' : 'Locator of the list')
+    : actionType === 'fill' ? (byWords ? 'The field\'s label or placeholder' : 'Locator')
+      : actionType === 'press' ? (byWords ? 'The words on it (optional)' : 'Locator (optional)') : (byWords ? 'The words on it' : 'Locator');
+  const wherePlaceholder = byWords ? (actionType === 'fill' ? 'Username' : actionType === 'select' ? 'Sort by' : 'Add to cart') : locatorType === 'css' ? '#btn' : '';
+
+  return (
+    <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add step" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-md outline-none" onClick={e => e.stopPropagation()}>
+        <div className="px-6 py-4 border-b bg-raised rounded-t-xl flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Plus className="w-5 h-5 text-brand-600" />
+            <h3 className="text-lg font-semibold text-ink">Add step</h3>
+          </div>
+          <button onClick={onClose} className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" /></button>
+        </div>
+
+        {/* A refusal is of the fields as they were when "Add step" was pressed: a change to one takes it away. */}
+        <div className="px-6 py-5 space-y-4" onChange={() => { if (error) setError(''); }}>
+          {error && <div className="bg-danger-bg border border-danger-border text-danger-fg text-sm rounded-lg px-4 py-2">{error}</div>}
+
+          {actionType === 'compare' && <p className="text-sm text-ink" data-testid="compare-first-line">Say what {compareLeft || 'the value'} should be. Then press “Add step”.</p>}
+          {actionType !== 'compare' && <p className="text-sm text-ink" data-testid="add-step-first-line">Choose what the step does, fill in the rest, then press “Add step”.</p>}
+
+          <div className={actionType === 'block' ? 'hidden' : undefined}>
+            <label className="block text-xs font-medium text-muted mb-1">Where it goes</label>
+            <Select
+              value={shownAfter}
+              onChange={e => { setAfterSeq(e.target.value); setPlaceChosen(true); }} className="w-full text-sm">
+              <option value="start">Before step 1 (beginning)</option>
+              {actions.map(a => (
+                <option key={a.id} value={String(a.sequence)}>
+                  After step {a.sequence}: {(() => { const s = plainStep(a as any, { timeZone }); return s.length > 58 ? `${s.slice(0, 57)}…` : s; })()}
+                </option>
+              ))}
+              <option value="end">At the end</option>
+            </Select>
+          </div>
+
+          {actionType === 'compare' && (
+            <div>
+              <span className="block text-xs font-medium text-muted mb-1">Step type</span>
+              <p className="text-sm text-ink">Compare values</p>
+            </div>
+          )}
+
+          <div className={actionType === 'compare' ? 'hidden' : undefined}>
+            <label className="block text-xs font-medium text-muted mb-1">What the step does</label>
+            <Select
+              value={actionType} aria-label="What the step does" data-testid="step-kind"
+              onChange={e => { const t = e.target.value as ActionType; setActionType(t); if (t === 'browser' || t === 'element' || t === 'assert-browser') setBrowserSpec(startSpec(t)); }} className="w-full text-sm">
+              {ACTION_TYPES.filter(t => !t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              <optgroup label="Advanced">
+                {ACTION_TYPES.filter(t => t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </optgroup>
+            </Select>
+            {exampleOf(actionType) && <p className="mt-1 text-xs text-subtle" data-testid="advanced-example">Advanced. {exampleOf(actionType)}</p>}
+          </div>
+
+          {actionType === 'check' && (
+            <div className="space-y-3" data-testid="check-something">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">What should be true</label>
+                <Select value={checkKind} aria-label="What should be true" onChange={e => setCheckKind(e.target.value as CheckKind)} className="w-full text-sm">
+                  {CHECK_KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+                </Select>
+              </div>
+              {checkKind !== 'thing' && (() => { const k = CHECK_KINDS.find(x => x.value === checkKind)!; return (
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">{k.field}</label>
+                  <input value={checkText} placeholder={k.placeholder} aria-label={k.field} onChange={e => setCheckText(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                  {(checkKind === 'says' || checkKind === 'notSays') && <p className="mt-1 text-xs text-subtle">Write them exactly as the page shows them, capital letters included.</p>}
+                </div>
+              ); })()}
+              {checkKind === 'thing' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-muted mb-1">Find it by the words on it</label>
+                    <input value={thingWords} placeholder="Total" aria-label="The words on it" onChange={e => setThingWords(e.target.value)}
+                      className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                    <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-muted mb-1">What should be true of it</label>
+                      <Select value={thingRule} aria-label="What should be true of it" onChange={e => setThingRule(e.target.value as ThingRule)} className="w-full text-sm">
+                        <option value="shown">It is shown</option>
+                        <option value="says">It says…</option>
+                        <option value="contains">It contains…</option>
+                      </Select>
+                    </div>
+                    {thingRule !== 'shown' && (
+                      <div>
+                        <label className="block text-xs font-medium text-muted mb-1">{thingRule === 'says' ? 'What it should say' : 'What it should contain'}</label>
+                        <input value={thingValue} placeholder={thingRule === 'says' ? 'Total: $32.39' : '$32.39'} aria-label={thingRule === 'says' ? 'What it should say' : 'What it should contain'} onChange={e => setThingValue(e.target.value)}
+                          className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+              {checkMade && <p className="text-xs text-muted" data-testid="check-reads">The step reads: <span className="text-ink">{plainStep({ action_type: checkMade.actionType, value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
+              <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>
+            </div>
+          )}
+
+          {actionType === 'wait' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">How long (seconds)</label>
+              <input
+                type="number" min="0.1" step="any" value={duration} aria-label="How long, in seconds"
+                onChange={e => setDuration(e.target.value)}
+                className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+              />
+            </div>
+          )}
+
+          {actionType === 'navigate' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">The address of the page</label>
+              <input
+                type="url" aria-label="The address of the page" value={url} placeholder="https://example.com"
+                onChange={e => setUrl(e.target.value)}
+                className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+              />
+            </div>
+          )}
+
+          {browserKind && <BrowserStepFields kind={browserKind} spec={browserSpec} onChange={setBrowserSpec} firstPage={beforeFirstPage(actions, (resolvedAfter ?? 0) + 1)} timeZone={timeZone} />}
+
+          {needsLocator && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">{whereLabel}</label>
+                <input
+                  value={selector} placeholder={wherePlaceholder} aria-label={whereLabel}
+                  onChange={e => setSelector(e.target.value)}
+                  className={`w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300 ${byWords ? '' : 'font-mono'}`}
+                />
+              </div>
+              {byWords && actionType !== 'select' && <p className="text-xs text-subtle">Write them exactly as the page shows them. A run finds {actionType === 'fill' ? 'the field' : 'it'} by these words.</p>}
+              {/* By its words is how it is found unless asked otherwise: a locator is for technical people. */}
+              {!(moreWays || !byWords) ? (
+                <button type="button" className="text-xs text-brand-600 hover:underline" data-testid="more-ways" aria-expanded={false} onClick={() => setMoreWays(true)}>More choices</button>
+              ) : (
+                <div data-testid="find-it-using">
+                  <label className="block text-xs font-medium text-muted mb-1" title={LOCATOR_TIP}>Find it using</label>
+                  <Select value={locatorType} aria-label="Find it using" onChange={e => { setLocatorType(e.target.value as LocatorType); setSelector(''); }} className="w-full text-sm">
+                    {LOCATOR_TYPES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
+                  </Select>
+                  <p className="mt-1 text-xs text-subtle">{LOCATOR_TIP}</p>
+                </div>
+              )}
+              {actionType === 'select' && (
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">The option to choose</label>
+                  <input
+                    value={fillValue} placeholder="Price (low to high)" aria-label="The option to choose"
+                    onChange={e => setFillValue(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+                  />
+                  <p className="mt-1 text-xs text-subtle">As the list shows it. With no label, a run takes the list on the page that offers this option.</p>
+                </div>
+              )}
+              {actionType === 'fill' && (
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">Value to type</label>
+                  <input
+                    value={fillValue} placeholder="Text to enter"
+                    onChange={e => setFillValue(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {actionType === 'wait-for-url' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">The page’s address, after the site’s name</label>
+              <input
+                value={urlPattern} placeholder="/orders/*"
+                onChange={e => setUrlPattern(e.target.value)}
+                className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300"
+              />
+              <p className="mt-1 text-xs text-muted">Waits up to 15 seconds for the previous step to lead to this page. Where a part of the address is different every time (an order number), write * in its place: /orders/*</p>
+            </div>
+          )}
+
+          {actionType === 'press' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">Key</label>
+              <Select
+                value={key}
+                onChange={e => setKey(e.target.value)} className="w-full text-sm">
+                {COMMON_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
+                <option value="_custom">Custom…</option>
+              </Select>
+              {key === '_custom' && (
+                <input
+                  value={customKey} placeholder="e.g. F5, PageDown, Control+a"
+                  onChange={e => setCustomKey(e.target.value)}
+                  className="mt-2 w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+                />
+              )}
+            </div>
+          )}
+
+          {actionType === 'compare' && (
+            <div className="space-y-3 text-xs" data-testid="compare-it">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {compare && compare.names.length > 1
+                  ? <Select value={compareLeft} onChange={e => { const n = e.target.value; setCompareLeft(n); setCompareTerms(ts => ts.filter(t => t.kind !== 'name' || t.name !== n)); }} aria-label="The value" className="!w-auto text-xs font-mono">
+                    {compare.names.map(n => <option key={n} value={n}>{n}</option>)}
+                  </Select>
+                  : <span className="font-mono text-[11px] bg-card border border-line rounded px-1.5 py-0.5 text-ink">{compareLeft}</span>}
+                <Select value={compareOp} onChange={e => setCompareOp(e.target.value)} aria-label="How it compares" className="!w-auto text-xs">
+                  {COMPARE_IT_OPS.map(o => <option key={o.op} value={o.op}>{o.label}</option>)}
+                </Select>
+              </div>
+              <div>
+                <span className="block text-xs font-medium text-muted mb-1">What it should be</span>
+                <ValueTerms terms={compareTerms} names={remembered.map(r => r.name).filter(n => n !== compareLeft)} sums onChange={setCompareTerms} />
+              </div>
+              {compareTerms.length > 0 && !termsProblem(compareTerms, true) && <p className="text-muted">The step reads: <span className="text-ink">Check {compareSentence(compareSpecOf(compareLeft, compareOp, compareTerms))}</span></p>}
+              {compareProblem && compareTerms.length > 0 && <p className="text-danger-fg">{compareProblem}</p>}
+            </div>
+          )}
+
+          {actionType === 'block' && (
+            <div className="space-y-3 text-xs">
+              <BlockFields spec={block} selector={blockSelector} onSpec={setBlock} onSelector={setBlockSelector} elements={knownElementsOf(actions as any[], plainTarget)} names={blockNames} />
+              {/* How it decides: the same line as under a block on the test page. */}
+              <p className="text-subtle" data-testid="block-explained">{blockExplained(block)}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">From step</label>
+                  <Select value={blockFrom} onChange={e => { setBlockFrom(e.target.value); if (Number(blockTo) < Number(e.target.value)) setBlockTo(e.target.value); }} className="w-full text-sm">
+                    {actions.map(a => <option key={a.id} value={String(a.sequence)}>{stepOption(a, timeZone)}</option>)}
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">To step</label>
+                  <Select value={blockTo} onChange={e => setBlockTo(e.target.value)} className="w-full text-sm">
+                    {actions.filter(a => a.sequence >= Number(blockFrom)).map(a => <option key={a.id} value={String(a.sequence)}>{stepOption(a, timeZone)}</option>)}
+                  </Select>
+                </div>
+              </div>
+              <p className="text-muted">The block holds the steps you choose, which are already in the test. It is two steps of its own: one before the first step it holds, and "End of block" after the last. Steps added between them later are in it too.</p>
+            </div>
+          )}
+
+          {actionType === 'email' && (
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">Subject contains <span className="font-normal">(optional)</span></label>
+                <input value={emailSubject} onChange={e => setEmailSubject(e.target.value)} placeholder="Your code"
+                  className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">Remember from it</label>
+                <select value={emailKeep} onChange={e => setEmailKeep(e.target.value as 'code' | 'link' | 'none')} className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300">
+                  <option value="code">The code in it, for a later step to type</option>
+                  <option value="link">The link in it, for a later step to open</option>
+                  <option value="none">Nothing: only check that it arrives</option>
+                </select>
+              </div>
+              <p className="text-xs text-muted">The test reads a mailbox of yours for the email your application sent: a sign-up code, a password link. Set the mailbox up once under Environments (“A mailbox for tests”). Everything can be changed on the step afterwards.</p>
+              {/* The written names are for the person who sets it up: small print behind a fold (review 2026-12-07, F16). */}
+              <details className="text-xs text-subtle">
+                <summary className="cursor-pointer select-none w-fit hover:text-ink">Technical names</summary>
+                <p className="mt-1">{emailKeep === 'code' ? <>The code is remembered as <span className="font-mono">{'{{CODE}}'}</span>: type that in the step that fills it in. </> : emailKeep === 'link' ? <>The link is remembered as <span className="font-mono">{'{{LINK}}'}</span>: use that as the address of a “Go to” step. </> : null}The mailbox is kept in the environment as the secret variable MAILBOX (where the mailbox is and its password), with UNIQUE_EMAIL_BASE beside it (the mailbox's own address, from which each run makes up a new address, <span className="font-mono">{'{{UNIQUE_EMAIL}}'}</span>, so that it reads its own email and no other's).</p>
+              </details>
+            </div>
+          )}
+
+          {actionType === 'db-query' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">What to ask the database</label>
+              <textarea value={dbQuery} onChange={e => setDbQuery(e.target.value)} rows={3} spellCheck={false} placeholder={'select status from orders where number = {{ORDER_NUMBER}}'}
+                className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+              <p className="mt-1 text-xs text-muted">The test asks your application's own database and checks the answer: that the order a click placed is really there. A developer can write the question for you. What the answer should be is set on the step once it is added.</p>
+              <details className="mt-1 text-xs text-subtle">
+                <summary className="cursor-pointer select-none w-fit hover:text-ink">Technical details</summary>
+                <p className="mt-1">The question is written in the database's language (an SQL query). Databases of the kinds Postgres and MySQL (also MariaDB) can be asked. The database's address is kept in the environment as the secret variable DATABASE_URL (where the database is and its password; the person who runs the database knows it), unless you name another on the step.</p>
+              </details>
+            </div>
+          )}
+
+          {actionType === 'force-response' && (
+            <div className="space-y-3">
+              <RequestPicker runId={lastRunId} onPick={r => { setForcedPattern(r.pattern); setForcedMethod(r.method); }} />
+              <div className="grid grid-cols-[minmax(0,1fr)_11rem] gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1" title="The address of the request the page sends, or a part of it with * for what changes">When the page asks for</label>
+                  <input value={forcedPattern} placeholder="/api/orders*" onChange={e => { setForcedPattern(e.target.value); setForcedMethod(''); }}
+                    className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1" title="The status code of the answer: 200 is fine, 404 not found, 500 a server error">The answer's number <span className="font-normal text-subtle">(200 means it worked, 500 is a server error)</span></label>
+                  <input value={forcedStatus} onChange={e => setForcedStatus(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                </div>
+              </div>
+              <p className="text-xs text-muted">From this step on the page gets this answer instead of the server's: for an error, an empty list or a slow answer you cannot make the real server give on demand. What the answer holds, a connection that fails, a wait and turning it off again are set on the step once it is added.</p>
+            </div>
+          )}
+
+          {actionType === 'run-test' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">The test whose steps run here</label>
+              <Select value={otherTest} onChange={e => setOtherTest(e.target.value)} className="w-full text-sm" disabled={tests === null}>
+                <option value="">{tests === null ? 'Reading the tests…' : (tests.length ? 'Choose a test…' : 'This project has no other test yet')}</option>
+                {(tests || []).map(t => <option key={t.id} value={t.id}>{t.title}{typeof t.action_count === 'number' ? ` (${t.action_count} ${t.action_count === 1 ? 'step' : 'steps'})` : ''}</option>)}
+              </Select>
+              <p className="mt-1 text-xs text-muted">For what many tests share, such as signing in: record it once as its own test and run its steps here. Change that test and every test that uses it follows.</p>
+            </div>
+          )}
+
+          {actionType === 'api-call' && (
+            <div className="space-y-3">
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">What the call does</label>
+                  <Select value={apiMethod} onChange={e => setApiMethod(e.target.value)} aria-label="Kind of call (method)" className="w-full text-sm">
+                    {/* What it does first; the method's own name is the small print in brackets. */}
+                    {Object.entries({ GET: 'Read something', POST: 'Make something new', PUT: 'Replace something', PATCH: 'Change a part of something', DELETE: 'Remove something', HEAD: 'Ask only whether it is there' }).map(([m, words]) => <option key={m} value={m}>{words} ({m})</option>)}
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">Address</label>
+                  <input value={apiUrl} placeholder="/api/orders or https://api.example.com/orders" onChange={e => setApiUrl(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                </div>
+              </div>
+              <p className="text-xs text-muted">The test asks the server itself: to make the data it needs, to sign in without the form, or to look at what the server holds after a click. What is sent with it, what its answer should be and what to remember from it are set on the step once it is added.</p>
+            </div>
+          )}
+
+          {actionType === 'history' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">What to do</label>
+              <Select value={historyMove} onChange={e => setHistoryMove(e.target.value as 'reload' | 'back' | 'forward')} className="w-full text-sm">
+                <option value="reload">Reload the page</option>
+                <option value="back">Go back to the page before</option>
+                <option value="forward">Go forward again</option>
+              </Select>
+              <p className="mt-1 text-xs text-muted">{historyMove === 'reload' ? 'The page that is open is loaded again: for what must still be there afterwards.' : 'Like the arrow beside the browser’s address. The step fails when there is no page to go to.'}</p>
+            </div>
+          )}
+
+          {actionType === 'set-offline' && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">The browser's network</label>
+              <Select value={offline} onChange={e => setOffline(e.target.value as 'on' | 'off')} className="w-full text-sm">
+                <option value="on">Go offline</option>
+                <option value="off">Go back online</option>
+              </Select>
+              <p className="mt-1 text-xs text-muted">From this step on the browser has no connection, in every tab, until a "Go back online" step: for what your site shows without one, and that it recovers. The page that is open stays. A run in your own browser skips this step.</p>
+            </div>
+          )}
+
+          {actionType === 'scroll' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">Direction</label>
+                <Select
+                  value={scrollDir}
+                  onChange={e => setScrollDir(e.target.value as 'down' | 'up')} className="w-full text-sm">
+                  <option value="down">Down</option>
+                  <option value="up">Up</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">How far (pixels)</label>
+                <input
+                  type="number" min="0" value={scrollAmount}
+                  onChange={e => setScrollAmount(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 py-4 border-t flex gap-3">
+          <button
+            onClick={handleConfirm}
+            disabled={saving}
+            className="flex-1 px-4 py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-hover disabled:opacity-50"
+          >
+            {saving ? 'Adding…' : 'Add step'}
+          </button>
+          <button onClick={onClose} className="px-4 py-2.5 border border-line-strong rounded-lg text-sm text-muted hover:bg-raised">Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}

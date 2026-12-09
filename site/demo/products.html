@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Products · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <div class="section-title">
+    <h1>Products</h1>
+    <span class="subtle">Signed in as <b id="who"></b></span>
+  </div>
+
+  <div class="toolbar">
+    <div class="field" style="flex:1 1 260px">
+      <label for="search">Search products</label>
+      <input id="search" type="search" placeholder="Search, for example “cotton”" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="category">Category</label>
+      <select id="category"><option value="">All categories</option></select>
+    </div>
+    <div class="field">
+      <label for="sort">Sort products</label>
+      <select id="sort">
+        <option value="name-asc">Name (A to Z)</option>
+        <option value="name-desc">Name (Z to A)</option>
+        <option value="price-asc">Price (low to high)</option>
+        <option value="price-desc">Price (high to low)</option>
+      </select>
+    </div>
+    <label class="check-row" style="margin-bottom:10px"><input type="checkbox" id="in-stock"> In stock only</label>
+  </div>
+
+  <p id="result-count" class="muted" aria-live="polite"></p>
+  <div id="product-state"><div class="spinner" role="status" aria-label="Loading products"></div></div>
+  <div id="product-grid" class="grid" data-testid="product-grid"></div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> search, filter by category, sort, tick “In stock only”, add products to the basket. Point at a picture to see a quick look. The products come from the shop’s server (<code>GET /demo/api/products</code>).</p>
+      <p><b>Tests to record</b></p>
+      <ol>
+        <li><b>Sorting</b>: choose “Price (low to high)”. Add check → Something on the page → click two prices → “all like the ones you clicked” → “sorted low to high”.</li>
+        <li><b>Search</b>: type <code>cotton</code> and press Enter. Click two product names → “each one contains” cotton. Check that the line “Showing 1 of 6 products” is right, or use “how many”.</li>
+        <li><b>Basket count goes up</b>: click the basket count → “Remember it for later”. Add a product. Click the count again → “It is 1 more than … was”.</li>
+        <li><b>Known issue</b>: sign in as <code>problem_user</code>: sorting does nothing. Mark the failing step as a known issue.</li>
+        <li><b>Waiting by itself</b>: as <code>slow_user</code> the products take 3 seconds; the steps wait for them without a Wait step.</li>
+        <li><b>The server’s answer</b>: Add check → What the page sent or received → “products”. Or, on the test’s page, “Pretend the server answers something” with an empty list or an error, and check “No products to show” or the error message.</li>
+        <li><b>A product that cannot be bought</b>: the notebook is out of stock; check that its button cannot be clicked.</li>
+      </ol>
+      <p>On a STAGING copy the price sort is wrong on purpose, so a sort check fails there.</p>
+      <span class="feat">Choose from a list</span><span class="feat">Several values</span><span class="feat">Remember a value</span><span class="feat">Compare values</span><span class="feat">Hover</span><span class="feat">Known issue</span><span class="feat">Network check</span><span class="feat">Pretend the server answers</span><span class="feat">Can be clicked</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var me = D.requireUser();
+  if (!me) return;
+  var all = [];
+  var grid = D.$('#product-grid'), state = D.$('#product-state'), count = D.$('#result-count');
+  var search = D.$('#search'), sort = D.$('#sort'), category = D.$('#category'), inStock = D.$('#in-stock');
+
+  // Remember the last choices for this visit, like a real shop does.
+  var saved = JSON.parse(sessionStorage.getItem('demo_filters') || '{}');
+  if (saved.sort) sort.value = saved.sort;
+
+  function sorted(list) {
+    var how = sort.value;
+    if (me.username === 'problem_user') return list; // the known bug: sorting does nothing
+    var out = list.slice();
+    if (how === 'name-asc') out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    if (how === 'name-desc') out.sort(function (a, b) { return b.name.localeCompare(a.name); });
+    if (how === 'price-asc') {
+      // The staging copy's bug: prices are sorted as words, so "$129.00" comes before "$15.99".
+      if (D.STAGING) out.sort(function (a, b) { return a.price.toFixed(2).localeCompare(b.price.toFixed(2)); });
+      else out.sort(function (a, b) { return a.price - b.price; });
+    }
+    if (how === 'price-desc') out.sort(function (a, b) { return b.price - a.price; });
+    return out;
+  }
+
+  function card(p) {
+    var inBasket = !!D.basket()[p.id];
+    var soldOut = p.stock === 0;
+    var button = D.el('button', { class: 'btn ' + (inBasket ? 'btn-secondary' : 'btn-primary'), type: 'button', text: soldOut ? 'Out of stock' : inBasket ? 'Remove' : 'Add to basket' });
+    if (soldOut) button.disabled = true;
+    button.addEventListener('click', function () {
+      D.setQty(p.id, inBasket ? 0 : 1);
+      D.toast(inBasket ? p.name + ' was taken out of the basket' : p.name + ' was added to the basket');
+      render();
+    });
+    var stars = '★★★★★'.slice(0, Math.round(p.rating)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(p.rating));
+    return D.el('article', { class: 'card product', 'data-testid': 'product' }, [
+      D.el('div', { class: 'thumb' }, [D.el('img', { src: p.image, alt: p.name, width: '140', height: '130' })]),
+      D.el('div', { class: 'quick', role: 'tooltip' }, [D.el('b', { text: 'Quick look: ' }), p.category + ' · ' + (soldOut ? 'out of stock' : p.stock + ' in stock') + ' · rated ' + p.rating + ' of 5']),
+      D.el('a', { class: 'name', href: D.BASE + '/product?id=' + p.id, text: p.name }),
+      D.el('div', { class: 'stars', 'aria-label': 'Rated ' + p.rating + ' of 5', text: stars }),
+      D.el('p', { class: 'desc', text: p.description }),
+      D.el('div', { class: 'price', text: D.money(p.price) }),
+      button
+    ]);
+  }
+
+  function render() {
+    sessionStorage.setItem('demo_filters', JSON.stringify({ sort: sort.value }));
+    var q = search.value.trim().toLowerCase();
+    var list = all.filter(function (p) {
+      return (!q || (p.name + ' ' + p.description).toLowerCase().indexOf(q) >= 0)
+        && (!category.value || p.category === category.value)
+        && (!inStock.checked || p.stock > 0);
+    });
+    list = sorted(list);
+    grid.textContent = '';
+    if (!all.length) { count.textContent = ''; return; }
+    count.textContent = 'Showing ' + list.length + ' of ' + all.length + ' products';
+    if (!list.length) grid.appendChild(D.el('div', { class: 'empty', text: 'No products match “' + search.value.trim() + '”. Try another word.' }));
+    list.forEach(function (p) { grid.appendChild(card(p)); });
+  }
+
+  function load() {
+    state.textContent = '';
+    state.appendChild(D.el('div', { class: 'spinner', role: 'status', 'aria-label': 'Loading products' }));
+    D.loadProducts().then(function (list) {
+      all = list;
+      state.textContent = '';
+      if (!list.length) state.appendChild(D.el('div', { class: 'empty', id: 'no-products', text: 'No products to show right now.' }));
+      var cats = list.map(function (p) { return p.category; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
+      category.length = 1;
+      cats.forEach(function (c) { category.appendChild(D.el('option', { value: c, text: c })); });
+      render();
+    }).catch(function () {
+      all = [];
+      state.textContent = '';
+      state.appendChild(D.el('div', { class: 'alert alert-error', role: 'alert' }, [
+        'We could not load the products. Please try again. ',
+        D.el('button', { class: 'btn btn-secondary btn-small', type: 'button', text: 'Try again', onclick: load })
+      ]));
+      render();
+    });
+  }
+
+  search.addEventListener('input', render);
+  search.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); render(); } });
+  [sort, category, inStock].forEach(function (c) { c.addEventListener('change', render); });
+  load();
+})();
+</script>
+</body>
+</html>

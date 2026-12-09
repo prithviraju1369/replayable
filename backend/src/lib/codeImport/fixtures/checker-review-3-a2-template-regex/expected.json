@@ -1,0 +1,9 @@
+{
+  "about": "Assertions after a template text or a regular expression that looks like the start of a comment are left out.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:14",
+    "e2e/cart.spec.ts:15",
+    "e2e/cart.spec.ts:24"
+  ]
+}

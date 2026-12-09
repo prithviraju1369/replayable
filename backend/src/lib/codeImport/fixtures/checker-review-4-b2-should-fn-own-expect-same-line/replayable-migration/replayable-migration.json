@@ -1,0 +1,16 @@
+{
+ "format": "replayable-migration/1",
+ "source": { "framework": "cypress", "language": "javascript", "part": "cypress/e2e" },
+ "project": "Shop",
+ "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+ "pieces": [],
+ "tests": [
+  { "id": "cart-shows-the-total", "title": "The total", "from": [ { "file": "cypress/e2e/cart.cy.js", "test": "shows the total" } ],
+   "steps": [
+    { "open": "{{BASE_URL}}/", "src": "cypress/e2e/cart.cy.js:3" },
+    { "click": { "css": "#add" }, "src": "cypress/e2e/cart.cy.js:4" },
+    { "check": "text", "on": { "css": "#total" }, "is": "$10", "src": "cypress/e2e/cart.cy.js:6" }
+   ] }
+ ],
+ "notConverted": []
+}

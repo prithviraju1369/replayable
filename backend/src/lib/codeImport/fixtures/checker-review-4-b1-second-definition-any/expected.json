@@ -1,0 +1,7 @@
+{
+  "about": "verifyBadge is defined twice (a helper that asserts the badge, and a member of a module that only logs). The test that calls it has no check of the badge; a check of the other test, which does not call it, cites the line.",
+  "accounted": false,
+  "named": [
+    "specs/support/helpers.js:2"
+  ]
+}

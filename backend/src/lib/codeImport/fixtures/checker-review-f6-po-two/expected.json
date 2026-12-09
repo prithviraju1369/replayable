@@ -1,0 +1,7 @@
+{
+  "about": "A page object asserts that an element is shown; the file cites that line only on a text check of another element.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.page.ts:8"
+  ]
+}

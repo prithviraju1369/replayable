@@ -1,0 +1,26 @@
+[
+  {
+    "city": "London",
+    "address": "12 Long Acre, London WC2E 9LH",
+    "lat": 51.5122,
+    "lon": -0.1246
+  },
+  {
+    "city": "New York",
+    "address": "85 Mercer St, New York, NY 10012",
+    "lat": 40.7237,
+    "lon": -73.9998
+  },
+  {
+    "city": "Bengaluru",
+    "address": "100 Feet Rd, Indiranagar, Bengaluru 560038",
+    "lat": 12.9719,
+    "lon": 77.6412
+  },
+  {
+    "city": "Sydney",
+    "address": "188 Pitt St, Sydney NSW 2000",
+    "lat": -33.8708,
+    "lon": 151.2073
+  }
+]

@@ -1,0 +1,7 @@
+{
+  "about": "A \"/*\" in a regular expression's text hides no line after it: the left-out assertion is named.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:7"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "global": "__qaExt",
+  "inputs": [
+    "replayable-recorder/src/recorder/ActionBuilder.js",
+    "replayable-recorder/src/recorder/ValueExtractor.js",
+    "replayable-recorder/src/replay/placeholderFiles.js",
+    "replayable-recorder/src/selectors/SelectorGenerator.js",
+    "replayable-recorder/src/selectors/landmarks.js",
+    "replayable-recorder/src/selectors/scoring.js",
+    "replayable-recorder/src/selectors/shadowQuery.js",
+    "replayable-recorder/src/selectors/strategies/absoluteXpath.js",
+    "replayable-recorder/src/selectors/strategies/anchoredXpath.js",
+    "replayable-recorder/src/selectors/strategies/combinedXpath.js",
+    "replayable-recorder/src/selectors/strategies/cssClass.js",
+    "replayable-recorder/src/selectors/strategies/finderSelector.js",
+    "replayable-recorder/src/selectors/strategies/idSelector.js",
+    "replayable-recorder/src/selectors/strategies/labelSelector.js",
+    "replayable-recorder/src/selectors/strategies/relativeXpath.js",
+    "replayable-recorder/src/selectors/strategies/semanticAttributes.js",
+    "replayable-recorder/src/selectors/strategies/shadowChain.js",
+    "replayable-recorder/src/selectors/strategies/testAttributes.js",
+    "replayable-recorder/src/selectors/strategies/textContent.js",
+    "replayable-recorder/src/selectors/strategies/xpathUtils.js",
+    "replayable-recorder/src/selectors/uniquenessResolver.js",
+    "replayable-recorder/src/services/NetworkCapture.js",
+    "replayable/runner/src/agent/vendor/entry.js",
+    "replayable/runner/src/agent/vendor/selectorsEntry.js"
+  ],
+  "sha256": "5749efbb8dc16e684ff3406d0e49749d6e9b4a079290e3e7d543d91bac537e1f"
+}

@@ -1,0 +1,7 @@
+{
+  "about": "A Playwright fixture (test.extend) asserts; that check is left out.",
+  "accounted": false,
+  "named": [
+    "e2e/fixtures.ts:6"
+  ]
+}

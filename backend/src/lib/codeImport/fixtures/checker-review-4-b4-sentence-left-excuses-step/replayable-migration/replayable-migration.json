@@ -1,0 +1,17 @@
+{
+ "format": "replayable-migration/1",
+ "source": { "framework": "selenium", "language": "python", "part": "features" },
+ "project": "Shop",
+ "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+ "pieces": [],
+ "tests": [
+  { "id": "features-cart-adding-a-product", "title": "Adding a product", "from": [ { "file": "features/cart.feature", "test": "Adding a product" } ],
+   "steps": [
+    { "open": "{{BASE_URL}}/", "src": [ "features/cart.feature:4", "features/steps/cart_steps.py:6" ] },
+    { "click": { "css": "#add" }, "src": [ "features/cart.feature:5", "features/steps/cart_steps.py:11" ] }
+   ] }
+ ],
+ "notConverted": [
+  { "file": "features/cart.feature", "line": 6, "test": "Adding a product", "what": "the badge shows 1", "why": "left out for this review" }
+ ]
+}

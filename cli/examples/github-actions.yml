@@ -1,0 +1,92 @@
+name: Run QA Session(s)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'What to run'
+        required: true
+        type: choice
+        options:
+          - session
+          - tag
+          - story
+      session_id:
+        description: 'Session ID (mode=session only)'
+        required: false
+        type: string
+      tag:
+        description: 'Tag to match (mode=tag only)'
+        required: false
+        type: string
+      story:
+        description: 'Story to match (mode=story only)'
+        required: false
+        type: string
+      environment:
+        description: 'Environment name (mode=tag/story only, e.g. prod, staging)'
+        required: false
+        type: string
+      project_ids:
+        description: 'Comma-separated project IDs to narrow the match (optional, mode=tag/story only)'
+        required: false
+        type: string
+
+jobs:
+  run-qa:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install CLI dependencies
+        run: npm install
+
+      - name: Install Playwright browser (mode=session only)
+        if: inputs.mode == 'session'
+        run: npx playwright install --with-deps chromium
+
+      - name: Validate inputs
+        run: |
+          if [ "${{ inputs.mode }}" = "session" ] && [ -z "${{ inputs.session_id }}" ]; then
+            echo "::error::mode=session requires session_id"
+            exit 1
+          fi
+          if [ "${{ inputs.mode }}" = "tag" ] && { [ -z "${{ inputs.tag }}" ] || [ -z "${{ inputs.environment }}" ]; }; then
+            echo "::error::mode=tag requires tag and environment"
+            exit 1
+          fi
+          if [ "${{ inputs.mode }}" = "story" ] && { [ -z "${{ inputs.story }}" ] || [ -z "${{ inputs.environment }}" ]; }; then
+            echo "::error::mode=story requires story and environment"
+            exit 1
+          fi
+
+      - name: Run individual session
+        if: inputs.mode == 'session'
+        env:
+          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
+        run: node src/index.js run "${{ inputs.session_id }}" --api-url "${{ secrets.QA_API_URL }}" --sync
+
+      - name: Run by tag
+        if: inputs.mode == 'tag'
+        env:
+          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
+        run: |
+          node src/index.js run-batch --tag "${{ inputs.tag }}" --env "${{ inputs.environment }}" \
+            --api-url "${{ secrets.QA_API_URL }}" \
+            ${{ inputs.project_ids != '' && format('--project-ids {0}', inputs.project_ids) || '' }}
+
+      - name: Run by story
+        if: inputs.mode == 'story'
+        env:
+          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
+        run: |
+          node src/index.js run-batch --story "${{ inputs.story }}" --env "${{ inputs.environment }}" \
+            --api-url "${{ secrets.QA_API_URL }}" \
+            ${{ inputs.project_ids != '' && format('--project-ids {0}', inputs.project_ids) || '' }}

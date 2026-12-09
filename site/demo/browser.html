@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Browser lab · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Browser lab</h1>
+  <p class="lead">Things a site keeps in the browser or asks the browser: cookies, stored values, the date and time, where you are, the window’s size, being offline, permissions. Replayable can set each of them before a step and check them after.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p>These are the Advanced steps on the test’s page (Add step → Set something in the browser / Check a cookie, a stored value or the tabs / Go offline or back online), and the Advanced part of an Environment (where the browser says it is, what the site may use).</p>
+      <ol>
+        <li><b>Cookie</b>: click “Dark theme”, then Add step → Check a cookie → <code>theme</code> is exactly <code>dark</code>. Or set the cookie <code>theme=dark</code> before opening the page and check the page is dark.</li>
+        <li><b>Stored value</b>: “Save my preferences” stores <code>demo_prefs</code> in the local storage; check it contains <code>"currency":"EUR"</code>.</li>
+        <li><b>Date and time</b>: Set the page’s date to 24 Dec 2026, 18:00 and check the banner “Merry Christmas! Free gift wrap today.” Stop the clock to freeze the countdown.</li>
+        <li><b>Where the browser is</b>: set the place to Bengaluru (12.97, 77.64) in the environment or with a step, allow “location”, press “Find my nearest store” and check “Bengaluru”.</li>
+        <li><b>Window size</b>: set the window to 390 × 844 and check that “Layout: phone” is shown and the Menu button appears.</li>
+        <li><b>Offline</b>: Go offline, press “Save draft” and check “Saved on this device”; go back online and check “Saved to the shop”.</li>
+        <li><b>Permissions</b>: allow notifications in the environment and check “Notifications: allowed”.</li>
+      </ol>
+      <span class="feat">Cookies</span><span class="feat">Local / session storage</span><span class="feat">Clock</span><span class="feat">Location</span><span class="feat">Window size</span><span class="feat">Offline</span><span class="feat">Permissions</span><span class="feat">New tab</span>
+    </div>
+  </details>
+
+  <div id="holiday" class="alert alert-ok" hidden></div>
+
+  <div class="grid-2">
+    <section class="card lab">
+      <h2 style="margin-top:0">Theme (a cookie)</h2>
+      <p class="what">Sets the cookie <code>theme</code> to <code>light</code> or <code>dark</code>. Every page of the shop reads it.</p>
+      <div class="row"><button class="btn btn-secondary" type="button" id="theme-light">Light theme</button><button class="btn btn-secondary" type="button" id="theme-dark">Dark theme</button></div>
+      <p class="lab-output" id="theme-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Preferences (stored values)</h2>
+      <p class="what">Saved in the local storage as <code>demo_prefs</code>; the last product you looked at is in the session storage as <code>demo_recent</code>.</p>
+      <div class="row">
+        <div class="field"><label for="currency">Currency</label><select id="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>INR</option></select></div>
+        <div class="field"><label for="language">Language</label><select id="language"><option>English</option><option>Deutsch</option><option>Français</option></select></div>
+      </div>
+      <div class="row"><button class="btn btn-secondary" type="button" id="save-prefs">Save my preferences</button><button class="btn btn-danger" type="button" id="clear-prefs">Forget them</button></div>
+      <p class="lab-output" id="prefs-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Date and time</h2>
+      <p class="what">The page shows its own date and time. A banner appears only on 24 and 25 December.</p>
+      <p style="font-size:20px;font-weight:700;margin:0" id="clock" data-testid="clock"></p>
+      <p class="lab-output" id="countdown"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Nearest store (location)</h2>
+      <p class="what">Asks the browser where it is. Stores: London, New York, Bengaluru, Sydney.</p>
+      <button class="btn btn-secondary" type="button" id="find-store">Find my nearest store</button>
+      <p class="lab-output" id="store-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Window size</h2>
+      <p class="what">Under 760 pixels wide the shop shows its phone layout: the links move behind a Menu button.</p>
+      <p class="lab-output" id="size-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Online or offline</h2>
+      <p class="what">A draft is saved to the shop when online and kept on this device when offline. A red bar appears at the top while offline.</p>
+      <label for="draft">Draft note</label><input id="draft" type="text" value="Gift for Mum">
+      <p style="margin-top:10px"><button class="btn btn-secondary" type="button" id="save-draft">Save draft</button></p>
+      <p class="lab-output" id="draft-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Permissions</h2>
+      <p class="what">What the site may use. An environment can allow them before the run starts.</p>
+      <div class="row"><button class="btn btn-secondary" type="button" id="ask-notify">Turn on notifications</button><button class="btn btn-secondary" type="button" id="ask-camera">Scan a barcode (camera)</button></div>
+      <p class="lab-output" id="perm-out"></p>
+    </section>
+
+    <section class="card lab">
+      <h2 style="margin-top:0">Tabs</h2>
+      <p class="what">Opens the help page in a second tab. “Check … the tabs” counts them.</p>
+      <button class="btn btn-secondary" type="button" id="new-tab">Open a second tab</button>
+    </section>
+  </div>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  // Theme
+  function showTheme() { D.$('#theme-out').textContent = 'Theme: ' + (D.getCookie('theme') || 'light'); }
+  D.$('#theme-dark').addEventListener('click', function () { D.setCookie('theme', 'dark', 365); document.body.classList.add('theme-dark'); showTheme(); });
+  D.$('#theme-light').addEventListener('click', function () { D.setCookie('theme', 'light', 365); document.body.classList.remove('theme-dark'); showTheme(); });
+  showTheme();
+
+  // Stored values
+  var prefs = D.read('demo_prefs', null);
+  if (prefs) { D.$('#currency').value = prefs.currency; D.$('#language').value = prefs.language; }
+  function showPrefs() { var p = D.read('demo_prefs', null); D.$('#prefs-out').textContent = p ? 'Saved: ' + p.currency + ', ' + p.language : 'Nothing saved yet.'; }
+  D.$('#save-prefs').addEventListener('click', function () { D.write('demo_prefs', { currency: D.$('#currency').value, language: D.$('#language').value }); showPrefs(); });
+  D.$('#clear-prefs').addEventListener('click', function () { localStorage.removeItem('demo_prefs'); showPrefs(); });
+  showPrefs();
+  sessionStorage.setItem('demo_recent', JSON.stringify({ page: 'browser-lab', at: new Date().toISOString() }));
+
+  // Clock
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function tick() {
+    var now = new Date();
+    var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    D.$('#clock').textContent = days[now.getDay()] + ' ' + now.getDate() + ' ' + months[now.getMonth()] + ' ' + now.getFullYear() + ', ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    var midnight = new Date(now); midnight.setHours(24, 0, 0, 0);
+    var s = Math.floor((midnight - now) / 1000);
+    D.$('#countdown').textContent = 'Today’s offers end in ' + pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
+    var xmas = now.getMonth() === 11 && (now.getDate() === 24 || now.getDate() === 25);
+    var banner = D.$('#holiday');
+    banner.hidden = !xmas;
+    banner.textContent = xmas ? 'Merry Christmas! Free gift wrap today.' : '';
+  }
+  tick(); setInterval(tick, 1000);
+
+  // Location
+  D.$('#find-store').addEventListener('click', function () {
+    var out = D.$('#store-out');
+    if (!navigator.geolocation) { out.textContent = 'This browser cannot tell where it is.'; return; }
+    out.textContent = 'Finding where you are…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      fetch(D.BASE + '/api/stores').then(function (r) { return r.json(); }).then(function (stores) {
+        function dist(s) { var dx = s.lat - pos.coords.latitude, dy = (s.lon - pos.coords.longitude) * Math.cos(pos.coords.latitude * Math.PI / 180); return Math.sqrt(dx * dx + dy * dy); }
+        var best = stores.slice().sort(function (a, b) { return dist(a) - dist(b); })[0];
+        out.textContent = 'Your nearest store: ' + best.city + ', ' + best.address;
+      });
+    }, function () { out.textContent = 'Location was not allowed. Choose a store from the list instead.'; }, { timeout: 8000 });
+  });
+
+  // Window size
+  function size() { D.$('#size-out').textContent = 'Window: ' + window.innerWidth + ' × ' + window.innerHeight + ' · Layout: ' + (window.innerWidth < 760 ? 'phone' : 'computer'); }
+  window.addEventListener('resize', size); size();
+
+  // Offline
+  D.$('#save-draft').addEventListener('click', function () {
+    var out = D.$('#draft-out');
+    var text = D.$('#draft').value;
+    if (!navigator.onLine) { D.write('demo_draft', text); out.textContent = 'Saved on this device. It goes to the shop when you are back online.'; return; }
+    fetch(D.BASE + '/api/drafts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+      .then(function (r) { if (!r.ok) throw new Error(); out.textContent = 'Saved to the shop.'; })
+      .catch(function () { D.write('demo_draft', text); out.textContent = 'Saved on this device. It goes to the shop when you are back online.'; });
+  });
+
+  // Permissions
+  D.$('#ask-notify').addEventListener('click', function () {
+    if (!('Notification' in window)) { D.$('#perm-out').textContent = 'Notifications: not offered by this browser'; return; }
+    Notification.requestPermission().then(function (p) { D.$('#perm-out').textContent = 'Notifications: ' + (p === 'granted' ? 'allowed' : p === 'denied' ? 'blocked' : 'not decided'); });
+  });
+  D.$('#ask-camera').addEventListener('click', function () {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { D.$('#perm-out').textContent = 'Camera: not offered by this browser'; return; }
+    navigator.mediaDevices.getUserMedia({ video: true }).then(function (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); D.$('#perm-out').textContent = 'Camera: allowed'; })
+      .catch(function () { D.$('#perm-out').textContent = 'Camera: blocked'; });
+  });
+
+  D.$('#new-tab').addEventListener('click', function () { window.open(D.BASE + '/help', '_blank'); });
+})();
+</script>
+</body>
+</html>

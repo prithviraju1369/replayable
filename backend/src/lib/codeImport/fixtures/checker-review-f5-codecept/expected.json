@@ -1,0 +1,7 @@
+{
+  "about": "A CodeceptJS step of its own (actor) asserts with this.see…; that check is left out.",
+  "accounted": false,
+  "named": [
+    "tests/steps_file.js:8"
+  ]
+}

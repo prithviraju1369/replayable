@@ -1,0 +1,7 @@
+{
+  "about": "A test calls I.seeBadge of an actor of its own (not CodeceptJS), and the file drops the check of the badge.",
+  "accounted": false,
+  "named": [
+    "e2e/support/actor.js:7"
+  ]
+}

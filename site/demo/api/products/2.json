@@ -1,0 +1,10 @@
+{
+  "id": 2,
+  "name": "Canvas backpack",
+  "price": 129,
+  "category": "Bags",
+  "rating": 4.8,
+  "stock": 4,
+  "description": "Twenty litres, a padded laptop pocket and leather straps.",
+  "image": "/demo/img/bag.svg"
+}

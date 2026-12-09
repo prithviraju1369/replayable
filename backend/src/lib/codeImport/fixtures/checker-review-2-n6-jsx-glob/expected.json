@@ -1,0 +1,8 @@
+{
+  "about": "A \"/*\" in the text of JSX hides no line after it: the left-out assertions are named.",
+  "accounted": false,
+  "named": [
+    "tests/help.spec.tsx:6",
+    "tests/help.spec.tsx:8"
+  ]
+}

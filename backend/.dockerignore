@@ -1,0 +1,4 @@
+node_modules
+screenshots
+*.test.js
+*.e2e.js

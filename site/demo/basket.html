@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Basket · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Your basket</h1>
+  <div id="basket"><div class="spinner" role="status" aria-label="Loading basket"></div></div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> change quantities with − and +, remove a line, enter the discount code <code>SAVE10</code> (10% off) and go to the checkout.</p>
+      <ol>
+        <li><b>Money that adds up</b>: Add check → Something on the page → click two line totals → “all like the ones you clicked” → “what they add up to”, and compare with the Subtotal. Or click the line totals and the subtotal → “one is the sum of the others”.</li>
+        <li><b>Quantity</b>: press + on a line and check that its total doubled.</li>
+        <li><b>Discount code</b>: type <code>SAVE10</code>, press Apply, check the line “Discount (SAVE10)”. Try <code>WRONG</code> and check the error. A dataset of codes and expected messages makes this one test for every code.</li>
+        <li><b>Empty basket</b>: remove everything and check “Your basket is empty”.</li>
+      </ol>
+      <span class="feat">Several values: sum</span><span class="feat">Compare values</span><span class="feat">Datasets</span><span class="feat">Checks</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  if (!D.requireUser()) return;
+  var box = D.$('#basket');
+  var products = [];
+  function code() { return sessionStorage.getItem('demo_code') || ''; }
+
+  function render() {
+    box.textContent = '';
+    var b = D.basket();
+    var lines = products.filter(function (p) { return b[p.id]; }).map(function (p) { return { p: p, qty: b[p.id], total: Math.round(p.price * b[p.id] * 100) / 100 }; });
+    if (!lines.length) {
+      box.appendChild(D.el('div', { class: 'card empty' }, [D.el('p', { text: 'Your basket is empty.' }), D.el('a', { class: 'btn btn-primary', href: D.BASE + '/products', text: 'Continue shopping' })]));
+      return;
+    }
+    var tbody = D.el('tbody');
+    lines.forEach(function (l) {
+      tbody.appendChild(D.el('tr', { 'data-testid': 'basket-line' }, [
+        D.el('td', {}, [D.el('a', { href: D.BASE + '/product?id=' + l.p.id, text: l.p.name })]),
+        D.el('td', { class: 'num', text: D.money(l.p.price) }),
+        D.el('td', {}, [D.el('span', { class: 'qty' }, [
+          D.el('button', { type: 'button', 'aria-label': 'One less ' + l.p.name, text: '−', onclick: function () { D.setQty(l.p.id, l.qty - 1); render(); } }),
+          D.el('span', { 'aria-label': 'Quantity', text: String(l.qty) }),
+          D.el('button', { type: 'button', 'aria-label': 'One more ' + l.p.name, text: '+', onclick: function () { D.setQty(l.p.id, l.qty + 1); render(); } })
+        ])]),
+        D.el('td', { class: 'num line-total', text: D.money(l.total) }),
+        D.el('td', {}, [D.el('button', { class: 'btn btn-danger btn-small', type: 'button', text: 'Remove', onclick: function () { D.setQty(l.p.id, 0); render(); } })])
+      ]));
+    });
+    var subtotal = lines.reduce(function (s, l) { return s + l.total; }, 0);
+    var discount = code() === 'SAVE10' ? Math.round(subtotal * 10) / 100 : 0;
+    var shipping = subtotal - discount >= 50 ? 0 : 4.99;
+    var total = Math.round((subtotal - discount + shipping) * 100) / 100;
+    sessionStorage.setItem('demo_totals', JSON.stringify({ subtotal: subtotal, discount: discount, shipping: shipping, total: total }));
+
+    var codeInput = D.el('input', { type: 'text', id: 'discount-code', placeholder: 'Discount code', value: code() });
+    var codeMsg = D.el('div', { id: 'code-message', 'aria-live': 'polite' });
+    var summaryRows = [
+      ['Subtotal', D.money(subtotal), 'subtotal'],
+      discount ? ['Discount (SAVE10)', '−' + D.money(discount), 'discount'] : null,
+      ['Delivery', shipping ? D.money(shipping) : 'Free', 'delivery'],
+      ['Total', D.money(total), 'total']
+    ].filter(Boolean);
+    box.appendChild(D.el('div', { class: 'grid-2', style: 'grid-template-columns: 2fr 1fr; align-items:start' }, [
+      D.el('table', { class: 'data' }, [
+        D.el('thead', {}, [D.el('tr', {}, ['Product', 'Price', 'Quantity', 'Line total', ''].map(function (h, i) { return D.el('th', { class: i === 1 || i === 3 ? 'num' : '', text: h }); }))]),
+        tbody
+      ]),
+      D.el('div', { class: 'card' }, [
+        D.el('h2', { style: 'margin-top:0', text: 'Summary' }),
+        D.el('div', { class: 'summary' }, summaryRows.reduce(function (a, r) {
+          a.push(D.el('span', { class: r[2] === 'total' ? 'total' : '', text: r[0] }));
+          a.push(D.el('span', { class: 'num ' + (r[2] === 'total' ? 'total' : ''), 'data-testid': r[2], text: r[1] }));
+          return a;
+        }, [])),
+        D.el('form', { style: 'margin:16px 0', onsubmit: function (e) {
+          e.preventDefault();
+          var c = codeInput.value.trim().toUpperCase();
+          if (c === 'SAVE10') { sessionStorage.setItem('demo_code', c); render(); D.$('#code-message').textContent = 'SAVE10 applied: 10% off.'; }
+          else { sessionStorage.removeItem('demo_code'); codeMsg.className = 'error-text'; codeMsg.textContent = c ? 'The code “' + c + '” is not valid.' : 'Please enter a code.'; }
+        } }, [D.el('label', { for: 'discount-code', text: 'Discount code' }), D.el('div', { class: 'row' }, [codeInput, D.el('button', { class: 'btn btn-secondary btn-small', type: 'submit', text: 'Apply' })]), codeMsg]),
+        D.el('a', { class: 'btn btn-primary', style: 'width:100%', href: D.BASE + '/checkout', text: 'Go to checkout' })
+      ])
+    ]));
+  }
+
+  D.loadProducts().then(function (list) { products = list; render(); })
+    .catch(function () { box.textContent = ''; box.appendChild(D.el('div', { class: 'alert alert-error', role: 'alert', text: 'We could not load your basket. Please try again.' })); });
+})();
+</script>
+</body>
+</html>

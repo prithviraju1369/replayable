@@ -1,0 +1,92 @@
+# End-to-end validation harness
+
+Drives the real stack: the built extension in Chromium (record and "Run in this browser"),
+the backend, the hosted runner, the CLI worker and the desktop app. Not part of `npm test`;
+run it before a release or after touching the recorder, the replay engines or the queue.
+
+Needs: `npm run db:up`, `npm run dev` (backend :5001, runner, dashboard :3000),
+and `npm run build` in `../replayable-recorder`.
+
+```bash
+cd scripts/validate
+node fixture.mjs &            # fixture shop on :8940 with switchable defects (/__bug?set=…)
+node setup.mjs                # fresh org, project and keys → state.json (git-ignore it)
+node record-shop.mjs          # record the full interaction flow with the extension
+node replay.mjs shop cli,hosted,browser            # same verdict expected on all three
+node replay.mjs shop cli,browser nolink            # defects: nolink disabled text nodialog slow
+node record-checks.mjs        # network, spacing and URL checks added through the toolbar
+node typed-fill.mjs           # typed text is recorded as typed and replayed key by key (own page on :8946); hosted,cli,browser
+node record-values.mjs        # value checks: text, number, date, colour, a remembered value typed and added up, page title and address (own page on :8948); hosted,cli,browser
+node record-lists.mjs         # list and table checks: a sorted column, one row, no duplicates, a filtered table, lists over pages drawn in place and loaded (own page on :8950); hosted,cli,browser
+node record-health.mjs        # page health: script errors (one accepted as known), a missing image, a 404 link, load time (own page on :8952); hosted,cli,browser
+node retry.mjs [hosted,cli]   # a failed test tried again when the test asks: a button missing on the first visit (own page on :8954)
+node location.mjs [hosted,cli] # an environment's location and clipboard allowance reach the browser; offline for some steps (own page on :8956)
+node record-downloads.mjs     # a downloaded file: a server's answer, a file the page builds, a download link; its name, size and text (own page on :8958); hosted,cli,browser
+node api-steps.mjs            # API steps: make an order, remember its id, open its page, sign in through the API, remove it (own page on :8960); hosted,cli,browser
+node shared-steps.mjs         # a test that runs another test's steps, with that test's recorded secret; the shared test changed and followed (own page on :8962); hosted,cli,browser
+node forced.mjs [hosted,cli]  # forced server answers: an error, an empty list, a failed request, and off again (own page on :8964)
+node database.mjs [hosted,cli] # database steps against the local Postgres: emptied, checked, written by the page, checked by a remembered id (own page on :8966)
+node blocks.mjs               # loops and conditions: "only if" a banner is shown, "repeat while" Load more is there, "repeat" 3 times (own page on :8968); hosted,cli,browser
+node looks.mjs [hosted,cli,browser,page] # "Looks the same as last time": recorded through the menu (a part with its clock left out, and the whole page), first run keeps the pictures, a missing badge fails, accepted in the dashboard (own page on :8953)
+node mailbox.mjs [hosted,cli,browser,page] # "Wait for an email": a sign-up page that really sends mail, the code and the link read from the mailbox (own page on :8971; needs the greenmail container named at the top of the script)
+node values.mjs [hosted,cli,browser] # "Values…": several clicks in the recorder (all like them, only these, compare with another value), validations added on the test page against the recorded values (own page on :8974)
+node point-not-type.mjs        # the dashboard's "point instead of type" pieces clicked through: environment location, tick boxes and mailbox form, a block's condition from the test's elements, a forced answer from the last run's requests, the email's code by example (own page on :8975)
+node marked-text.mjs [hosted,cli,browser] # "Text is on the page" with a marked changing part: recorded in the extension, replayed everywhere (own page on :8976)
+node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is added, and "Leave one out…" of a selection of values (own page on :8977)
+node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
+node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
+node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
+node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above
+node real.mjs todomvc|saucedemo|internet|wikipedia # public sites, record + replay
+node tenancy.mjs              # auth, org isolation, key scopes, plan gates, hand-off, ingestion
+node platform.mjs             # variables, secrets, history, datasets, batches, devices
+node fencing.mjs              # a worker sleeps mid-run, another takes over
+node desktop.mjs              # desktop app on an isolated profile (downloads Chromium)
+node dashboard.mjs .          # sign in through the UI and visit every page
+node botcheck.mjs bot-out     # one page load on bot-protected public sites: loaded, or block recognised?
+node security.mjs              # the attacks from the security review; each must fail
+# load.mjs needs a backend and database of its own (it writes thousands of rows and needs
+# API_RATE_LIMIT raised): create database replayable_load, migrate, start the backend on
+# :5092 with RUNNER_KEY set, then: RUNNER_KEY=… node load.mjs
+```
+
+Known and expected: in "Run in this browser" a menu opened only by CSS `:hover` does not
+open (steps 19 of the shop flow, the hovers page of `internet`). A browser run shares the
+profile it runs in, so replay in a fresh profile (the scripts do).
+
+## Account email (confirmation, password reset, invitations)
+
+```bash
+# second backend that REQUIRES confirmation, and a dashboard in front of it
+(cd backend && BACKEND_PORT=5093 EMAIL_VERIFICATION=required ALLOWED_ORIGINS=http://localhost:3093 \
+  RETENTION_SWEEPER=off node --env-file=../.env src/index.js) &
+(cd frontend && VITE_PROXY_TARGET=http://localhost:5093 npx vite --port 3093 --strictPort) &
+node scripts/validate/email.mjs          # API: 5 cases / 43 checks
+node scripts/validate/email-ui.mjs       # pages in a browser: 3 cases / 16 checks
+```
+
+Both read the messages from `email_outbox` (log transport, so no provider key may be set
+in `.env` while they run) and delete their `mail+…@example.com` accounts afterwards. Stop
+the two extra servers by port (`lsof -tiTCP:5093 | xargs kill`), never by pattern.
+
+`google-only.mjs` (3 cases / 14 checks) needs the :5093 backend started with
+`PASSWORD_SIGN_IN=off` instead of `EMAIL_VERIFICATION=required`, and the same :3093 dashboard.
+
+## Hosted runners on their own servers (`scale.mjs`, `scale-agent.mjs`)
+
+Both need a backend and database of their own (they refuse the shared dev database):
+create `qa_scale`, migrate, start the backend on :5106, a
+high `API_RATE_LIMIT`, its own `SCREENSHOTS_DIR` and, for the agent script,
+`AGENT_OPENAI_BASE_URL=http://localhost:8947/v1 OPENAI_API_KEY=stand-in`. With that env file:
+
+```bash
+caffeinate -i node --env-file=<env> scripts/validate/scale.mjs        # 36 checks
+caffeinate -i node --env-file=<env> scripts/validate/scale-agent.mjs  # 10 checks, scripted stand-in model
+```
+
+`scale.mjs` starts the fixture shop on :8946 and three runner PROCESSES with
+`RUNNER_EVIDENCE=upload`, a folder of their own and a clean environment, runs 18 recorded
+tests in real browsers, stops one runner mid-run with no time to finish (its runs are
+handed back and done again) and one with time (it finishes them), checks pictures through
+the API, plan limits, the scaling signal over time, then races 8 processes x 4 slots for
+120 jobs (`scale-racer.mjs`). `fixture.mjs` takes `FIXTURE_PORT`.

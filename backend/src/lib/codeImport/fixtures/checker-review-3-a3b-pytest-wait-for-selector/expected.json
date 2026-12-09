@@ -1,0 +1,7 @@
+{
+  "about": "assert False reports a failed wait_for_selector in a pytest test; that check is left out.",
+  "accounted": false,
+  "named": [
+    "tests/test_order.py:12"
+  ]
+}

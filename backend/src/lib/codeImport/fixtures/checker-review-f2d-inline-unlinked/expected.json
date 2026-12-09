@@ -1,0 +1,7 @@
+{
+  "about": "The assertion written in a step definition is left out, with a sentence the checker cannot link.",
+  "accounted": false,
+  "named": [
+    "features/step_definitions/steps.js:13"
+  ]
+}

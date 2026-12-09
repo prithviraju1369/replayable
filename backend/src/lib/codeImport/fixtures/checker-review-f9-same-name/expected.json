@@ -1,0 +1,7 @@
+{
+  "about": "Two page objects have a method of one name; the assertion of the one the test calls is left out.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.page.ts:7"
+  ]
+}

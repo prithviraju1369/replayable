@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "selenium", "language": "python", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "features-cart-adding-a-product", "title": "Adding a product",
+      "from": [ { "file": "features/cart.feature", "test": "Adding a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:4", "features/steps/cart_steps.py:9"] },
+        { "click": { "css": "#add" }, "src": ["features/cart.feature:5", "features/steps/cart_steps.py:14"] },
+        { "check": "title", "is": "Shop", "src": ["features/cart.feature:7", "features/steps/cart_steps.py:27"] }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"6be1a6a1458e7fd7","kit":3,"files":2,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":2,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["features/steps/cart_steps.py:20 wait the code checks with the assert False of its except"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"694233cb9b980471"}
+}

@@ -1,0 +1,7 @@
+{
+  "about": "A helper's assertion is left out where a sentence matches no step definition the checker reads.",
+  "accounted": false,
+  "named": [
+    "features/support/helpers.js:4"
+  ]
+}

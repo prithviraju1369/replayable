@@ -1,0 +1,77 @@
+# Everything on this computer: the database, the server, one runner and the dashboard.
+#   cp .env.example .env    then fill in the four secrets (openssl rand -hex 32 for each)
+#   docker compose up -d --build
+#   open http://localhost:3000    (practice shop: /demo, docs: /docs)
+services:
+  postgres:
+    image: postgres:16
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: replayable
+      POSTGRES_USER: qa
+      POSTGRES_PASSWORD: qa
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qa -d replayable"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "5001:5001"
+    environment:
+      DATABASE_URL: postgresql://qa:qa@postgres:5432/replayable
+      BACKEND_PORT: "5001"
+      EXECUTION_MODE: queue
+      SCREENSHOTS_DIR: /app/screenshots
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
+      RUNNER_KEY: ${RUNNER_KEY:?set RUNNER_KEY in .env}
+      QA_DASHBOARD_KEY: ${QA_DASHBOARD_KEY:-}
+      QA_CI_KEY: ${QA_CI_KEY:-}
+      STAFF_EMAILS: ${STAFF_EMAILS:-}
+      ACCESS_MODE: ${ACCESS_MODE:-open}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      JIRA_CLIENT_ID: ${JIRA_CLIENT_ID:-}
+      JIRA_CLIENT_SECRET: ${JIRA_CLIENT_SECRET:-}
+      CLOUD_RUNS_AT_ONCE: ${CLOUD_RUNS_AT_ONCE:-}
+    volumes:
+      - screenshots:/app/screenshots
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  runner:
+    build:
+      context: ./runner
+    environment:
+      RUNNER_PORT: "4000"
+      SCREENSHOTS_DIR: /app/screenshots
+      HEADLESS: "true"
+      RUNNER_KEY: ${RUNNER_KEY:?set RUNNER_KEY in .env}
+      BACKEND_URL: http://backend:5001
+      WORKER_CONCURRENCY: "2"
+    volumes:
+      - screenshots:/app/screenshots
+    depends_on:
+      - backend
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  screenshots:

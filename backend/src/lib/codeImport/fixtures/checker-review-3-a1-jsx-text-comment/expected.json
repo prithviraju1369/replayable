@@ -1,0 +1,8 @@
+{
+  "about": "A JSX text that begins with /* and a doc comment further down: the assertions between them are left out.",
+  "accounted": false,
+  "named": [
+    "tests/upload.spec.tsx:10",
+    "tests/upload.spec.tsx:12"
+  ]
+}

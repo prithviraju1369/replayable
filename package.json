@@ -1,0 +1,34 @@
+{
+  "name": "replayable",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "backend",
+    "runner",
+    "frontend",
+    "cli",
+    "desktop"
+  ],
+  "scripts": {
+    "dev": "concurrently -n backend,runner,frontend -c blue,green,yellow --kill-others-on-fail \"npm run dev -w @replayable/backend\" \"npm run dev -w @replayable/runner\" \"npm run dev -w @replayable/frontend\"",
+    "db:up": "docker compose up postgres -d",
+    "db:down": "docker compose stop postgres",
+    "setup": "npm install && npm run setup -w @replayable/runner",
+    "docker:up": "docker compose up -d",
+    "docker:up:build": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "design:build": "node shared/design/build.js",
+    "design:check": "scripts/check-design-tokens.sh",
+    "design:shots": "node frontend/scripts/ui-shots.mjs ./ui-review && node frontend/scripts/overlay-shot.mjs ./ui-review"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.4",
+    "playwright": "^1.62.1"
+  },
+  "overrides": {
+    "qs": "^6.16.0"
+  }
+}

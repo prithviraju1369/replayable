@@ -1,0 +1,94 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "codeceptjs",
+  "language": "javascript",
+  "part": "tests"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "tests-shop-adds-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "tests/shop_test.js",
+     "test": "adds a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "tests/shop_test.js:4"
+    },
+    {
+     "ifShown": {
+      "css": "#cookie-banner"
+     },
+     "src": "tests/shop_test.js:5",
+     "steps": [
+      {
+       "click": {
+        "css": "#cookie-accept"
+       },
+       "src": "tests/shop_test.js:6"
+      }
+     ]
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "tests/shop_test.js:7"
+    },
+    {
+     "check": "text",
+     "on": {
+      "css": "#badge"
+     },
+     "contains": "1",
+     "src": "tests/shop_test.js:8"
+    }
+   ]
+  }
+ ],
+ "notConverted": [],
+ "account": {
+  "of": "4249a1fbaadd3627",
+  "kit": 2,
+  "files": 1,
+  "testFiles": 0,
+  "tests": 0,
+  "converted": 0,
+  "leftOut": 0,
+  "assertions": 0,
+  "checked": 0,
+  "leftOutLines": 0,
+  "missingTests": 0,
+  "missingAssertions": 0,
+  "missingActions": 0,
+  "missingOthers": 0,
+  "missingValues": 0,
+  "unknownLines": 0,
+  "crowded": 0,
+  "looser": 0,
+  "explained": 0,
+  "otherTests": 0,
+  "otherFiles": 0,
+  "unused": 0,
+  "missing": [],
+  "differs": [],
+  "checks": 1,
+  "conditional": 0,
+  "strange": 0,
+  "repo": "99f571c781896e9f"
+ },
+ "account": {"of":"7281da3425407179","kit":3,"files":1,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":0,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":[],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"99f571c781896e9f"}
+}

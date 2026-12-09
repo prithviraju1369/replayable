@@ -1,0 +1,7 @@
+{
+  "about": "CodeceptJS code whose only assertion is in a step of its own; it is left out.",
+  "accounted": false,
+  "named": [
+    "tests/steps_file.js:8"
+  ]
+}

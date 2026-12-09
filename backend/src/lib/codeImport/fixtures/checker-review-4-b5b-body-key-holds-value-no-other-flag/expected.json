@@ -1,0 +1,7 @@
+{
+  "about": "The same without the wrong click: the step that opens the tab \"orders\" is dropped, and \"orders\" stands in the file only as a field of the body a request sends, not as a value.",
+  "accounted": false,
+  "named": [
+    "e2e/seed.spec.js:7"
+  ]
+}

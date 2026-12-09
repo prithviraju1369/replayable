@@ -1,0 +1,26 @@
+{
+  "name": "@replayable/cli",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Replayable command-line runner: run your recorded tests on your own computer or in a build pipeline",
+  "type": "module",
+  "bin": {
+    "qa-runner": "src/index.js",
+    "qa-worker": "src/index.js"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test 'src/**/*.test.js'"
+  },
+  "dependencies": {
+    "@replayable/runner": "1.0.0"
+  }
+}

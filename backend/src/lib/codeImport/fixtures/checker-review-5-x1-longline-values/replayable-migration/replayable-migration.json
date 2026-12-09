@@ -1,0 +1,17 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-products", "title": "Adding a product shows it in the badge",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "adds products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:5" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:7" },
+        { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": "e2e/cart.spec.ts:8" }
+      ] }
+  ],
+  "notConverted": []
+}

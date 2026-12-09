@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "python", "part": "tests" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "tests-order", "title": "Placing an order",
+      "from": [ { "file": "tests/test_order.py", "test": "test_order" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "tests/test_order.py:7" },
+        { "click": { "css": "#buy" }, "src": "tests/test_order.py:8" },
+        { "click": { "css": "#orders" }, "src": "tests/test_order.py:13" },
+        { "check": "count", "on": { "css": "#orders tr" }, "is": 1, "src": "tests/test_order.py:14" }
+      ] }
+  ],
+  "notConverted": []
+}

@@ -1,0 +1,25 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "selenium", "language": "csharp", "part": "Tests" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "tests-cart-adds-product", "title": "Adding a product",
+      "from": [ { "file": "Tests/CartTests.cs", "test": "AddsProduct" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "Tests/CartTests.cs:18" },
+        { "click": { "css": "#add" }, "src": "Tests/CartTests.cs:19" },
+        { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": ["Tests/CartTests.cs:20", "Tests/Pages/CartPage.cs:14"] }
+      ] },
+    { "id": "tests-cart-adds-two-products", "title": "Adding two products",
+      "from": [ { "file": "Tests/CartTests.cs", "test": "AddsTwoProducts" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "Tests/CartTests.cs:26" },
+        { "click": { "css": "#add" }, "src": "Tests/CartTests.cs:27" },
+        { "click": { "css": "#add" }, "src": "Tests/CartTests.cs:28" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"ff735c7393c65d28","kit":3,"files":2,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["Tests/Pages/CartPage.cs:14 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"aaf81681d9573b46"}
+}

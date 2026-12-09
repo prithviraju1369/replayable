@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Two-step sign-in · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Two-step sign-in</h1>
+  <p class="lead">Many sites send a one-time code before they let you in. Here the “email” arrives in the box on the right, so you can practise without a mailbox.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <ol>
+        <li><b>Remember a value, then type it</b>: enter an email and press Send code. Add check → Something on the page → click the code in the inbox → “Remember it for later” as CODE. Type the code into “One-time code” and press Verify. On the test’s page, change that typing step to <code>{{CODE}}</code>, because the code is new every time.</li>
+        <li>A one-time code field is kept encrypted, like a password.</li>
+        <li><b>With a real mailbox</b>: on your own site, “Wait for an email” (Advanced steps) waits for the real email and takes its code or link. Set the mailbox under Environments → Advanced, and paste one such email to show which part is the code.</li>
+        <li><b>New email address every run</b>: give the email field a variable made for every run.</li>
+        <li><b>Wrong code</b>: type 000000 and check “That code is not right.”</li>
+      </ol>
+      <span class="feat">Remember a value</span><span class="feat">Variables</span><span class="feat">Encrypted codes</span><span class="feat">Wait for an email</span>
+    </div>
+  </details>
+
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <form id="send-form" novalidate>
+        <div class="field"><label for="otp-email">Email address</label><input id="otp-email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+        <button class="btn btn-secondary" type="submit">Send code</button>
+        <p class="error-text" id="send-error" hidden></p>
+      </form>
+      <form id="verify-form" style="margin-top:18px" novalidate hidden>
+        <div class="field"><label for="otp-code">One-time code</label><input id="otp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digits"></div>
+        <button class="btn btn-primary" type="submit">Verify</button>
+        <p class="error-text" id="verify-error" hidden></p>
+      </form>
+      <div id="verified" class="alert alert-ok" role="status" hidden></div>
+    </div>
+    <div class="inbox" id="inbox" aria-label="Inbox">
+      <b>Inbox</b>
+      <p class="muted" id="inbox-empty">No messages yet.</p>
+    </div>
+  </div>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var code = null;
+  D.$('#send-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = D.$('#otp-email').value.trim();
+    var err = D.$('#send-error');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Please enter a valid email address.'; err.hidden = false; return; }
+    err.hidden = true;
+    code = String(100000 + Math.floor(Math.random() * 900000));
+    D.$('#verify-form').hidden = false;
+    var inbox = D.$('#inbox');
+    var empty = D.$('#inbox-empty'); if (empty) empty.remove();
+    setTimeout(function () {
+      inbox.appendChild(D.el('div', { class: 'card', style: 'margin-top:10px;padding:14px' }, [
+        D.el('div', { class: 'subtle', text: 'To: ' + email + ' · From: Practice shop' }),
+        D.el('p', { style: 'margin:6px 0 0' }, ['Your sign-in code is ', D.el('b', { 'data-testid': 'otp', id: 'otp-value', text: code }), '. It works for 10 minutes.'])
+      ]));
+    }, 1200);
+  });
+  D.$('#verify-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var typed = D.$('#otp-code').value.trim();
+    var err = D.$('#verify-error');
+    if (typed !== code) { err.textContent = 'That code is not right. Check the newest email.'; err.hidden = false; return; }
+    err.hidden = true;
+    D.$('#verify-form').hidden = true; D.$('#send-form').hidden = true;
+    var ok = D.$('#verified'); ok.textContent = 'You are verified. Welcome back!'; ok.hidden = false;
+  });
+})();
+</script>
+</body>
+</html>

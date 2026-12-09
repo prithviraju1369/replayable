@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Design system · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Design system</h1>
+  <p class="lead">Four components with exact numbers. Draw the same four frames in Figma (the table says how), connect that file to your project, and Replayable compares the page with the design.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <ol>
+        <li><b>Matches the Figma design</b>: in Figma, make frames named “Primary button”, “Product card”, “Badge” and “Text field” with the values in the table. In the dashboard, open the project’s settings and connect the Figma file. While recording: Add check → Matches the Figma design → pick the frame → click the component here. It compares colours, type, corner radius and size.</li>
+        <li><b>Spacing or padding</b>: Add check → Spacing or padding → click “Product title” and then “$49.99”: 16 px between them. Click the card and its title for the card’s padding: 24 px.</li>
+        <li>On the STAGING copy the card’s padding is 20 px and the button’s corners are 6 px, so both checks fail there.</li>
+      </ol>
+      <span class="feat">Matches the Figma design</span><span class="feat">Spacing or padding</span><span class="feat">Environments</span>
+    </div>
+  </details>
+
+  <div class="grid-2" style="align-items:start">
+    <section>
+      <h2>Primary button</h2>
+      <button class="ds-button" type="button" id="ds-button">Add to basket</button>
+
+      <h2>Product card</h2>
+      <div class="ds-card" id="ds-card">
+        <p class="ds-title" id="ds-title">Product title</p>
+        <p class="ds-price" id="ds-price">$49.99</p>
+      </div>
+
+      <h2>Badge</h2>
+      <span class="ds-badge" id="ds-badge">In stock</span>
+
+      <h2>Text field</h2>
+      <div style="width:320px"><label for="ds-input">Email address</label><input id="ds-input" type="email" placeholder="you@example.com"></div>
+    </section>
+    <section>
+      <h2>The numbers</h2>
+      <table class="data">
+        <thead><tr><th>Component</th><th>Property</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td>Primary button</td><td>Fill</td><td>#4F46E5</td></tr>
+          <tr><td></td><td>Text</td><td>Inter Semi Bold 15 / 20, #FFFFFF</td></tr>
+          <tr><td></td><td>Padding</td><td>12 top and bottom, 20 left and right</td></tr>
+          <tr><td></td><td>Corner radius</td><td>8</td></tr>
+          <tr><td>Product card</td><td>Size</td><td>320 wide</td></tr>
+          <tr><td></td><td>Fill / stroke</td><td>#FFFFFF, 1 px #E5E7EB</td></tr>
+          <tr><td></td><td>Padding</td><td>24 on every side</td></tr>
+          <tr><td></td><td>Corner radius</td><td>12</td></tr>
+          <tr><td></td><td>Title</td><td>Inter Bold 18 / 24, #111827</td></tr>
+          <tr><td></td><td>Gap title → price</td><td>16</td></tr>
+          <tr><td></td><td>Price</td><td>Inter Semi Bold 16 / 24, #4F46E5</td></tr>
+          <tr><td>Badge</td><td>Fill / text</td><td>#ECFDF5, Inter Semi Bold 12 / 16 #047857</td></tr>
+          <tr><td></td><td>Padding / radius</td><td>4 × 10, fully rounded</td></tr>
+          <tr><td>Text field</td><td>Size</td><td>320 wide, 1 px #D1D5DB, radius 8, padding 10 × 12</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<div id="site-footer"></div>
+</body>
+</html>

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Interactions lab · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+<style>
+  .pick li { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: pointer; list-style: none; background: var(--card); }
+  .pick li[aria-selected=true] { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .pick { padding: 0; margin: 0; max-width: 320px; }
+  iframe { width: 100%; max-width: 460px; height: 210px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Interactions lab</h1>
+  <p class="lead">Everything a person does on a page, one box each. Record what you do in a box, then add a check on the line under it that says what happened.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p>Each box below says what to do. The recorder turns each action into a step: double-clicks, right-clicks, keys, hovers, drags, the slider, dialogs, new tabs, the frame, files you download. Then add a check on the result line (bold, under each box). Steps the recorder cannot see, such as “Scroll to something” or “Set the value of Volume to 25”, are added on the test’s page with Add step.</p>
+      <span class="feat">Clicks</span><span class="feat">Double and right click</span><span class="feat">Click with a key held</span><span class="feat">Keys</span><span class="feat">Hover</span><span class="feat">Drag</span><span class="feat">Slider value</span><span class="feat">Dialogs</span><span class="feat">Tabs</span><span class="feat">Frames</span><span class="feat">Waiting by itself</span><span class="feat">Can be clicked</span><span class="feat">Cursor in / out of a field</span><span class="feat">Scroll</span><span class="feat">Downloads</span>
+    </div>
+  </details>
+
+  <div class="grid-2">
+    <section class="card lab" id="lab-clicks">
+      <h2 style="margin-top:0">1. Clicks</h2>
+      <p class="what">Double-click the heart. Right-click the file name for its menu.</p>
+      <div class="row" style="align-items:center">
+        <button class="btn btn-secondary" type="button" id="like" title="Double-click to like">♡ Like</button>
+        <span id="file-name" class="btn btn-secondary" tabindex="0" style="cursor:context-menu">report-2026.pdf</span>
+      </div>
+      <p class="lab-output" id="clicks-out">Nothing done yet.</p>
+    </section>
+
+    <section class="card lab" id="lab-select">
+      <h2 style="margin-top:0">2. Click with a key held</h2>
+      <p class="what">Click one colour, then hold Shift (or Ctrl, ⌘) and click others to choose several.</p>
+      <ul class="pick" id="colours" role="listbox" aria-label="Colours" aria-multiselectable="true">
+        <li role="option" aria-selected="false">Red</li><li role="option" aria-selected="false">Green</li><li role="option" aria-selected="false">Blue</li><li role="option" aria-selected="false">Yellow</li>
+      </ul>
+      <p class="lab-output" id="select-out">Chosen: none</p>
+    </section>
+
+    <section class="card lab" id="lab-keys">
+      <h2 style="margin-top:0">3. Keys</h2>
+      <p class="what">Press <span class="kbd">Ctrl</span>+<span class="kbd">K</span> (or <span class="kbd">⌘</span>+<span class="kbd">K</span>) to open the command list. Move with <span class="kbd">↑</span> <span class="kbd">↓</span>, choose with <span class="kbd">Enter</span>, close with <span class="kbd">Esc</span>. Press <span class="kbd">/</span> to jump to the box below.</p>
+      <label for="quick-find">Quick find</label>
+      <input id="quick-find" type="text" placeholder="Press / to come here">
+      <p class="lab-output" id="keys-out">No command chosen.</p>
+    </section>
+
+    <section class="card lab" id="lab-hover">
+      <h2 style="margin-top:0">4. Hover</h2>
+      <p class="what">Point at “Shop by category” and choose one from the menu that opens.</p>
+      <div class="hover-menu">
+        <button class="btn btn-secondary" type="button">Shop by category ▾</button>
+        <div class="panel" role="menu">
+          <a role="menuitem" href="#" data-cat="Clothing">Clothing</a><a role="menuitem" href="#" data-cat="Bags">Bags</a><a role="menuitem" href="#" data-cat="Home">Home</a><a role="menuitem" href="#" data-cat="Stationery">Stationery</a>
+        </div>
+      </div>
+      <p class="lab-output" id="hover-out">No category chosen.</p>
+    </section>
+
+    <section class="card lab" id="lab-drag" style="grid-column: 1 / -1">
+      <h2 style="margin-top:0">5. Drag and drop</h2>
+      <p class="what">Drag a task from “To do” to “Done”.</p>
+      <div class="board">
+        <div class="column" data-col="todo"><h3>To do</h3><div class="task" draggable="true" id="task-1">Pack the order</div><div class="task" draggable="true" id="task-2">Print the label</div><div class="task" draggable="true" id="task-3">Book the courier</div></div>
+        <div class="column" data-col="done"><h3>Done</h3></div>
+      </div>
+      <p class="lab-output" id="drag-out">Done: 0 of 3</p>
+    </section>
+
+    <section class="card lab" id="lab-slider">
+      <h2 style="margin-top:0">6. Slider</h2>
+      <p class="what">Drag the slider. On the test’s page: Add step → Scroll to something, put the cursor in it, set its value… → “Set the value of Volume to 25”.</p>
+      <label for="volume">Volume</label>
+      <input id="volume" type="range" min="0" max="100" value="50" style="width:100%">
+      <p class="lab-output" id="volume-out">Volume: 50</p>
+    </section>
+
+    <section class="card lab" id="lab-dialogs">
+      <h2 style="margin-top:0">7. Questions the browser asks</h2>
+      <p class="what">Each button opens a browser dialog. Your answer is recorded and given again in every run.</p>
+      <div class="row">
+        <button class="btn btn-secondary" type="button" id="btn-alert">Save settings</button>
+        <button class="btn btn-secondary" type="button" id="btn-confirm">Delete draft</button>
+        <button class="btn btn-secondary" type="button" id="btn-prompt">Change nickname</button>
+      </div>
+      <p class="lab-output" id="dialog-out">No question answered yet.</p>
+    </section>
+
+    <section class="card lab" id="lab-tabs">
+      <h2 style="margin-top:0">8. Tabs and windows</h2>
+      <p class="what">Open the help page in a new tab, check something there, and come back.</p>
+      <div class="row">
+        <a class="btn btn-secondary" href="/demo/help" target="_blank" rel="noopener" id="help-link">Open help in a new tab</a>
+        <button class="btn btn-secondary" type="button" id="open-window">Open a small window</button>
+      </div>
+    </section>
+
+    <section class="card lab" id="lab-frame">
+      <h2 style="margin-top:0">9. A frame inside the page</h2>
+      <p class="what">The box below is another page inside this one (an iframe), like a payment form or a chat. Type and press Join inside it.</p>
+      <iframe src="/demo/frame-form" title="Newsletter sign-up form" id="newsletter-frame"></iframe>
+    </section>
+
+    <section class="card lab" id="lab-wait">
+      <h2 style="margin-top:0">10. Things that take time</h2>
+      <p class="what">“Load report” takes 2 seconds. “Pay now” can only be clicked after 5 seconds. Steps wait for both by themselves: no Wait step is needed.</p>
+      <div class="row">
+        <button class="btn btn-secondary" type="button" id="load-report">Load report</button>
+        <button class="btn btn-primary" type="button" id="pay-now" disabled>Pay now (5)</button>
+      </div>
+      <div id="report-out" class="lab-output"></div>
+    </section>
+
+    <section class="card lab" id="lab-enable">
+      <h2 style="margin-top:0">11. A button that becomes clickable</h2>
+      <p class="what">“Continue” can be clicked only after the box is ticked. Check “can be clicked” before and after.</p>
+      <label class="check-row"><input type="checkbox" id="rules"> I have read the rules</label>
+      <p style="margin-top:10px"><button class="btn btn-primary" type="button" id="continue" disabled>Continue</button></p>
+      <p class="lab-output" id="enable-out"></p>
+    </section>
+
+    <section class="card lab" id="lab-blur">
+      <h2 style="margin-top:0">12. Cursor in, cursor out</h2>
+      <p class="what">Type a nickname and click elsewhere: it is checked when the cursor leaves the field. Try <code>admin</code>. Press Enter in the city field to send that little form.</p>
+      <label for="nickname">Nickname</label>
+      <input id="nickname" type="text">
+      <p class="lab-output" id="blur-out"></p>
+      <form id="city-form"><label for="city-name">City</label><input id="city-name" type="text" placeholder="Type a city and press Enter"></form>
+      <p class="lab-output" id="city-out"></p>
+    </section>
+
+    <section class="card lab" id="lab-scroll">
+      <h2 style="margin-top:0">13. Scrolling</h2>
+      <p class="what">The list scrolls by itself. On the test’s page, “Scroll to something” reaches “Item 50” without counting pixels.</p>
+      <div class="scroll-box" id="scroll-box"></div>
+      <p class="lab-output" id="scroll-out">Item chosen: none</p>
+    </section>
+
+    <section class="card lab" id="lab-files">
+      <h2 style="margin-top:0">14. Downloads</h2>
+      <p class="what">Click a link: a check that the file arrived is added by itself. On the test’s page you can check its name, size or text.</p>
+      <div class="row">
+        <a class="btn btn-secondary" href="/demo/files/price-list.txt" download="price-list.txt">Download the price list</a>
+        <a class="btn btn-secondary" href="/demo/files/invoice.csv" download="invoice.csv">Download an invoice (CSV)</a>
+      </div>
+    </section>
+  </div>
+
+  <section class="card lab" id="lab-lazy" style="margin-top:18px">
+    <h2 style="margin-top:0">15. Shown when you scroll down to it</h2>
+    <p class="what">The reviews below load only when they come into view, like long pages do.</p>
+    <div id="lazy-reviews" class="muted">Scroll down to load the reviews…</div>
+  </section>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  // 1. Clicks
+  var likes = 0;
+  D.$('#like').addEventListener('dblclick', function (e) { likes += 1; e.currentTarget.textContent = '♥ Liked (' + likes + ')'; D.$('#clicks-out').textContent = 'Liked ' + likes + (likes === 1 ? ' time' : ' times'); });
+  D.$('#like').addEventListener('click', function () { if (!likes) D.$('#clicks-out').textContent = 'Double-click to like, one click is not enough.'; });
+  var menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  D.$('#file-name').addEventListener('contextmenu', function (e) {
+    e.preventDefault(); closeMenu();
+    menu = D.el('div', { class: 'ctx-menu', role: 'menu', style: 'left:' + e.clientX + 'px;top:' + e.clientY + 'px' }, ['Open', 'Rename', 'Delete'].map(function (a) {
+      return D.el('button', { role: 'menuitem', type: 'button', text: a, onclick: function () { D.$('#clicks-out').textContent = a + ': report-2026.pdf'; closeMenu(); } });
+    }));
+    document.body.appendChild(menu);
+  });
+  document.addEventListener('click', function (e) { if (menu && !menu.contains(e.target)) closeMenu(); });
+
+  // 2. Click with a key held
+  D.$all('#colours li').forEach(function (li) {
+    li.addEventListener('click', function (e) {
+      var several = e.shiftKey || e.ctrlKey || e.metaKey;
+      if (!several) D.$all('#colours li').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+      li.setAttribute('aria-selected', li.getAttribute('aria-selected') === 'true' && several ? 'false' : 'true');
+      var chosen = D.$all('#colours li[aria-selected=true]').map(function (x) { return x.textContent; });
+      D.$('#select-out').textContent = 'Chosen: ' + (chosen.length ? chosen.join(', ') : 'none');
+    });
+  });
+
+  // 3. Keys: a command list
+  var COMMANDS = ['Go to products', 'Go to basket', 'Go to my orders', 'Switch to dark theme'];
+  var palette = null, active = 0;
+  function openPalette() {
+    if (palette) return;
+    active = 0;
+    var list = D.el('ul', { role: 'listbox' });
+    var input = D.el('input', { type: 'text', 'aria-label': 'Type a command', placeholder: 'Type a command' });
+    palette = D.el('div', { class: 'palette-backdrop', id: 'palette' }, [D.el('div', { class: 'palette', role: 'dialog', 'aria-label': 'Commands' }, [input, list])]);
+    function draw() {
+      list.textContent = '';
+      COMMANDS.forEach(function (c, i) { list.appendChild(D.el('li', { role: 'option', class: i === active ? 'active' : '', 'aria-selected': String(i === active), text: c, onclick: function () { choose(i); } })); });
+    }
+    function choose(i) { D.$('#keys-out').textContent = 'Command chosen: ' + COMMANDS[i]; closePalette(); }
+    palette.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { active = (active + 1) % COMMANDS.length; draw(); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { active = (active + COMMANDS.length - 1) % COMMANDS.length; draw(); e.preventDefault(); }
+      if (e.key === 'Enter') { choose(active); e.preventDefault(); }
+    });
+    palette.addEventListener('click', function (e) { if (e.target === palette) closePalette(); });
+    draw();
+    document.body.appendChild(palette);
+    input.focus();
+  }
+  function closePalette() { if (palette) { palette.remove(); palette = null; } }
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
+    if (e.key === 'Escape' && palette) { closePalette(); D.$('#keys-out').textContent = 'Command list closed with Escape.'; return; }
+    var t = e.target.tagName;
+    if (e.key === '/' && t !== 'INPUT' && t !== 'TEXTAREA') { e.preventDefault(); D.$('#quick-find').focus(); D.$('#keys-out').textContent = 'Jumped to Quick find with /'; }
+  });
+
+  // 4. Hover menu
+  D.$all('.hover-menu [data-cat]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); D.$('#hover-out').textContent = 'Category chosen: ' + a.getAttribute('data-cat'); }); });
+
+  // 5. Drag and drop
+  var dragged = null;
+  D.$all('.task').forEach(function (t) {
+    t.addEventListener('dragstart', function (e) { dragged = t; e.dataTransfer.setData('text/plain', t.id); });
+  });
+  D.$all('.column').forEach(function (col) {
+    col.addEventListener('dragover', function (e) { e.preventDefault(); col.classList.add('over'); });
+    col.addEventListener('dragleave', function () { col.classList.remove('over'); });
+    col.addEventListener('drop', function (e) {
+      e.preventDefault(); col.classList.remove('over');
+      var t = dragged || document.getElementById(e.dataTransfer.getData('text/plain'));
+      if (t) col.appendChild(t);
+      dragged = null;
+      D.$('#drag-out').textContent = 'Done: ' + D.$all('[data-col=done] .task').length + ' of 3';
+    });
+  });
+
+  // 6. Slider
+  var vol = D.$('#volume');
+  function showVolume() { D.$('#volume-out').textContent = 'Volume: ' + vol.value; }
+  vol.addEventListener('input', showVolume); vol.addEventListener('change', showVolume);
+
+  // 7. Dialogs
+  D.$('#btn-alert').addEventListener('click', function () { window.alert('Your settings were saved.'); D.$('#dialog-out').textContent = 'Settings saved.'; });
+  D.$('#btn-confirm').addEventListener('click', function () { D.$('#dialog-out').textContent = window.confirm('Delete this draft?') ? 'Draft deleted.' : 'Draft kept.'; });
+  D.$('#btn-prompt').addEventListener('click', function () {
+    var n = window.prompt('What should we call you?', 'Sam');
+    D.$('#dialog-out').textContent = n === null ? 'Nickname not changed.' : 'Hello, ' + (n.trim() || 'friend') + '!';
+  });
+
+  // 8. Windows
+  D.$('#open-window').addEventListener('click', function () { window.open(D.BASE + '/help?window=small', 'help', 'width=520,height=560'); });
+
+  // 10. Things that take time
+  D.$('#load-report').addEventListener('click', function () {
+    var out = D.$('#report-out'); out.textContent = '';
+    out.appendChild(D.el('div', { class: 'spinner', role: 'status', 'aria-label': 'Loading report' }));
+    setTimeout(function () { out.textContent = 'Report ready: 12 orders, $613.80 in total.'; }, 2000);
+  });
+  var left = 5, pay = D.$('#pay-now');
+  var timer = setInterval(function () {
+    left -= 1;
+    if (left <= 0) { clearInterval(timer); pay.disabled = false; pay.textContent = 'Pay now'; } else pay.textContent = 'Pay now (' + left + ')';
+  }, 1000);
+  pay.addEventListener('click', function () { D.$('#report-out').textContent = 'Payment sent.'; });
+
+  // 11. Enabled after ticking
+  D.$('#rules').addEventListener('change', function (e) { D.$('#continue').disabled = !e.target.checked; });
+  D.$('#continue').addEventListener('click', function () { D.$('#enable-out').textContent = 'You may continue.'; });
+
+  // 12. Blur and Enter
+  D.$('#nickname').addEventListener('blur', function (e) {
+    var v = e.target.value.trim();
+    D.$('#blur-out').textContent = !v ? '' : /^(admin|root|support)$/i.test(v) ? '“' + v + '” is taken. Choose another nickname.' : '“' + v + '” is free.';
+  });
+  D.$('#nickname').addEventListener('focus', function () { D.$('#blur-out').textContent = 'Checking when you leave the field…'; });
+  D.$('#city-form').addEventListener('submit', function (e) { e.preventDefault(); D.$('#city-out').textContent = 'Delivery to ' + (D.$('#city-name').value.trim() || 'nowhere') + ' is possible.'; });
+
+  // 13. Scroll box
+  var box = D.$('#scroll-box');
+  for (var i = 1; i <= 50; i++) (function (n) {
+    box.appendChild(D.el('div', { style: 'padding:6px 0;border-bottom:1px solid var(--line)' }, [
+      'Item ' + n + ' ', D.el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'aria-label': 'Choose item ' + n, text: 'Choose', onclick: function () { D.$('#scroll-out').textContent = 'Item chosen: ' + n; } })
+    ]));
+  })(i);
+
+  // 15. Loaded when seen
+  var lazy = D.$('#lazy-reviews');
+  new IntersectionObserver(function (entries, obs) {
+    if (!entries[0].isIntersecting) return;
+    obs.disconnect();
+    setTimeout(function () { lazy.className = ''; lazy.textContent = '“Fast delivery and lovely packaging.” — 128 reviews, 4.7 of 5.'; }, 800);
+  }).observe(lazy);
+})();
+</script>
+</body>
+</html>

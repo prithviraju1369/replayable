@@ -1,0 +1,7 @@
+{
+  "about": "behave would run the first of two matching step definitions; its assertion is left out for one scenario.",
+  "accounted": false,
+  "named": [
+    "features/steps/cart_steps.py:18"
+  ]
+}

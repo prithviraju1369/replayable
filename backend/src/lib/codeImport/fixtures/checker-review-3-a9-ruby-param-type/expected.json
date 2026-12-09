@@ -1,0 +1,7 @@
+{
+  "about": "A Ruby parameter type; the assertion of the step definition it matches is left out.",
+  "accounted": false,
+  "named": [
+    "features/step_definitions/cart_steps.rb:24"
+  ]
+}

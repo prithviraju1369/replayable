@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <div class="grid-2">
+    <section>
+      <h1>Sign in</h1>
+      <p class="lead">Sign in to see the products, your basket and your orders.</p>
+      <div id="login-error" class="alert alert-error" role="alert" hidden></div>
+      <form id="login-form" class="card" novalidate>
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" placeholder="Username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password">
+        </div>
+        <div class="field check-row"><input id="remember" type="checkbox" name="remember"><label for="remember" style="margin:0">Keep me signed in</label></div>
+        <button class="btn btn-primary" type="submit" id="login-button">Sign in</button>
+      </form>
+    </section>
+    <section>
+      <h2 style="margin-top:6px">Accounts you can use</h2>
+      <p class="muted">Every account has the password <code>practice-shop</code>.</p>
+      <table class="data" id="accounts">
+        <thead><tr><th>Username</th><th>What happens</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="subtle" style="margin-top:10px">The same rows as a file, for a dataset: <a href="/demo/files/sign-in-dataset.csv" download>sign-in-dataset.csv</a></p>
+    </section>
+  </div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> sign in with any of the four accounts, or with a wrong password to see the error.</p>
+      <p><b>Tests to record</b></p>
+      <ol>
+        <li><b>Sign in</b>: type <code>standard_user</code> and the password, press Sign in. Add a check on the heading “Products”. The password is saved encrypted and shown as {{PASSWORD}}.</li>
+        <li><b>Locked account</b>: sign in as <code>locked_user</code> and check the red message that appears.</li>
+        <li><b>One test, many accounts (dataset)</b>: in Datasets, make a table with the columns username, password and expected (or import the CSV above). In the test, use {{username}}, {{password}} and {{expected}} and choose “Run once per row”.</li>
+        <li><b>Shared sign-in</b>: turn the sign-in steps into a shared test (More → Copy steps → A shared test) and start other tests with “Run another test’s steps”.</li>
+        <li><b>Environments</b>: put the username and password into an environment, so the same test signs in as someone else there.</li>
+      </ol>
+      <span class="feat">Typing</span><span class="feat">Encrypted passwords</span><span class="feat">Checks</span><span class="feat">Datasets</span><span class="feat">Environments</span><span class="feat">Variables</span><span class="feat">Shared test</span><span class="feat">What the page sent</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var tbody = D.$('#accounts tbody');
+  Object.keys(D.USERS).forEach(function (u) {
+    tbody.appendChild(D.el('tr', {}, [D.el('td', {}, [D.el('code', { text: u })]), D.el('td', { text: D.USERS[u].note })]));
+  });
+  var form = D.$('#login-form');
+  var error = D.$('#login-error');
+  function fail(text) { error.textContent = text; error.hidden = false; }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    error.hidden = true;
+    var username = D.$('#username').value.trim();
+    var password = D.$('#password').value;
+    if (!username) return fail('Please enter your username.');
+    if (!password) return fail('Please enter your password.');
+    var known = D.USERS[username];
+    if (!known || password !== D.PASSWORD) return fail('Username and password do not match.');
+    if (username === 'locked_user') return fail('Sorry, this account is locked.');
+    // The sign-in is also sent to the shop's server, so "What the page sent or received" has something to look at.
+    fetch(D.BASE + '/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username, remember: D.$('#remember').checked }) })
+      .then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
+      .then(function () {
+        D.write('demo_user', { username: username, name: known.name });
+        var next = D.params().get('next');
+        location.href = next && next.indexOf(D.BASE + '/') === 0 ? next : D.BASE + '/products';
+      })
+      .catch(function () { fail('We could not sign you in. Please try again.'); });
+  });
+})();
+</script>
+</body>
+</html>

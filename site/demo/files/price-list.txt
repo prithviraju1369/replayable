@@ -1,0 +1,8 @@
+Practice shop price list
+
+Linen shirt              $49.99
+Canvas backpack         $129.00
+Ceramic mug              $15.99
+Cotton socks (3 pairs)    $9.99
+Notebook, dotted          $7.99
+Wool beanie              $29.99

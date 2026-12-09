@@ -1,0 +1,6 @@
+username,password,expected
+standard_user,practice-shop,Products
+problem_user,practice-shop,Products
+slow_user,practice-shop,Products
+locked_user,practice-shop,"Sorry, this account is locked."
+standard_user,wrong-password,"Username and password do not match."

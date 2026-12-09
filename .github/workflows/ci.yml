@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:      # can also be started by hand (Actions → CI → Run workflow)
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests, build, design tokens
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -w @replayable/backend
+      # The agent's loop tests drive a real (headless) browser.
+      - run: npx playwright install --with-deps chromium
+        working-directory: runner
+      - run: npm test -w @replayable/runner
+      - run: npm test -w @replayable/cli
+      - run: npm test -w @replayable/desktop
+      - run: npm run build -w @replayable/frontend
+      # The token check also scans the extension and agent when they sit next to this
+      # repo; here it checks the dashboard and desktop sources.
+      - run: npm run design:check
+      - name: Known vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=critical
+
+  e2e:
+    name: Backend end-to-end (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa
+          POSTGRES_DB: replayable
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U qa -d replayable"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://qa:qa@localhost:5433/replayable
+      BACKEND_PORT: '5001'
+      SECRET_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'      # quoted: a bare run of digits is read as a number
+      AUTH_JWT_SECRET: 1111111111111111111111111111111111111111111111111111111111111111
+      RUNNER_KEY: ci-runner-key-ci-runner-key-ci-runner-key
+      QA_DASHBOARD_KEY: ci-dashboard-key
+      QA_CI_KEY: ci-ci-key
+      EXECUTION_MODE: queue
+      AUTH_RATE_LIMIT: '5000'
+      DASHBOARD_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations
+        run: node src/db/migrate.js
+        working-directory: backend
+      - name: Start the backend
+        run: |
+          node src/index.js > backend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5001/health && break; sleep 1; done
+        working-directory: backend
+      - name: End-to-end suites
+        run: node --test --test-concurrency=1 'src/**/*.e2e.js'
+        working-directory: backend
+      - if: failure()
+        run: tail -100 backend/backend.log

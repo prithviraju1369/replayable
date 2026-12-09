@@ -1,0 +1,7 @@
+{
+  "about": "A behave step reports a failed wait with assert False in its except; that check is left out.",
+  "accounted": false,
+  "named": [
+    "features/steps/cart_steps.py:22"
+  ]
+}

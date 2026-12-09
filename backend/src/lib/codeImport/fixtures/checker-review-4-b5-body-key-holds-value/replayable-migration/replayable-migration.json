@@ -1,0 +1,17 @@
+{
+ "format": "replayable-migration/1",
+ "source": { "framework": "playwright", "language": "javascript", "part": "e2e" },
+ "project": "Shop",
+ "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+ "pieces": [],
+ "tests": [
+  { "id": "e2e-orders-shows-the-orders", "title": "The orders", "from": [ { "file": "e2e/orders.spec.js", "test": "shows the orders" } ],
+   "steps": [
+    { "call": { "method": "POST", "url": "{{BASE_URL}}/api/seed", "body": { "orders": 2 } }, "src": "e2e/orders.spec.js:5" },
+    { "open": "{{BASE_URL}}/account", "src": "e2e/orders.spec.js:6" },
+    { "click": { "css": "#tab-profile" }, "src": [ "e2e/orders.spec.js:7", "e2e/helpers.js:2" ] },
+    { "check": "text", "on": { "css": "#count" }, "is": "2", "src": "e2e/orders.spec.js:8" }
+   ] }
+ ],
+ "notConverted": []
+}

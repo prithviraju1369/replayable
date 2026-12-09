@@ -1,0 +1,332 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "playwright",
+  "language": "javascript",
+  "part": "features"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "features-products-a-product-page",
+   "title": "A product page: its price is shown or hidden",
+   "from": [
+    {
+     "file": "features/products.feature",
+     "test": "A product page"
+    }
+   ],
+   "rows": [
+    {
+     "id": "P001",
+     "code": "P001"
+    },
+    {
+     "id": "P002",
+     "code": "P002"
+    },
+    {
+     "id": "P003",
+     "code": "P003"
+    },
+    {
+     "id": "P004",
+     "code": "P004"
+    },
+    {
+     "id": "P005",
+     "code": "P005"
+    },
+    {
+     "id": "P006",
+     "code": "P006"
+    },
+    {
+     "id": "P007",
+     "code": "P007"
+    },
+    {
+     "id": "P008",
+     "code": "P008"
+    },
+    {
+     "id": "P009",
+     "code": "P009"
+    },
+    {
+     "id": "P010",
+     "code": "P010"
+    },
+    {
+     "id": "P011",
+     "code": "P011"
+    },
+    {
+     "id": "P012",
+     "code": "P012"
+    },
+    {
+     "id": "P013",
+     "code": "P013"
+    },
+    {
+     "id": "P014",
+     "code": "P014"
+    },
+    {
+     "id": "P015",
+     "code": "P015"
+    },
+    {
+     "id": "P016",
+     "code": "P016"
+    },
+    {
+     "id": "P017",
+     "code": "P017"
+    },
+    {
+     "id": "P018",
+     "code": "P018"
+    },
+    {
+     "id": "P019",
+     "code": "P019"
+    },
+    {
+     "id": "P020",
+     "code": "P020"
+    },
+    {
+     "id": "P021",
+     "code": "P021"
+    },
+    {
+     "id": "P022",
+     "code": "P022"
+    },
+    {
+     "id": "P023",
+     "code": "P023"
+    },
+    {
+     "id": "P024",
+     "code": "P024"
+    },
+    {
+     "id": "P025",
+     "code": "P025"
+    },
+    {
+     "id": "P026",
+     "code": "P026"
+    },
+    {
+     "id": "P027",
+     "code": "P027"
+    },
+    {
+     "id": "P028",
+     "code": "P028"
+    },
+    {
+     "id": "P029",
+     "code": "P029"
+    },
+    {
+     "id": "P030",
+     "code": "P030"
+    },
+    {
+     "id": "P031",
+     "code": "P031"
+    },
+    {
+     "id": "P032",
+     "code": "P032"
+    },
+    {
+     "id": "P033",
+     "code": "P033"
+    },
+    {
+     "id": "P034",
+     "code": "P034"
+    },
+    {
+     "id": "P035",
+     "code": "P035"
+    },
+    {
+     "id": "P036",
+     "code": "P036"
+    },
+    {
+     "id": "P037",
+     "code": "P037"
+    },
+    {
+     "id": "P038",
+     "code": "P038"
+    },
+    {
+     "id": "P039",
+     "code": "P039"
+    },
+    {
+     "id": "P040",
+     "code": "P040"
+    },
+    {
+     "id": "P041",
+     "code": "P041"
+    },
+    {
+     "id": "P042",
+     "code": "P042"
+    },
+    {
+     "id": "P043",
+     "code": "P043"
+    },
+    {
+     "id": "P044",
+     "code": "P044"
+    },
+    {
+     "id": "P045",
+     "code": "P045"
+    },
+    {
+     "id": "P046",
+     "code": "P046"
+    },
+    {
+     "id": "P047",
+     "code": "P047"
+    },
+    {
+     "id": "P048",
+     "code": "P048"
+    },
+    {
+     "id": "P049",
+     "code": "P049"
+    },
+    {
+     "id": "P050",
+     "code": "P050"
+    },
+    {
+     "id": "P051",
+     "code": "P051"
+    },
+    {
+     "id": "P052",
+     "code": "P052"
+    },
+    {
+     "id": "P053",
+     "code": "P053"
+    },
+    {
+     "id": "P054",
+     "code": "P054"
+    },
+    {
+     "id": "P055",
+     "code": "P055"
+    },
+    {
+     "id": "P056",
+     "code": "P056"
+    },
+    {
+     "id": "P057",
+     "code": "P057"
+    },
+    {
+     "id": "P058",
+     "code": "P058"
+    },
+    {
+     "id": "P059",
+     "code": "P059"
+    },
+    {
+     "id": "P060",
+     "code": "P060"
+    },
+    {
+     "id": "P061",
+     "code": "P061"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/p/${code}",
+     "src": [
+      "features/products.feature:4",
+      "features/step_definitions/steps.js:5"
+     ]
+    },
+    {
+     "check": "shown",
+     "on": {
+      "css": "#price"
+     },
+     "src": [
+      "features/products.feature:5",
+      "features/step_definitions/steps.js:9"
+     ]
+    }
+   ]
+  }
+ ],
+ "notConverted": [],
+ "account": {
+  "of": "0d9135d6b4028302",
+  "kit": 2,
+  "files": 2,
+  "testFiles": 1,
+  "tests": 1,
+  "converted": 1,
+  "leftOut": 0,
+  "assertions": 2,
+  "checked": 1,
+  "leftOutLines": 0,
+  "missingTests": 0,
+  "missingAssertions": 1,
+  "missingActions": 0,
+  "missingOthers": 0,
+  "missingValues": 0,
+  "unknownLines": 0,
+  "crowded": 0,
+  "looser": 1,
+  "explained": 0,
+  "otherTests": 0,
+  "otherFiles": 0,
+  "unused": 0,
+  "missing": [
+   "features/step_definitions/steps.js:13 an assertion"
+  ],
+  "differs": [
+   {
+    "at": "test features-products-a-product-page",
+    "how": "its rows have a value that no step uses (price)"
+   }
+  ],
+  "checks": 61,
+  "conditional": 0,
+  "strange": 0,
+  "repo": "e58efe571855c33f"
+ },
+ "account": {"of":"83deff1f3bf526a8","kit":3,"files":2,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":2,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["features/step_definitions/steps.js:13 an assertion"],"differs":[],"checks":61,"conditional":0,"strange":0,"repo":"e58efe571855c33f"}
+}

@@ -1,0 +1,7 @@
+{
+  "about": "Two page objects of one method name are both imported; the assertion of the one called is left out.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.page.ts:7"
+  ]
+}

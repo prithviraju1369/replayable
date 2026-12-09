@@ -1,0 +1,82 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "codeceptjs",
+  "language": "javascript",
+  "part": "tests"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "tests-cart-adds-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "tests/cart_test.js",
+     "test": "adds a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "tests/cart_test.js:4"
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "tests/cart_test.js:5"
+    },
+    {
+     "click": {
+      "css": "#dismiss-tooltip"
+     },
+     "optional": true,
+     "src": "pages/cart.js:7"
+    }
+   ]
+  },
+  {
+   "id": "tests-cart-wishes-a-product",
+   "title": "Wishing a product",
+   "from": [
+    {
+     "file": "tests/cart_test.js",
+     "test": "wishes a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "tests/cart_test.js:10"
+    },
+    {
+     "click": {
+      "css": "#wish"
+     },
+     "src": "tests/cart_test.js:11"
+    },
+    {
+     "check": "text",
+     "on": {
+      "css": "#wishes"
+     },
+     "is": "1",
+     "src": [
+      "tests/cart_test.js:12",
+      "pages/wishlist.js:6"
+     ],
+     "note": "the code compares the text of #wishes with String(n), and the test hands it 1"
+    }
+   ]
+  }
+ ],
+ "notConverted": []
+}

@@ -1,0 +1,48 @@
+node_modules
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+screenshots/
+reports/
+
+# tsc -b emits .js/.js.map next to source when no outDir is set (frontend/build script)
+frontend/src/**/*.js
+# …except the one hand-kept JavaScript file there: the synced copy of the agent's rules
+# (scripts/sync-agent-rules.mjs). Without this line it is left out of a release.
+!frontend/src/lib/agentRules.js
+# …and the step wording shared with the extension (a whole-file mirror, stepWords.test.ts).
+!frontend/src/lib/stepWords.js
+# …and what of a run may leave it (a whole-file mirror of backend/src/lib/shareable.js, traceability.test.ts).
+!frontend/src/lib/shareable.js
+# The run page's word files: plain JS so the server says the same sentences (scripts/sync-run-page-words.mjs copies them to backend/src/lib/runPage/).
+!frontend/src/lib/stepLabels.js
+!frontend/src/lib/stepErrors.js
+!frontend/src/lib/runTrace.js
+!frontend/src/lib/failureNote.js
+!frontend/src/lib/knownFault.js
+!frontend/src/lib/pageAddress.js
+!frontend/src/lib/startedBy.js
+!frontend/src/lib/waitWords.js
+!frontend/src/lib/runCounts.js
+# …and the engine's rule files the test page judges recorded values with (whole-file
+# mirrors of runner/src/engine, frontend/src/lib/engineMirrors.test.ts).
+!frontend/src/lib/engine/valueCompare.js
+!frontend/src/lib/engine/listCheck.js
+!frontend/src/lib/engine/compareCheck.js
+frontend/src/**/*.js.map
+*.tsbuildinfo
+
+# local build and run output
+frontend/dist/
+desktop/dist/
+desktop/out/
+desktop/release/
+*.sql.gz
+.claude/settings.local.json
+mcp-registry-key.pem
+reviewer-account.txt
+# Isolated working copies made for parallel work: never part of the repository.
+.claude/worktrees/

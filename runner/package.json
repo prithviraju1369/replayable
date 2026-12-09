@@ -1,0 +1,36 @@
+{
+  "name": "@replayable/runner",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Replayable test engine: replays recorded tests in a Playwright browser (used by the command-line runner and the desktop app)",
+  "type": "module",
+  "files": [
+    "src",
+    "!src/**/*.test.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --env-file=../.env --watch src/index.js",
+    "setup": "npx playwright install chromium --with-deps",
+    "test": "node --test 'src/**/*.test.js'"
+  },
+  "dependencies": {
+    "axe-core": "4.14.0",
+    "express": "^4.21.2",
+    "imapflow": "2.12.2",
+    "jsonpath-plus": "^10.4.0",
+    "mysql2": "3.24.6",
+    "pg": "8.23.1",
+    "pixelmatch": "7.1.0",
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0",
+    "postal-mime": "4.2.1",
+    "tldts": "7.4.19"
+  },
+  "devDependencies": {
+    "jsdom": "^27.4.0"
+  }
+}

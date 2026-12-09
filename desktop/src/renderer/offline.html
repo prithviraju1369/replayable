@@ -1,0 +1,45 @@
+<!doctype html>
+<html class="qa-root">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Replayable</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* The only native page: shown when the dashboard cannot be loaded. Colours, type,
+     spacing and radii come from tokens.css like the rest of the renderer. */
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; align-items: center; justify-content: center; padding: var(--qa-space-4); background: radial-gradient(900px 520px at 50% -12%, var(--qa-accent-glow), transparent 70%), var(--qa-surface-bg); }
+  .card { background: var(--qa-surface-card); border: 1px solid var(--qa-surface-border); border-radius: var(--qa-radius-xl); box-shadow: var(--qa-shadow-lg); padding: var(--qa-space-8); width: 100%; max-width: 420px; }
+  .mark { display: block; width: 36px; height: 36px; margin-bottom: var(--qa-space-4); }
+  .mark rect { fill: var(--qa-brand-600); }
+  .mark path { stroke: var(--qa-neutral-0); }
+  .mark path.solid { fill: var(--qa-neutral-0); }
+  h1 { margin: 0 0 var(--qa-space-1); font-size: var(--qa-text-xl); font-weight: var(--qa-weight-semibold); line-height: var(--qa-leading-tight); letter-spacing: -0.015em; }
+  p { margin: var(--qa-space-1) 0; color: var(--qa-surface-textMuted); }
+  code { font: var(--qa-text-md) var(--qa-font-mono); color: var(--qa-surface-text); overflow-wrap: anywhere; }
+  #err { color: var(--qa-danger-fg); }
+  .row { display: flex; gap: var(--qa-space-2); margin-top: var(--qa-space-3); }
+  button { padding: var(--qa-space-2) var(--qa-space-4); border-radius: var(--qa-radius-md); border: 1px solid var(--qa-surface-borderStrong); transition: background .15s; background: var(--qa-surface-card); color: var(--qa-surface-text); cursor: pointer; font: var(--qa-text-base) var(--qa-font-sans); font-weight: var(--qa-weight-semibold); }
+  button:hover { background: var(--qa-surface-raised); }
+  button.primary { background: var(--qa-brand-600); border-color: var(--qa-brand-600); color: var(--qa-neutral-0); }
+  button.primary:hover { background: var(--qa-accent-hover); border-color: var(--qa-accent-hover); }
+</style>
+</head>
+<body>
+<div class="card">
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <rect width="64" height="64" rx="14"/>
+    <path d="M44.3 21.7A16 16 0 1 0 47.5 36.1" fill="none" stroke-width="5.5" stroke-linecap="round"/>
+    <path class="solid" d="M49.8 26.6L54 37.4 41.6 34z" stroke-width="1.5" stroke-linejoin="round"/>
+    <path class="solid" d="M28.5 25v14l11-7z" stroke-width="2.5" stroke-linejoin="round"/>
+  </svg>
+  <h1>Can't reach Replayable</h1>
+  <p id="msg">The app could not load.</p>
+  <p id="err" hidden></p>
+  <p>This is usually over in a few seconds: Replayable may be restarting after an update, or your connection dropped. The app keeps trying by itself.</p>
+  <div class="row"><button class="primary" id="retry">Try again</button></div>
+</div>
+<script src="offline.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "about": "A CodeceptJS test's I.see… is left out.",
+  "accounted": false,
+  "named": [
+    "tests/cart_test.js:6"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "about": "A C# page object's assertion is left out.",
+  "accounted": false,
+  "named": [
+    "Tests/Pages/CartPage.cs:14"
+  ]
+}

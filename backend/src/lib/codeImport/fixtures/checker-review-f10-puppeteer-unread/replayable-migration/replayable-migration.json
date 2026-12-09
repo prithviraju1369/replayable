@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "puppeteer", "language": "javascript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-a-product", "title": "Adding a product",
+      "from": [ { "file": "e2e/cart.test.js", "test": "adds a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.test.js:10" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.test.js:11" },
+        { "check": "title", "is": "Shop", "src": "e2e/cart.test.js:13" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"6d5cce0c8e30be04","kit":3,"files":1,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":0,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":[],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"23a4b6190cb0b2fb"}
+}

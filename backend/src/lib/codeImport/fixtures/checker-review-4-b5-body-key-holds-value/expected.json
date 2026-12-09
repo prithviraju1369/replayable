@@ -1,0 +1,7 @@
+{
+  "about": "The test opens the tab \"orders\" and the file opens \"profile\"; \"orders\" stands in the file only as a field of the body a request sends. The step that clicks another tab is named.",
+  "accounted": false,
+  "named": [
+    "e2e/helpers.js:2"
+  ]
+}

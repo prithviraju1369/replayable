@@ -1,0 +1,10 @@
+{
+  "id": 3,
+  "name": "Ceramic mug",
+  "price": 15.99,
+  "category": "Home",
+  "rating": 4.2,
+  "stock": 30,
+  "description": "Holds 350 ml. Safe in the dishwasher and the microwave.",
+  "image": "/demo/img/mug.svg"
+}

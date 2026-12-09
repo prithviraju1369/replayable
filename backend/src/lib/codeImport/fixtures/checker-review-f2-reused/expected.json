@@ -1,0 +1,7 @@
+{
+  "about": "Two step definitions share an asserting helper; one scenario's check of it is left out.",
+  "accounted": false,
+  "named": [
+    "features/support/helpers.js:4"
+  ]
+}

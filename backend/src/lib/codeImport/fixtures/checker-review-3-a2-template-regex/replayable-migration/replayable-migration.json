@@ -1,0 +1,22 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-products", "title": "Adding a product",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "adds products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:11" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:13" }
+      ] },
+    { "id": "e2e-cart-removes-products", "title": "Removing a product",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "removes products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:22" },
+        { "click": { "css": "#remove" }, "src": "e2e/cart.spec.ts:23" }
+      ] }
+  ],
+  "notConverted": [ { "file": "e2e/cart.spec.ts", "line": 12, "what": "the style that hides the cookie banner", "why": "Replayable closes the banner by itself" } ]
+}

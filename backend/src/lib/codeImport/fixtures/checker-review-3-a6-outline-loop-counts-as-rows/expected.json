@@ -1,0 +1,7 @@
+{
+  "about": "A loop over something else does not run the rows of an Outline: the rows left out are named.",
+  "accounted": false,
+  "named": [
+    "features/cart.feature:12"
+  ]
+}

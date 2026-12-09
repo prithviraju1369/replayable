@@ -1,0 +1,7 @@
+{
+  "about": "The check stands in a loop over an empty list, so it never runs.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:6"
+  ]
+}

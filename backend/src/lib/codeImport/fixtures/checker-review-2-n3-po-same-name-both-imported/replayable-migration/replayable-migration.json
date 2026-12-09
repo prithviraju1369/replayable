@@ -1,0 +1,33 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-shop-adds-to-the-cart", "title": "Adding to the cart",
+      "from": [ { "file": "e2e/shop.spec.ts", "test": "adds to the cart" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/shop.spec.ts:7" },
+        { "type": "1", "into": { "css": "#qty" }, "src": "e2e/shop.spec.ts:8" },
+        { "click": { "css": "#add" }, "src": "e2e/shop.spec.ts:9" },
+        { "check": "text", "on": { "css": "#cartbadge" }, "is": "1", "src": ["e2e/shop.spec.ts:10", "e2e/pages/cart.page.ts:7"] }
+      ] },
+    { "id": "e2e-shop-adds-to-the-wishlist", "title": "Adding to the wishlist",
+      "from": [ { "file": "e2e/shop.spec.ts", "test": "adds to the wishlist" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/shop.spec.ts:15" },
+        { "click": { "css": "#wish" }, "src": "e2e/shop.spec.ts:16" },
+        { "check": "text", "on": { "css": "#wishbadge" }, "is": "1", "src": ["e2e/shop.spec.ts:17", "e2e/pages/wishlist.page.ts:7"] }
+      ] },
+    { "id": "e2e-shop-adds-two-to-the-cart", "title": "Adding two to the cart",
+      "from": [ { "file": "e2e/shop.spec.ts", "test": "adds two to the cart" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/shop.spec.ts:22" },
+        { "type": "2", "into": { "css": "#qty" }, "src": "e2e/shop.spec.ts:23" },
+        { "click": { "css": "#add" }, "src": "e2e/shop.spec.ts:24" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"a3b7aafa013c64c3","kit":3,"files":3,"testFiles":1,"tests":3,"converted":3,"leftOut":0,"assertions":2,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["e2e/pages/cart.page.ts:7 an assertion"],"differs":[],"checks":2,"conditional":0,"strange":0,"repo":"3f45aff9c89f9404"}
+}

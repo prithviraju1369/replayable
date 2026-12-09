@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "javascript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-a-product", "title": "Adding a product",
+      "from": [ { "file": "e2e/cart.test.mjs", "test": "adds a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.test.mjs:8" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.test.mjs:9" },
+        { "check": "shown", "on": { "css": "#badge" }, "src": "e2e/cart.test.mjs:10" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"040d4c9f5a81fa0e","kit":3,"files":1,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["e2e/cart.test.mjs:11 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"2976db52b693632d"}
+}

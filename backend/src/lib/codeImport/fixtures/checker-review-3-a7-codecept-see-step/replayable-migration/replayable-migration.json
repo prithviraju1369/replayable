@@ -1,0 +1,17 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "codeceptjs", "language": "javascript", "part": "tests" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "tests-cart-adds-a-product", "title": "Adding a product",
+      "from": [ { "file": "tests/cart_test.js", "test": "adds a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "tests/cart_test.js:4" },
+        { "click": { "css": "#add" }, "src": "tests/cart_test.js:5" },
+        { "check": "title", "contains": "Shop", "src": "tests/cart_test.js:7" }
+      ] }
+  ],
+  "notConverted": []
+}

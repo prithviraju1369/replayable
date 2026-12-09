@@ -1,0 +1,23 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "javascript", "part": "e2e/tests" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-checkout-confirms-on-page", "title": "Confirming on the checkout page",
+      "from": [ { "file": "e2e/tests/checkout.spec.js", "test": "confirms on the checkout page" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/checkout", "src": "e2e/tests/checkout.spec.js:7" },
+        { "click": { "css": "#confirm" }, "src": ["e2e/tests/checkout.spec.js:8", "e2e/pages/checkout.page.js:9"] },
+        { "check": "text", "on": { "css": "#done" }, "is": "Thank you", "src": "e2e/pages/checkout.page.js:10" }
+      ] },
+    { "id": "e2e-checkout-confirms-through-cart", "title": "Confirming through the cart",
+      "from": [ { "file": "e2e/tests/checkout.spec.js", "test": "confirms through the cart" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/cart", "src": "e2e/tests/checkout.spec.js:13" },
+        { "click": { "css": "#confirm" }, "src": ["e2e/tests/checkout.spec.js:14", "e2e/pages/checkout.page.js:9"] }
+      ] }
+  ],
+  "notConverted": []
+}

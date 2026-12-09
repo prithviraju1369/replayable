@@ -1,0 +1,7 @@
+{
+  "about": "A Ruby helper's assertion is left out.",
+  "accounted": false,
+  "named": [
+    "spec/support/cart_helpers.rb:3"
+  ]
+}

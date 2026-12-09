@@ -1,0 +1,7 @@
+{
+  "about": "The same test without the \"/*\": the left-out assertion is named.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:7"
+  ]
+}

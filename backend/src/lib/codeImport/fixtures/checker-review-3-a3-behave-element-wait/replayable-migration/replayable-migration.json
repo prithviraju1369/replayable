@@ -1,0 +1,55 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "selenium",
+  "language": "python",
+  "part": "features"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "features-cart-adding-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "features/cart.feature",
+     "test": "Adding a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": [
+      "features/cart.feature:4",
+      "features/steps/cart_steps.py:10"
+     ]
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": [
+      "features/cart.feature:5",
+      "features/steps/cart_steps.py:15"
+     ]
+    },
+    {
+     "check": "title",
+     "is": "Shop",
+     "src": [
+      "features/cart.feature:7",
+      "features/steps/cart_steps.py:29"
+     ]
+    }
+   ]
+  }
+ ],
+ "notConverted": []
+}

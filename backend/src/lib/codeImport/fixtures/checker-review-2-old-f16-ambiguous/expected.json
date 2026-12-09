@@ -1,0 +1,7 @@
+{
+  "about": "Two step definitions match one sentence; the check of the one that asserts is left out.",
+  "accounted": false,
+  "named": [
+    "features/step_definitions/steps.js:23"
+  ]
+}

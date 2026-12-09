@@ -1,0 +1,17 @@
+{
+  "about": "Selectors typed as a part to leave out of a scan or a picture: which name the whole page (refused in words) and which are a part. Read by backend/src/lib/partsLeftOut.test.js and frontend/src/lib/partsLeftOut.test.ts, so the two copies of the rule say the same.",
+  "wholePage": [
+    "html", "body", ":root", "*", " BODY ", "#a, html",
+    "html > body", "html>body", "html body", ":root > body", "head + body", "head ~ body",
+    "body.dark", "body#app", "html[lang=\"en\"]", "body:not(.modal-open)", ":root.theme-dark",
+    "body *", "body > *", "body>*", "html *", "html > *", "html > body > *", ":root *", ":root > body *",
+    "#chat, body > *", "[title=\"a, b\"], body *"
+  ],
+  "aPart": [
+    "body > #chat", ".html", "#body", ".body", "main", "body > main", "body > main *", "html > body > main",
+    "#app *", "#app > *", "* > .card", "body > * > *", "body + *", "body ~ *",
+    "tbody", "tbody *", "bodyguard", "html-viewer", "body-shell > *",
+    "[title=\"a, body\"]", "[data-x=\"html > body\"]", "[data-x='body *']", "a[href*=\"body\"]", "img[alt=\"*\"]",
+    "div:not(:root)", "section:has(> body)", "body::before", "li:nth-child(2n + 1)", ".price, #total"
+  ]
+}

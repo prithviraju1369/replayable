@@ -1,0 +1,7 @@
+{
+  "about": "A CodeceptJS page object (inject) has a method of a name another file has too; its assertion is left out.",
+  "accounted": false,
+  "named": [
+    "pages/cart.js:5"
+  ]
+}

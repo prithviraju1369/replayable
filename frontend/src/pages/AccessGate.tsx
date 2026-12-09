@@ -1,0 +1,57 @@
+import { useEffect, useState } from 'react';
+import { BrandMark, BRAND_NAME } from '../ui/Brand';
+import { apiFetch } from '../lib/api';
+import { signOut } from '../lib/auth';
+import { Button, Textarea } from '../ui';
+
+// Invite only: what a person sees, on every page, until an administrator has let them in.
+// The server refuses everything else too (backend middleware/access.js). It asks again by
+// itself, so the page continues where it was as soon as the account is approved.
+export function AccessGate({ email, access, note, onCheck }: { email?: string; access: 'pending' | 'declined'; note: string | null; onCheck: () => Promise<void> }) {
+  const [text, setText] = useState(note || '');
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    if (access !== 'pending') return;
+    const look = () => { if (document.visibilityState === 'visible') onCheck(); };
+    const t = window.setInterval(look, 30_000);
+    window.addEventListener('focus', look);
+    return () => { window.clearInterval(t); window.removeEventListener('focus', look); };
+  }, [access]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setSaid('');
+    try { await apiFetch('/auth/access-note', { method: 'PUT', body: JSON.stringify({ note: text }) }); setSaid('Sent. Thank you.'); }
+    catch (err: any) { setSaid(err.message || 'That did not work. Try again.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="min-h-screen flex items-center justify-center qa-auth-bg px-4 py-10" data-testid="access-gate">
+      <div className="bg-card border border-line rounded-xl shadow-lg p-7 w-full max-w-sm space-y-4">
+        <div>
+          <BrandMark size={36} className="mb-3" />
+          <h1 className="text-xl font-semibold text-ink">{access === 'declined' ? 'No access' : 'Waiting for approval'}</h1>
+        </div>
+        {access === 'declined' ? (
+          <p className="text-sm text-muted"><strong className="text-ink break-all">{email}</strong> does not have access to {BRAND_NAME}. If you think that is a mistake, ask the person who runs this installation.</p>
+        ) : (
+          <>
+            <p className="text-sm text-muted">{BRAND_NAME} is invite only for now. We look at each new account and email <strong className="text-ink break-all">{email}</strong> as soon as you can start. You can close this page.</p>
+            <form onSubmit={save} className="space-y-2">
+              <label className="block text-sm text-ink" htmlFor="access-note">What would you like to test? <span className="text-subtle">(optional)</span></label>
+              <Textarea id="access-note" rows={3} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder="For example: the sign-up and checkout of our web shop" />
+              <div className="flex items-center gap-3">
+                <Button type="submit" variant="secondary" size="sm" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send'}</Button>
+                {said && <span className="text-xs text-muted" role="status">{said}</span>}
+              </div>
+            </form>
+          </>
+        )}
+        <div className="flex items-center justify-between text-xs pt-1">
+          <button type="button" onClick={() => onCheck()} className="text-brand-700 hover:underline">Check again</button>
+          <button type="button" onClick={() => signOut()} className="text-muted hover:text-ink">Use a different account</button>
+        </div>
+      </div>
+    </div>
+  );
+}

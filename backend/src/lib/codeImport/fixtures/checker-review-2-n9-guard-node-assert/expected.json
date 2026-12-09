@@ -1,0 +1,7 @@
+{
+  "about": "node:assert's strictEqual, imported by its name, in a node:test test that drives Playwright; the file has no check of it.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.test.mjs:11"
+  ]
+}

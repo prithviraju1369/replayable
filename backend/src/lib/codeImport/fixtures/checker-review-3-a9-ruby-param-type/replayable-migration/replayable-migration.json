@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "capybara", "language": "ruby", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "features-cart-adding-two-products", "title": "Adding two products",
+      "from": [ { "file": "features/cart.feature", "test": "Adding two products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:4", "features/step_definitions/cart_steps.rb:8"] },
+        { "click": { "role": "button", "name": "Add" }, "src": ["features/cart.feature:5", "features/step_definitions/cart_steps.rb:12"] },
+        { "click": { "role": "button", "name": "Add" }, "src": ["features/cart.feature:5", "features/step_definitions/cart_steps.rb:12"] },
+        { "open": "{{BASE_URL}}/cart/summary", "src": ["features/cart.feature:6", "features/step_definitions/cart_steps.rb:16"] }
+      ] }
+  ],
+  "notConverted": []
+}

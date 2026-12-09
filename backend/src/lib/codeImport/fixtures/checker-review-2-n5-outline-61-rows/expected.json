@@ -1,0 +1,7 @@
+{
+  "about": "The 61st row of an Outline runs a step definition no other row runs; its assertion is left out.",
+  "accounted": false,
+  "named": [
+    "features/step_definitions/steps.js:13"
+  ]
+}

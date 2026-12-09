@@ -1,0 +1,25 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "selenium", "language": "ruby", "part": "spec/features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "spec-cart-adds-a-product", "title": "Adding a product",
+      "from": [ { "file": "spec/features/cart_spec.rb", "test": "adds a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "spec/features/cart_spec.rb:5" },
+        { "click": { "role": "button", "name": "Add" }, "src": "spec/features/cart_spec.rb:6" },
+        { "check": "textOnPage", "text": "Cart (1)", "src": ["spec/features/cart_spec.rb:7", "spec/support/cart_helpers.rb:3"] }
+      ] },
+    { "id": "spec-cart-adds-two-products", "title": "Adding two products",
+      "from": [ { "file": "spec/features/cart_spec.rb", "test": "adds two products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "spec/features/cart_spec.rb:11" },
+        { "click": { "role": "button", "name": "Add" }, "src": "spec/features/cart_spec.rb:12" },
+        { "click": { "role": "button", "name": "Add" }, "src": "spec/features/cart_spec.rb:13" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"13c1efe5d99199e8","kit":3,"files":1,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["spec/support/cart_helpers.rb:3 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"d83c0cd648b7794d"}
+}

@@ -1,0 +1,23 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "selenium", "language": "python", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "features-cart-adding-a-product", "title": "Adding a product",
+      "from": [ { "file": "features/cart.feature", "test": "Adding a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:4", "features/steps/a_common_steps.py:7"] },
+        { "click": { "css": "#add" }, "src": ["features/cart.feature:5", "features/steps/cart_steps.py:7"] },
+        { "check": "title", "is": "Shop", "src": ["features/cart.feature:7", "features/steps/cart_steps.py:17"] }
+      ] },
+    { "id": "features-cart-seeing-the-badge-first", "title": "Seeing the badge first",
+      "from": [ { "file": "features/cart.feature", "test": "Seeing the badge first" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:10", "features/steps/a_common_steps.py:7"] },
+        { "check": "shown", "on": { "css": "#badge" }, "src": ["features/cart.feature:11", "features/steps/a_common_steps.py:13"], "note": "the code only finds the badge here: it is there" }
+      ] }
+  ],
+  "notConverted": []
+}

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Order status · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Order status</h1>
+  <div id="status" class="card" style="max-width:560px"><div class="spinner" role="status" aria-label="Loading"></div></div>
+  <p style="margin-top:16px"><button class="btn btn-secondary btn-small" type="button" id="close-tab">Close this tab</button></p>
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p>This page opens in a new tab from the order page. It asks <code>GET /demo/api/orders/&lt;number&gt;</code>. Check that it shows the order number you remembered, then close the tab: the recording goes back to the first tab. “Check a cookie, a stored value or the tabs” can check that 2 tabs are open.</p>
+      <span class="feat">Tabs</span><span class="feat">Check the tabs</span><span class="feat">Network check</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var order = D.params().get('order') || '';
+  var box = D.$('#status');
+  D.$('#close-tab').addEventListener('click', function () { window.close(); });
+  if (!/^AL-\d{5}$/.test(order)) { box.textContent = 'No order number was given.'; return; }
+  fetch(D.BASE + '/api/orders/' + order).then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (o) {
+    box.textContent = '';
+    box.appendChild(D.el('p', {}, ['Order ', D.el('b', { 'data-testid': 'status-order', text: o.id }), ' is ', D.el('span', { class: 'chip chip-info', 'data-testid': 'status-value', text: o.status })]));
+    box.appendChild(D.el('p', { class: 'muted', text: o.message }));
+  }).catch(function () { box.textContent = 'We could not find this order.'; });
+})();
+</script>
+</body>
+</html>

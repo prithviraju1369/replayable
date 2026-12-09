@@ -1,0 +1,69 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "playwright",
+  "language": "javascript",
+  "part": "features"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "features-cart-adding-products",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "features/cart.feature",
+     "test": "Adding products"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": [
+      "features/cart.feature:4",
+      "features/step_definitions/steps.js:5"
+     ]
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": [
+      "features/cart.feature:5",
+      "features/step_definitions/steps.js:9"
+     ]
+    },
+    {
+     "check": "text",
+     "on": {
+      "css": "#badge"
+     },
+     "is": "1",
+     "src": [
+      "features/cart.feature:6",
+      "features/step_definitions/steps.js:13"
+     ]
+    },
+    {
+     "check": "shown",
+     "on": {
+      "css": "#home"
+     },
+     "src": [
+      "features/cart.feature:7",
+      "features/step_definitions/steps.js:17"
+     ],
+     "note": "the three menu links: #home, #shop and #cart; one is enough here"
+    }
+   ]
+  }
+ ],
+ "notConverted": []
+}

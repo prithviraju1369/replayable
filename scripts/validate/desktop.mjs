@@ -1,0 +1,12 @@
+import { must, state, sleep, waitRun, summary, PLAT, setBug } from './lib.mjs'; import { spawn, execSync } from 'child_process'; import fs from 'fs'; import path from 'path';
+const s=state(); await setBug(''); const dir=path.resolve('desk');
+fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({apiUrl:'http://localhost:5001',token:s.token,orgId:s.orgId,orgName:'Validation',browsersReady:true,autoStartWorker:true,canSwitchOrg:true,workerKey:s.workerKey,workerKeys:{[s.orgId]:s.workerKey},servePort:4731,openPort:4732,workerName:'desktop-validation'}));
+const q=(sql)=>execSync(`cd ${PLAT} && docker exec $(docker compose ps -q postgres) psql -U qa -d replayable -At -c "${sql}"`).toString().trim();
+let log=''; const app=spawn(PLAT+'/node_modules/.bin/electron',['.'],{cwd:PLAT+'/desktop',env:{...process.env,QA_DESKTOP_USER_DATA:dir}}); app.stdout.on('data',d=>log+=d); app.stderr.on('data',d=>log+=d);
+const t0=Date.now(); let online=false;
+for(let i=0;i<150;i++){ await sleep(4000); const w=q(`select kind||' '||name||' seen '||round(extract(epoch from now()-last_seen_at))||'s ago' from workers where org_id='${s.orgId}' and name='desktop-validation' order by last_seen_at desc limit 1`); const b=fs.existsSync(path.join(dir,'browsers'))?fs.readdirSync(path.join(dir,'browsers')).join(','):'(none)'; if(i%5===0) console.log(`${Math.round((Date.now()-t0)/1000)}s worker: ${w||'-'} | browsers dir: ${b}`); if(w&&/seen [0-9]s|seen 1[0-9]s/.test(w)&&/INSTALLATION|chromium/.test(b)){ online=true; console.log('desktop worker online:',w,'| browsers:',b); break; } if(app.exitCode!=null){ console.log('app exited',app.exitCode); break; } }
+if(online){ const health=await fetch('http://localhost:4732/health').then(r=>r.json()).catch(e=>({error:e.message})); console.log('open server /health:',JSON.stringify(health));
+  const run=(await must('POST',`/sessions/${s.checksSession}/run`,{execution:'local'},s.token)).run; const out=await waitRun(run.id,s.token,180000); console.log('run on desktop worker:',summary(out), '| executed by', q(`select w.kind||' '||w.name from runs r join workers w on w.id=r.worker_id where r.id='${run.id}'`)); }
+const st=JSON.parse(fs.readFileSync(path.join(dir,'settings.json'))); console.log('settings after: browsersReady',st.browsersReady,'workerKey',!!st.workerKey);
+console.log('--- app log tail'); console.log(log.split('\n').filter(Boolean).slice(-8).join('\n').slice(0,900));
+app.kill(); await sleep(1500); try{ execSync(`pkill -f "QA_DESKTOP_USER_DATA" || true`);}catch{}

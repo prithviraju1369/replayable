@@ -1,0 +1,17 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-products", "title": "Adding a product",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "adds products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:5" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:6" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"9422190dcb31486f","kit":3,"files":1,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["e2e/cart.spec.ts:7 an assertion"],"differs":[],"checks":0,"conditional":0,"strange":0,"repo":"2876a2710289a533"}
+}

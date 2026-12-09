@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Practice shop: try every feature of Replayable</title>
+<meta name="description" content="A practice website for trying every feature of Replayable: recording, checks, network, API, datasets, environments, browser settings and page health.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body data-no-banner>
+<div id="site-header"></div>
+<main>
+  <section class="hero">
+    <h1>Practice shop: try every feature of Replayable</h1>
+    <p class="lead">A small shop and a few labs built to be tested. Every area says what you can do there and which test to record, and the table at the bottom says where each feature of Replayable can be shown. Nothing here is real: no payment is taken and no message is sent.</p>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2 style="margin-top:0">Start here</h2>
+      <ol style="padding-left:20px;margin:0">
+        <li>Add the <a href="/extension">Replayable Recorder</a> to Chrome and sign in to <a href="http://localhost:3000">Replayable</a>.</li>
+        <li>Make a project called “Practice shop”.</li>
+        <li>Open <a href="/demo/login">Sign in</a>, click the recorder’s icon and press “Record this site”.</li>
+        <li>Every page has a closed panel, “How to use this page with Replayable”, with the tests to record there.</li>
+      </ol>
+    </section>
+    <section class="card">
+      <h2 style="margin-top:0">Accounts</h2>
+      <p>Password for all: <code>practice-shop</code></p>
+      <ul style="padding-left:20px;margin:0">
+        <li><code>standard_user</code>: everything works</li>
+        <li><code>problem_user</code>: sorting does nothing (a known bug)</li>
+        <li><code>slow_user</code>: products take 3 seconds</li>
+        <li><code>locked_user</code>: cannot sign in</li>
+      </ul>
+    </section>
+  </div>
+
+  <h2>Areas</h2>
+  <div class="grid" id="areas"></div>
+
+  <h2 id="copies">A live copy and a staging copy</h2>
+  <p class="lead">This shop at <code>http://localhost:3000/demo</code> is the <b>live</b> copy. The same files served from any other address are a <b>staging</b> copy: a yellow ribbon says so, and three things differ on purpose: sorting by price is wrong, the Page health lab’s banner looks different, and the Design system’s card and button are off by a few pixels. Run a copy on your own computer with <code>node site/demo/serve.mjs</code>: <code>http://localhost:4400/demo</code> is staging and <code>http://live.localhost:4400/demo</code> is live. In Replayable make two environments, one for each website address, and run the same test in both. Your own computer (the desktop app) reaches a copy on localhost; the cloud does not.</p>
+
+  <h2 id="features">Where each feature can be shown</h2>
+  <p class="lead">Every feature of a test, and of the platform around it, with the place in this shop to show it.</p>
+  <table class="data map" id="feature-map">
+    <thead><tr><th>Feature</th><th>Where to show it</th><th>What to do</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var AREAS = [
+    ['/login', 'Sign in', 'Four accounts, a wrong password, a locked account.', ['Typing', 'Encrypted passwords', 'Datasets', 'Environments', 'Shared test']],
+    ['/products', 'Products', 'Search, filter, sort, add to the basket, hover for a quick look. Loaded from the shop’s API.', ['Several values', 'Remember and compare', 'Known issue', 'Network', 'Pretend the server answers']],
+    ['/product?id=1', 'A product', 'Sizes, quantity, tabs, reviews.', ['Radio buttons', 'Lists', 'Tabs', 'API step']],
+    ['/basket', 'Basket', 'Quantities, line totals that add up, a discount code.', ['Sum checks', 'Datasets', 'Compare values']],
+    ['/checkout', 'Checkout', 'Address, delivery, a test card, terms, place the order.', ['Forms', 'Encrypted card', 'Network', 'Variables per run']],
+    ['/order-complete', 'Order placed', 'Order number, invoice download, tracking in a new tab, newsletter.', ['Remember a value', 'Downloads', 'Tabs', 'API step']],
+    ['/orders', 'My orders', 'A table, Load more, View, Cancel with a confirmation.', ['Blocks: repeat, only if', 'Dialogs', 'Tables']],
+    ['/contact', 'Contact us', 'A form with a list, radio buttons, a file, a tick box, errors.', ['File upload', 'Form errors', 'Network']],
+    ['/interactions', 'Interactions lab', 'Double and right clicks, keys, hover, drag, slider, dialogs, tabs, a frame, waits, scrolling, downloads.', ['Clicks', 'Keys', 'Hover', 'Drag', 'Frames', 'Dialogs']],
+    ['/browser', 'Browser lab', 'A theme cookie, stored values, date and time, location, window size, offline, permissions.', ['Cookies', 'Storage', 'Clock', 'Location', 'Offline']],
+    ['/health', 'Page health lab', 'A clean page and switches for a broken image, a script error, accessibility problems, a changed look.', ['The whole page', 'Accessibility', 'Visual', 'Fail a step when…']],
+    ['/design', 'Design system', 'Four components with exact numbers, to draw in Figma.', ['Figma', 'Spacing or padding']],
+    ['/verify', 'Two-step sign-in', 'A one-time code that arrives in an inbox on the page.', ['Remember a value', 'Encrypted codes', 'Email steps']],
+    ['/api-guide', 'The shop’s API', 'Every address the pages talk to, with a Try it button.', ['API step', 'Network', 'Never sent', 'Mocks']]
+  ];
+  var areas = D.$('#areas');
+  AREAS.forEach(function (a) {
+    areas.appendChild(D.el('article', { class: 'card area' }, [
+      D.el('h3', {}, [D.el('a', { href: D.BASE + a[0], text: a[1] })]),
+      D.el('p', { class: 'muted', style: 'margin:0', text: a[2] }),
+      D.el('div', { class: 'feats' }, a[3].map(function (f) { return D.el('span', { class: 'feat-chip', text: f }); }))
+    ]));
+  });
+
+  // Feature → where. The names are Replayable's own labels.
+  var MAP = [
+    ['Recording', 'Clicks, double and right clicks', 'Interactions lab, box 1', 'Double-click the heart, right-click the file name and choose Rename.'],
+    ['Recording', 'Typing (passwords kept encrypted)', 'Sign in', 'Type a username and the password: the password shows as {{PASSWORD}}.'],
+    ['Recording', 'Lists, tick boxes, radio buttons', 'Checkout, Contact us', 'Choose a country, pick Express, tick the terms.'],
+    ['Recording', 'Files to upload', 'Contact us', 'Attach sample-receipt.txt; a run uses a stand-in file of the same name.'],
+    ['Recording', 'Keys (Enter, Escape, arrows, shortcuts)', 'Interactions lab, box 3', 'Ctrl+K, arrow down, Enter; or Escape to close.'],
+    ['Recording', 'Hover, drag and scroll', 'Interactions lab, boxes 4, 5, 13', 'Choose from the hover menu; drag a task to Done.'],
+    ['Recording', 'Pages, tabs and frames', 'Interactions lab, boxes 8 and 9; Order placed', 'Open help in a new tab; type into the frame’s form.'],
+    ['Recording', 'Questions the page asks (dialogs)', 'Interactions lab, box 7; My orders', 'Answer OK or Cancel; type a nickname into the prompt.'],
+    ['Recording', 'A downloaded file', 'Interactions lab, box 14; Order placed', 'Click Download: a check that the file arrived is added by itself.'],
+    ['Recording', 'Pause, undo, copy, stop', 'Any page', 'Use the recorder’s toolbar while recording.'],
+    ['Checks', 'Something on the page (says, shown, can be clicked, field value)', 'Products, Interactions lab box 11', 'Check “Out of stock” cannot be clicked; “Continue” can be after ticking.'],
+    ['Checks', 'Several values together (sorted, each contains, how many, sum)', 'Products, Basket, My orders', 'Sort by price and click two prices → sorted low to high.'],
+    ['Checks', 'Remember a value', 'Order placed, Two-step sign-in, Products', 'Remember the order number or the basket count.'],
+    ['Checks', 'The whole page (address, title, says, no errors, broken images, looks the same, accessibility)', 'Page health lab', 'Tick every line on the clean page, then open it with a problem.'],
+    ['Checks', 'What the page sent or received', 'Checkout, Sign in, Contact us, Order placed', 'After Place order: “Sent orders” works (code 201).'],
+    ['Checks', 'Something must never be sent', 'Cookie banner (any page)', 'Press Reject, then check that “track” is never sent.'],
+    ['Checks', 'Matches the Figma design', 'Design system', 'Draw the four frames from the table in Figma and connect the file.'],
+    ['Checks', 'Spacing or padding', 'Design system', 'Title to price: 16 px; card padding: 24 px.'],
+    ['Steps added on the test’s page', 'Check something on the page (typed, not pointed at)', 'Order placed', 'Check that the page says “Thank you for your order!”.'],
+    ['Steps added on the test’s page', 'Wait, Open a page, Wait until a page opens', 'Checkout → Order placed', 'Wait until /demo/order-complete opens.'],
+    ['Steps added on the test’s page', 'Click, Type, Choose from a list, Point at, Press a key, Scroll', 'Products', 'Add “Choose ‘Price (high to low)’ from a list” without recording.'],
+    ['Steps added on the test’s page', 'Reload, go back or forward', 'Basket', 'Reload: the basket is still there.'],
+    ['Steps added on the test’s page', 'Go offline or back online', 'Browser lab', 'Go offline, Save draft: “Saved on this device”.'],
+    ['Steps added on the test’s page', 'Run another test’s steps (shared test)', 'Sign in', 'Make “Sign in” a shared test and start other tests with it.'],
+    ['Steps added on the test’s page', 'Scroll to something, cursor in or out, send a form, set a value, click with a key held', 'Interactions lab, boxes 2, 6, 12, 13', 'Set the value of Volume to 25; scroll to Item 50.'],
+    ['Advanced steps', 'A block: repeat, only if, repeat while shown', 'My orders; cookie banner', 'Repeat while “Load more orders” is shown; only if “Accept all cookies” is shown.'],
+    ['Advanced steps', 'Pretend the server answers something', 'Products, Checkout', 'Answer “products” with [] or 500; answer “orders” with 500.'],
+    ['Advanced steps', 'Wait for an email', 'Two-step sign-in (practice); your own site (real)', 'Needs your mailbox in Environments → Advanced.'],
+    ['Advanced steps', 'Ask a server directly (API)', 'The shop’s API', 'GET /demo/api/products/2 → name is “Canvas backpack”.'],
+    ['Advanced steps', 'Look something up in a database', 'Not in this shop', 'Needs a database of yours, its address as a secret.'],
+    ['Advanced steps', 'Set something in the browser (cookie, storage, window, clock, place, tab)', 'Browser lab', 'Set the date to 24 Dec: the Christmas banner shows.'],
+    ['Advanced steps', 'Check a cookie, a stored value or the tabs', 'Browser lab, Order status', 'Cookie theme is dark; 2 tabs are open.'],
+    ['Changing a test', 'Rules on recorded values, change / move / delete steps', 'Products', 'Open the Values step and add “there are 6 of them”.'],
+    ['Changing a test', 'Record more steps into a test', 'Basket → Checkout', '“Record steps after this” on a step.'],
+    ['Changing a test', 'A step that may or may not be there', 'Cookie banner (any page)', 'Tick “Run this step only if what it needs is on the page” on the Accept step.'],
+    ['Changing a test', 'A known issue', 'Products as problem_user', 'Mark the failing sort check as a known issue (BUG-123).'],
+    ['Changing a test', 'Compare it with another value', 'Products; Checkout', 'Basket count after = before + 1; total with Express = total + 9.99.'],
+    ['Changing a test', 'Fail a step when the page shows an error page / has a hidden error / asks an unanswered question', 'Page health lab', 'Tick the boxes, then open “a page that does not exist” or ?problems=script.'],
+    ['Changing a test', 'Copy steps, split a test, try again when a run fails', 'Any long test (checkout)', 'Split the checkout test after the basket; set two retries.'],
+    ['Other data', 'Environments (another address, other sign-ins)', 'Live and staging copies', 'Make Live and Staging environments and run the same test in both.'],
+    ['Other data', 'Variables, values made for every run', 'Checkout, Two-step sign-in', 'A new email address for every run.'],
+    ['Other data', 'Datasets, run once per row', 'Sign in (sign-in-dataset.csv)', 'Five rows: three sign in, two show an error.'],
+    ['Running', 'Run test, Configure and run (browser, screen size, environment)', 'Any test', 'Run on a phone size: the Menu button appears.'],
+    ['Running', 'Batches, Run all, tags', 'All tests of the project', 'Tag five tests “smoke” and run them as a batch.'],
+    ['Running', 'Schedules (desktop app)', 'Any batch', 'Schedule the smoke batch every night.'],
+    ['Reading results', 'The result of a run, screenshots, “Sent and received”', 'Checkout test', 'Open a run: each step, its screenshot and the requests.'],
+    ['Reading results', 'Export PDF, report page, JUnit, Report a bug', 'Staging run of the sort test', 'A failed run → Report a bug; Export PDF.'],
+    ['Reading results', 'Linked test case, stories, bugs, Traceability', 'Any tests', 'Add a story key under “Tags and links”; open Traceability.'],
+    ['Around the tests', 'Slack message when a run finishes', 'Any batch', 'Settings → Notifications.'],
+    ['Around the tests', 'AI: create a test from a sentence, summaries', 'Products, Checkout', 'Ask the agent: “Sign in as standard_user and buy the mug”.'],
+    ['Around the tests', 'Bring tests from code', 'Any Playwright test of this shop', 'Write a Playwright test against /demo and bring it in.'],
+    ['Around the tests', 'Run from Claude or another assistant (MCP), the command line, CI', 'Any test', '“Run the Practice shop smoke batch.”']
+  ];
+  var tbody = D.$('#feature-map tbody');
+  var lastGroup = null;
+  MAP.forEach(function (m) {
+    if (m[0] !== lastGroup) { lastGroup = m[0]; tbody.appendChild(D.el('tr', {}, [D.el('th', { colspan: '3', text: m[0] })])); }
+    tbody.appendChild(D.el('tr', {}, [D.el('td', { text: m[1] }), D.el('td', { text: m[2] }), D.el('td', { class: 'muted', text: m[3] })]));
+  });
+})();
+</script>
+</body>
+</html>

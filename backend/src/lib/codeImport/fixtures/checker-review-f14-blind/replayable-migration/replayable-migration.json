@@ -1,0 +1,45 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "playwright",
+  "language": "javascript",
+  "part": "tests"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "tests-cart-adds-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "tests/cart_test.js",
+     "test": "adds a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": [
+      "tests/cart_test.js:4",
+      "tests/steps_file.js:6"
+     ]
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "tests/steps_file.js:7"
+    }
+   ]
+  }
+ ],
+ "notConverted": [],
+ "account": {"of":"ac9f004e002c394f","kit":3,"files":2,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["tests/steps_file.js:8 an assertion"],"differs":[],"checks":0,"conditional":0,"strange":0,"repo":"6d55a93c4b6d4d70"}
+}

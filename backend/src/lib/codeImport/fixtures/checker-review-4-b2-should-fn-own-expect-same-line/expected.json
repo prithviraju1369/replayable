@@ -1,0 +1,7 @@
+{
+  "about": "A .should(fn) whose function begins with an assertion on its own line (the class \"ready\"): that assertion is dropped, the one on the next line is converted.",
+  "accounted": false,
+  "named": [
+    "cypress/e2e/cart.cy.js:5"
+  ]
+}

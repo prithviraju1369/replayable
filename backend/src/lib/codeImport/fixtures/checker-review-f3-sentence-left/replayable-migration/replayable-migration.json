@@ -1,0 +1,96 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "playwright",
+  "language": "javascript",
+  "part": "features"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "features-cart-adding-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "features/cart.feature",
+     "test": "Adding a product"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": [
+      "features/cart.feature:4",
+      "features/step_definitions/steps.js:5"
+     ]
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": [
+      "features/cart.feature:5",
+      "features/step_definitions/steps.js:11"
+     ]
+    }
+   ]
+  }
+ ],
+ "notConverted": [
+  {
+   "file": "features/cart.feature",
+   "line": 4,
+   "test": "Adding a product",
+   "what": "the shop's welcome tour is marked as seen before the test, and the badge is 0 at the start",
+   "why": "a script of the code in the page cannot be said in the file"
+  },
+  {
+   "file": "features/step_definitions/steps.js",
+   "line": 6,
+   "what": "the welcome tour is marked as seen",
+   "why": "a script of the code in the page cannot be said in the file"
+  }
+ ],
+ "account": {
+  "of": "f8a2b5bdc2ad7398",
+  "kit": 3,
+  "files": 3,
+  "testFiles": 1,
+  "tests": 1,
+  "converted": 1,
+  "leftOut": 0,
+  "assertions": 1,
+  "checked": 0,
+  "leftOutLines": 1,
+  "missingTests": 0,
+  "missingAssertions": 0,
+  "missingActions": 0,
+  "missingOthers": 1,
+  "missingValues": 0,
+  "unknownLines": 0,
+  "crowded": 0,
+  "looser": 0,
+  "explained": 0,
+  "otherTests": 0,
+  "otherFiles": 0,
+  "unused": 0,
+  "untied": 0,
+  "untiedAt": [],
+  "missing": [
+   "features/step_definitions/steps.js:6 something done beside the page"
+  ],
+  "differs": [],
+  "checks": 0,
+  "conditional": 0,
+  "strange": 0,
+  "repo": "8595dc3feefb6e24"
+ },
+ "account": {"of":"510d4f4ab626fe2f","kit":3,"files":3,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["features/support/helpers.js:4 an assertion"],"differs":[],"checks":0,"conditional":0,"strange":0,"repo":"8595dc3feefb6e24"}
+}

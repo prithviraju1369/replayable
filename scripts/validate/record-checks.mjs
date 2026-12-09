@@ -1,0 +1,16 @@
+import { launchExt, startRecording, stopRecording, addCheck, finishCheck, getSession, fmt, sleep, state, saveState, setBug } from './lib.mjs';
+await setBug(''); const x=await launchExt(); const page=await x.ctx.newPage();
+await page.goto('http://localhost:8940/app'); await startRecording(x,page,'Shop checks '+Date.now());
+const O='#qa-capture-overlay'; const dump=async(tag)=>console.log(tag, JSON.stringify((await page.locator(O).innerText()).replace(/\s+/g,' ').slice(0,700)));
+await page.click('#add'); await sleep(900);
+await addCheck(page,'A request was made'); await sleep(800); await dump('NETWORK PANEL:');
+const row=page.locator(`${O} *`,{hasText:/\/api\/cart/}).last(); console.log('cart rows',await page.locator(`${O} *`,{hasText:/api\/cart/}).count());
+await page.locator(`${O} [role=checkbox]`).first().click(); await sleep(600); await dump('AFTER SELECT:');
+await page.locator(`${O} button`,{hasText:'Check this request'}).click(); await sleep(800); await dump('BUILDER:');
+const add=page.locator(`${O} button`).filter({hasText:/^Add (\d+ )?checks?$/}); console.log('builder add buttons',await add.count()); await add.last().click(); await sleep(900); await dump('AFTER ADD:');
+await finishCheck(page); await sleep(300);
+await addCheck(page,'Spacing or padding'); await sleep(400); await page.click('#add'); await sleep(400); await page.click('#cartCount'); await sleep(900); await dump('AFTER SPACING:'); await finishCheck(page);
+await addCheck(page,'Page address or title'); await sleep(500); await page.locator(`${O} input`).last().fill('/app'); await page.locator(`${O} button`).filter({hasText:/^Add check$/}).last().click(); await sleep(600); await finishCheck(page);
+const r=await stopRecording(x,page); console.log('stop',JSON.stringify(r.stop)); const acts=await getSession(r.sessionId); console.log(fmt(acts));
+for(const a of acts.filter(a=>/network|spacing/.test(a.action_type))) console.log(a.action_type, (a.value||'').slice(0,500), JSON.stringify(a.visual_check_data||'').slice(0,400));
+const s=state(); s.checksSession=r.sessionId; saveState(s); await x.ctx.close();

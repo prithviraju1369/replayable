@@ -1,0 +1,317 @@
+// Steps about the browser and about special ways to act (2026-12-01: what the tests of public
+// repositories do that Replayable could not say).
+//
+//   browser         { do: … }: a cookie or a stored value is set or removed, the window's size,
+//                   the page's clock, where the browser says it is, a new tab
+//   element         { do: focus | blur | submit | scrollTo | setValue, value? }
+//   assert-browser  { what: cookie | localStorage | sessionStorage | tabs, name?, op, value? }
+//   assert-any      { checks: [step…] }: passes when one of them does
+//
+// and `code.how` of a click, a tick or a typed text: { force, at, keys, all }; of a typed text also
+// { existing }, of a drag { at, moves } (actionHandlers.js).
+//
+// What a cookie or a stored value holds is never said in a result: it may be a sign-in.
+import { compareValue, opWords, opShould } from './valueCompare.js';
+import { findElement, firstAction } from './selfHealingLocator.js';
+import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
+import { notOpenable } from './openableAddress.js';
+
+const ACTION_TIMEOUT_MS = 10000, CHECK_MS = 5000, POLL_MS = 150;
+export const ELEMENT_DOES = ['click', 'focus', 'blur', 'submit', 'scrollTo', 'setValue'];
+export const BROWSER_DOES = ['setCookie', 'deleteCookies', 'setStorage', 'clearStorage', 'windowSize', 'clock', 'clockForward', 'location', 'newTab'];
+export const BROWSER_WHATS = ['cookie', 'localStorage', 'sessionStorage', 'tabs'];
+const MAX_ALL = 100;
+
+function specOf(action) {
+  let spec = null;
+  try { spec = typeof action.value === 'string' ? JSON.parse(action.value) : action.value; } catch { spec = null; }
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('This step cannot be read: it holds no valid JSON');
+  return spec;
+}
+const text = (v, most = 4096) => String(v ?? '').slice(0, most);
+const whole = (v, least, most, what) => { const n = Number(v); if (!Number.isFinite(n) || n < least || n > most) throw new Error(`${what} is a number from ${least} to ${most}`); return n; };
+
+// ── How a click is done ──────────────────────────────────────────────────────
+const PLACES = { topLeft: [0, 0], top: [0.5, 0], topRight: [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5], bottomLeft: [0, 1], bottom: [0.5, 1], bottomRight: [1, 1] };
+const KEYS = new Set(['Alt', 'Control', 'ControlOrMeta', 'Meta', 'Shift']);
+/** Where on an element `at` is, as a point from its top left corner; undefined for its middle (Playwright's own). */
+export async function placeOn(target, at, what = 'Where to click') {
+  if (at && typeof at === 'object') return { x: whole(at.x, 0, 100000, what), y: whole(at.y, 0, 100000, what) };
+  if (typeof at !== 'string' || !PLACES[at] || at === 'center') return undefined;
+  const box = await target.evaluate(el => ({ w: el.clientWidth || el.getBoundingClientRect().width, h: el.clientHeight || el.getBoundingClientRect().height }));
+  const [x, y] = PLACES[at], inside = (part, size) => Math.min(Math.max(Math.round(part * size), 1), Math.max(Math.round(size) - 1, 0));
+  return { x: inside(x, box.w), y: inside(y, box.h) };
+}
+/** The options of a click, a tick or a hover that came with `code.how`; {} without. */
+export async function howOptions(target, action) {
+  const how = action.code?.how;
+  if (!how || typeof how !== 'object') return {};
+  const out = {};
+  if (how.force === true) out.force = true;
+  const keys = (Array.isArray(how.keys) ? how.keys : []).filter(k => KEYS.has(k));
+  if (keys.length) out.modifiers = keys;
+  const position = await placeOn(target, how.at);
+  if (position) out.position = position;
+  return out;
+}
+/** "Each of them": what is done to every element the code's locator finds, in their order. */
+export async function onEach(page, action, work) {
+  const first = await findElement(page, action, { state: action.code?.how?.force === true || action.code?.how?.script === true ? 'attached' : undefined });
+  const handles = await itemHandles(page, action.code.locator, action);
+  if (!handles || !handles.length) throw Object.assign(new Error('None of them is on the page any more'), { locatorLog: first.locatorLog });
+  if (handles.length > MAX_ALL) throw Object.assign(new Error(`${handles.length} of them are on the page, and a step is done to ${MAX_ALL} at most`), { locatorLog: first.locatorLog });
+  try { for (const h of handles) await work(h); } finally { for (const h of handles) h.dispose?.().catch(() => {}); }
+  return { selectorUsed: first.selectorUsed, locatorLog: first.locatorLog };
+}
+/** Forced: what hides or covers the element, or disables it, does not count. */
+export const isForced = (action) => action.code?.how?.force === true;
+export const forEach = (action) => action.code?.how?.all === true && !!action.code?.locator;
+/**
+ * By script (`how.script`, a step from code): the click a script of the code makes, the element's own
+ * click(). No mouse is in it, so what covers the element takes nothing, and one that is in the page
+ * and not shown is clicked all the same. What has no click() of its own (an SVG shape) is sent the
+ * click event, as a script would send it.
+ */
+export const isScripted = (action) => action.code?.how?.script === true;
+export function clickInPage(el) {
+  if (typeof el.click === 'function') el.click();
+  else el.dispatchEvent(new (el.ownerDocument.defaultView || window).MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: el.ownerDocument.defaultView || window }));
+}
+
+/** Typed into a field by force: its value is set although it is disabled or covered, and the page is told. */
+export function setValueInPage(el, value) {
+  const proto = el instanceof el.ownerDocument.defaultView.HTMLTextAreaElement ? el.ownerDocument.defaultView.HTMLTextAreaElement.prototype : el instanceof el.ownerDocument.defaultView.HTMLSelectElement ? el.ownerDocument.defaultView.HTMLSelectElement.prototype : el.ownerDocument.defaultView.HTMLInputElement.prototype;
+  if (!/^(input|textarea|select)$/i.test(el.tagName)) { if (el.isContentEditable) el.textContent = value; else return false; }
+  else Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+  // As a framework listens for it: a value set by a script is a change only when it is told.
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
+// ── Steps on one element ─────────────────────────────────────────────────────
+export async function handleElement(page, action) {
+  const spec = specOf(action);
+  if (!ELEMENT_DOES.includes(spec.do)) throw new Error(`This version of the engine does not know how to “${text(spec.do, 40)}” a part of the page`);
+  const done = async (target) => {
+    if (spec.do === 'click') return target.click({ timeout: ACTION_TIMEOUT_MS, modifiers: (Array.isArray(spec.keys) ? spec.keys : []).filter(k => KEYS.has(k)) });
+    if (spec.do === 'focus') return target.focus();
+    if (spec.do === 'blur') return target.evaluate(el => { if (typeof el.blur === 'function') el.blur(); });
+    if (spec.do === 'scrollTo') return target.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+    if (spec.do === 'submit') {
+      const ok = await target.evaluate(el => { const form = el.tagName === 'FORM' ? el : el.form || el.closest('form'); if (!form) return false; if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.submit(); return true; });
+      if (!ok) throw new Error('There is no form here to send');
+      return undefined;
+    }
+    const was = await target.evaluate(setValueInPage, text(spec.value, 20000));
+    if (!was) throw new Error('This is no field whose value can be set');
+    return undefined;
+  };
+  const { selectorUsed, locatorLog } = await firstAction(page, action, done, { ...(spec.do === 'click' ? {} : { state: 'attached' }), ...(spec.do === 'setValue' ? { field: 'fill' } : {}) });
+  return { selectorUsed, locatorLog };
+}
+
+// ── Steps about the browser ──────────────────────────────────────────────────
+const storeOf = (spec) => (spec.store === 'sessionStorage' || spec.session === true ? 'sessionStorage' : 'localStorage');
+const onSite = (page, why = 'No page is open yet: open one first') => { if (!/^https?:/i.test(page.url())) throw new Error(why); };
+// A storage step without the mark that stands before any page (a step of before 2026-12-06): it
+// fails as it always did, and says what to do. Moved, or changed and saved, before the test's
+// first page, the server marks it `early` (backend lib/firstPage.js).
+const NO_PAGE_TO_STORE = 'No page is open yet: open one first. To store it for the first page the test opens, move it, or change it and save it.';
+const NO_PAGE_TO_EMPTY = 'No page is open yet: open one first. To do it for the first page the test opens, move it, or change it and save it.';
+const clocks = new WeakSet();     // contexts whose clock has been replaced
+// Contexts where only the page's date stands still and its timers go on (`only: 'date'`, a step
+// from code: Cypress's cy.clock(t, ["Date"]), Playwright's setFixedTime). One run sets the clock
+// one way: Playwright's fixed date and its stopped timers do not undo each other.
+const dates = new WeakSet();
+const DATE_AFTER_CLOCK = 'A step before this one stopped the page’s whole clock: in the same run its date alone cannot be set with its timers running';
+const CLOCK_AFTER_DATE = 'A step before this one set only the page’s date and let its timers run: in the same run the whole clock cannot be stopped as well';
+
+// ── Stored before the first page ─────────────────────────────────────────────
+// A storage step from code that stands before the test's first `open` (`early`, backend
+// codeImport/compile.js): with no page open yet, what it stores is kept here, by browser
+// context, and put into the storage of the site the test then opens, before that page's own
+// scripts run (openWithKept). Into that site only, once, and never into another site the open
+// leads to, nor into a page another test opens (a test brought in by "Run another test's steps":
+// `from_test`). With a page open, the step does what it does without the mark.
+const kept = new WeakMap();       // context → Map(store + key → [store, key, value, test])
+const NOT_PUT = 'No page of that site opened, so what was kept for its storage was not put there';
+const NOT_PUT_ELSEWHERE = 'The address led to another site, so what was kept for the storage of the one it names was not put there';
+const NOT_PUT_OTHER_TEST = 'What another test kept for the storage is for a page that test opens, so it was not put into this one';
+const testOf = (action) => action?.from_test?.id ?? null;
+const NOT_TAKEN_BACK = 'What was kept for the storage could not be taken out of this tab again: a page of the same site that loads in it may get it once more';
+function waitsForPage(spec, top, onGrid) {
+  if (spec.early !== true || /^https?:/i.test(top.url())) return false;
+  // A remote browser that cannot take the script away again would put the value back on every load.
+  if (onGrid) throw new Error('On BrowserStack nothing is stored before the first page: run this test on a computer or in the cloud');
+  return true;
+}
+const contextOf = (page) => { try { const top = typeof page?.page === 'function' ? page.page() : page; return typeof top?.context === 'function' ? top.context() : null; } catch { return null; } };
+// Runs in each document of the tab while it is attached (its text holds the values), and stores
+// only in the tab's own page of the site it is for. What refuses (a full storage) is left alone.
+function putKept({ origin, items }) {
+  if (window.top !== window || location.origin !== origin) return;
+  for (const [store, key, value] of items) { try { window[store].setItem(key, value); } catch { /* the page goes on */ } }
+}
+/**
+ * `open()` loads `target` in `page`, a step of `opener` (the step's action). What a step of the
+ * same test kept for the storage goes to the first page that comes, when it is of the site
+ * `target` names; the script is taken away at once, and what was kept is forgotten, whether the
+ * open worked or not. Nothing kept: only `open()`.
+ */
+export async function openWithKept(page, target, open, opener = null) {
+  const context = contextOf(page), all = context ? kept.get(context) : null;
+  if (!all) return open();
+  kept.delete(context);
+  const said = (out, warning) => ({ ...(out && typeof out === 'object' ? out : {}), warned: true, warning });
+  const items = [...all.values()].filter(x => x[3] === testOf(opener)).map(([s, k, v]) => [s, k, v]);
+  if (!items.length) return all.size ? said(await open(), NOT_PUT_OTHER_TEST) : open();
+  let origin = null;
+  try { const u = new URL(target); if (/^https?:$/.test(u.protocol)) origin = u.origin; } catch { origin = null; }
+  if (!origin) return said(await open(), NOT_PUT);
+  const top = typeof page.page === 'function' ? page.page() : page;
+  let script;
+  // Not Playwright's own message: it could quote the script, and with it the values.
+  try { script = await top.addInitScript(putKept, { origin, items }); } catch { throw new Error('What was kept for the storage could not be made ready for the page'); }
+  let came = null, removing = null;
+  const takeAway = () => (removing ||= script.dispose().then(() => true, () => false));
+  // The first page that comes, whatever its site: after it the script does nothing more.
+  const onCommit = (frame) => { if (came != null || frame !== top.mainFrame()) return; try { came = new URL(frame.url()).origin; } catch { came = 'null'; } takeAway(); };
+  top.on('framenavigated', onCommit);
+  let out, removed = false;
+  try { out = await open(); } finally { top.off('framenavigated', onCommit); removed = await takeAway(); }
+  if (!removed) return said(out, NOT_TAKEN_BACK);
+  if (came == null) return said(out, NOT_PUT);
+  if (came !== origin) return said(out, NOT_PUT_ELSEWHERE);
+  return all.size > items.length ? said(out, NOT_PUT_OTHER_TEST) : out;
+}
+
+export async function handleBrowser(page, action, { context, tabs, onGrid = false } = {}) {
+  const spec = specOf(action);
+  // A step inside a frame is about the page it is in.
+  const top = typeof page.page === 'function' ? page.page() : page;
+  const ok = { selectorUsed: null };
+  switch (spec.do) {
+    case 'setCookie': {
+      if (!text(spec.name).trim()) throw new Error('A cookie has a name');
+      if (!spec.domain) onSite(top);
+      const site = /^https?:/i.test(top.url()) ? new URL(top.url()) : null;
+      const domain = spec.domain ? text(spec.domain, 253) : null;
+      // Only for the site that is open (or one it belongs to), as a page itself could.
+      if (domain && site && !(`.${site.hostname}`).endsWith(`.${domain.replace(/^\./, '')}`)) throw new Error(`The cookie is for “${domain}”, and the page that is open is “${site.hostname}”`);
+      if (domain && !site) throw new Error('No page is open yet: open one first');
+      const sameSite = ['Strict', 'Lax', 'None'].find(x => x.toLowerCase() === text(spec.sameSite, 10).toLowerCase());
+      await context.addCookies([{ name: text(spec.name, 256), value: text(spec.value), domain: domain || site.hostname, path: text(spec.path || '/', 1024), secure: spec.secure === true || sameSite === 'None' || (spec.secure == null && site.protocol === 'https:' && /^__(?:Secure|Host)-/.test(text(spec.name))),
+        httpOnly: spec.httpOnly === true, ...(sameSite ? { sameSite } : {}), ...(Number.isFinite(Number(spec.expires)) && spec.expires != null ? { expires: Number(spec.expires) } : {}) }]);
+      return ok;
+    }
+    case 'deleteCookies': await context.clearCookies(spec.name ? { name: text(spec.name, 256) } : undefined); return ok;
+    case 'setStorage': {
+      const item = [storeOf(spec), text(spec.key, 1024), text(spec.value, 200000)];
+      // The same key again replaces what was kept for it.
+      if (waitsForPage(spec, top, onGrid)) { if (!kept.has(context)) kept.set(context, new Map()); kept.get(context).set(`${item[0]}\n${item[1]}`, [...item, testOf(action)]); return ok; }
+      onSite(top, NO_PAGE_TO_STORE);
+      await page.evaluate(([s, k, v]) => window[s].setItem(k, v), item);
+      return ok;
+    }
+    case 'clearStorage': {
+      const [store, key] = [storeOf(spec), spec.key == null ? null : text(spec.key, 1024)];
+      // A browser that has opened nothing has nothing stored but what was kept.
+      if (waitsForPage(spec, top, onGrid)) { const was = kept.get(context); for (const [id, [s, k]] of was ? [...was] : []) if (s === store && (key == null || k === key)) was.delete(id); return ok; }
+      onSite(top, NO_PAGE_TO_EMPTY);
+      await page.evaluate(([s, k]) => { if (k == null) window[s].clear(); else window[s].removeItem(k); }, [store, key]);
+      return ok;
+    }
+    case 'windowSize': await top.setViewportSize({ width: Math.round(whole(spec.width, 100, 5000, 'The width')), height: Math.round(whole(spec.height, 100, 5000, 'The height')) }); return ok;
+    case 'clock': {
+      const at = spec.at == null || spec.at === '' ? undefined : new Date(/^\d+$/.test(String(spec.at)) ? Number(spec.at) : text(spec.at, 60));
+      if (at && Number.isNaN(at.getTime())) throw new Error('The time to set the clock to is not a date');
+      // Only the date: Date and new Date() say this moment on every page from here on, and
+      // timers run as they would. Without a time, the moment the step is done.
+      if (spec.only === 'date') {
+        if (clocks.has(context)) throw new Error(DATE_AFTER_CLOCK);
+        await context.clock.setFixedTime(at || new Date(await top.evaluate(() => Date.now()).catch(() => Date.now())));
+        dates.add(context);
+        return ok;
+      }
+      if (dates.has(context)) throw new Error(CLOCK_AFTER_DATE);
+      // Put in place once for the whole run: it holds on every page that is opened from here on.
+      if (!clocks.has(context)) { await context.clock.install(at ? { time: at } : undefined); clocks.add(context); await top.clock.pauseAt(at || new Date(await top.evaluate(() => Date.now()))).catch(() => {}); }
+      else if (at) await context.clock.setFixedTime(at);
+      return ok;
+    }
+    case 'clockForward': {
+      if (dates.has(context)) throw new Error('Only the page’s date stands still here, and its timers run by themselves: there is no stopped clock to move on');
+      if (!clocks.has(context)) throw new Error('The clock moves by itself: a step before this one has to set it');
+      await context.clock.runFor(whole(spec.ms, 0, 400 * 24 * 3600 * 1000, 'How far the clock goes'));
+      return ok;
+    }
+    case 'location': {
+      await context.grantPermissions(['geolocation']);
+      await context.setGeolocation({ latitude: whole(spec.latitude, -90, 90, 'The latitude'), longitude: whole(spec.longitude, -180, 180, 'The longitude'), accuracy: 20 });
+      return ok;
+    }
+    case 'newTab': {
+      if (spec.url != null && typeof spec.url !== 'string') throw new Error('The address of the new tab is not a text');
+      const refused = spec.url ? notOpenable(spec.url) : null;
+      if (refused) throw new Error(refused);
+      const opened = await context.newPage();
+      const done = spec.url ? await openWithKept(opened, spec.url, async () => { await opened.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: 30000 }); return {}; }, action) : {};
+      await opened.bringToFront();
+      return { ...ok, ...(done.warned ? { warned: true, warning: done.warning } : {}), page: opened };
+    }
+    default: throw new Error(`This version of the engine does not know the browser step “${text(spec.do, 40)}”`);
+  }
+}
+
+// ── Checks about the browser ─────────────────────────────────────────────────
+const SUBJECT = { cookie: (n) => `the cookie “${n}”`, localStorage: (n) => `“${n}” in the local storage`, sessionStorage: (n) => `“${n}” in the session storage`, tabs: () => 'how many tabs are open' };
+export function browserSubject(spec) { return (SUBJECT[spec?.what] || (() => 'the browser'))(text(spec?.name, 60)); }
+export async function assertBrowser(page, action, { context, tabs } = {}) {
+  const spec = specOf(action);
+  if (!BROWSER_WHATS.includes(spec.what)) throw new Error('This check does not say what of the browser it is about');
+  const op = spec.op || 'exists', deadline = Date.now() + checkWaitOf(action, CHECK_MS);
+  const read = async () => {
+    if (spec.what === 'cookie') { const url = /^https?:/i.test(page.url()) ? page.url() : null; const all = url ? await context.cookies(url) : await context.cookies(); return all.find(c => c.name === spec.name)?.value ?? null; }
+    if (spec.what === 'tabs') return String((Array.isArray(tabs) ? tabs : context.pages()).filter(p => !p.isClosed()).length);
+    return page.evaluate(([s, k]) => window[s].getItem(k), [spec.what, text(spec.name, 1024)]);
+  };
+  let now = null, judged = { passed: false };
+  for (;;) {
+    now = await read().catch(() => null);
+    if (op === 'exists') judged = { passed: now != null };
+    else if (op === 'notExists') judged = { passed: now == null };
+    else if (now == null) judged = { passed: op === 'empty' };
+    else judged = compareValue(op, now, spec.value, { matchCase: spec.matchCase === true });
+    const details = { kind: 'browser', what: spec.what, name: spec.name ?? null, op, ...(spec.what === 'tabs' ? { expected: spec.value ?? null, actual: now } : {}) };
+    if (judged.passed) return { selectorUsed: null, visualComparison: { ...details, passed: true } };
+    if (Date.now() >= deadline) {
+      const is = spec.what === 'tabs' ? ` (${now} ${now === '1' ? 'is' : 'are'} open)` : now == null ? ' (it is not there)' : op === 'notExists' ? ' (it is there)' : '';
+      const should = op === 'exists' ? 'should be there' : op === 'notExists' ? 'should not be there' : spec.what === 'tabs' ? opShould(op, spec.value) : 'does not hold what the step expects';
+      throw Object.assign(new Error(`${browserSubject(spec)} ${should}${is}`), { details: { ...details, passed: false } });
+    }
+    await new Promise(r => setTimeout(r, POLL_MS));
+  }
+}
+export const browserWords = (spec) => `${browserSubject(spec)} ${spec.op === 'exists' ? 'is there' : spec.op === 'notExists' ? 'is not there' : opWords(spec.op, spec.value)}`;
+
+// ── Either this or that ──────────────────────────────────────────────────────
+export const ANY_MAX = 8;
+// Only what looks at the page, and leaves nothing behind.
+export const ANY_KINDS = new Set(['assert-element-visible', 'assert-element-not-visible', 'assert-element-has', 'assert-text-visible', 'assert-text-not-visible', 'assert-page', 'assert-list', 'assert-browser', 'wait-for-url']);
+export async function assertAny(page, action, ctx = {}) {
+  const { checks } = specOf(action);
+  const list = Array.isArray(checks) ? checks.filter(c => c && ANY_KINDS.has(c.action_type)) : [];
+  if (list.length < 2 || list.length > ANY_MAX || list.length !== checks.length) throw new Error(`“Either … or …” needs 2 to ${ANY_MAX} checks it knows`);
+  const said = list.map(() => null);
+  // All of them look at the same time, each for as long as it would by itself.
+  const one = async (c, i) => {
+    const step = { ...c, value: c.value != null && typeof c.value !== 'string' ? JSON.stringify(c.value) : c.value ?? null, code: { ...(c.code || {}), ...(c.code?.locator ? { always: true } : {}), ...(action.code?.within ? { within: action.code.within } : {}) } };
+    try { await ctx.run(page, step); return i; }
+    catch (err) { /* Whole: what is secret in it is taken out later, and half a secret would not be found. */ said[i] = String(err?.message || err); throw err; }
+  };
+  let which;
+  try { which = await Promise.any(list.map(one)); }
+  catch { throw Object.assign(new Error(`None of the ${list.length} is so: ${said.map((s, i) => `(${i + 1}) ${s || 'it did not answer'}`).join('; ')}`), { details: { kind: 'any', passed: false, results: said } }); }
+  return { selectorUsed: null, visualComparison: { kind: 'any', passed: true, which } };
+}

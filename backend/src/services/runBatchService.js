@@ -1,0 +1,476 @@
+import { testsOfStory } from './traceabilityService.js';
+import { actionsForRun } from './includedTestsService.js';
+import { query } from '../db/connection.js';
+import { headersFromVariables, proxyFromVariables, browserSettingsFromVariables } from '../lib/requestHeaders.js';
+import { DEFAULT_DEVICE } from '../lib/devices.js';
+import { engineRunColumn } from '../lib/browserstack.js';
+import * as sessionService from './sessionService.js';
+import * as projectService from './projectService.js';
+import * as notificationService from './notificationService.js';
+import * as environmentService from './environmentService.js';
+import * as runService from './runService.js';
+import { prepareRun } from './runVariables.js';
+import { stoppedWords } from '../lib/batchJiraBugs.js';
+import { checkStepSql } from '../lib/runCounts.js';
+import { batchVerdict } from '../lib/batchWords.js';
+import { withFailureLines } from './runWordsService.js';
+
+const CONCURRENCY_LIMIT = 5;
+
+// `github` ({repo, sha, ref, runUrl}) comes from the CLI when the batch starts in GitHub
+// Actions, so the report can link to the commit and the CLI can post a commit status.
+export function sanitizeGithub(github) {
+  if (!github || typeof github !== 'object') return null;
+  const repo = /^[\w.-]+\/[\w.-]+$/.test(String(github.repo || '')) ? String(github.repo) : null;
+  const sha = /^[0-9a-f]{7,40}$/i.test(String(github.sha || '')) ? String(github.sha).toLowerCase() : null;
+  if (!repo || !sha) return null;
+  const ref = github.ref ? String(github.ref).slice(0, 200) : null;
+  const runUrl = /^https:\/\/[^\s]+$/.test(String(github.runUrl || '')) ? String(github.runUrl).slice(0, 500) : null;
+  return { repo, sha, ref, runUrl };
+}
+
+// The runs one test gets in a batch: one ordinary run, or one per built-in engine when the
+// batch was started with `engines` (lib/browserstack.js LOCAL_ENGINES entries). Each engine
+// run carries the engine on `runs.grid` ({ provider: 'local', engine }), which is what the
+// batch report groups by.
+export function batchRunTargets(engines) {
+  if (!Array.isArray(engines) || engines.length === 0) return [null];
+  return engines.map((engine, i) => ({ engine: engine.id, grid: { ...engineRunColumn(engine), matrixIndex: i } }));
+}
+
+// What a batch stores as its environment when it has none of its own ("As recorded" on the
+// dashboard): each test runs on its own default environment, or as it was recorded.
+export const AS_RECORDED = 'As recorded';
+
+// "No test has the tag "smoke".": the selection that names no test at all, as a sentence.
+function noTestSentence({ tag = null, story = null, jiraScope = null, all = false, scoped = false } = {}) {
+  if (tag) return `no test has the tag "${tag}".`;
+  if (jiraScope) return `no test is linked to a story of this Jira ${jiraScope.kind}.`;
+  if (story) return `no test is linked to the story "${story}".`;
+  return all ? `there are no tests in ${scoped ? 'the chosen projects' : 'this workspace'} yet.` : 'no test matches.';
+}
+const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// Why none of the tests a selection names can run, in plain words: "they have no steps".
+// `noSteps` and `recording` count the tests; a test without steps is never "being recorded".
+export function cannotRunWords({ total = 0, noSteps = 0, recording = 0 } = {}) {
+  const one = total === 1;
+  if (noSteps >= total) return one ? 'it has no steps' : 'they have no steps';
+  if (recording >= total) return one ? 'it is still being recorded' : 'they are still being recorded';
+  return [noSteps ? `${noSteps} ${noSteps === 1 ? 'has' : 'have'} no steps` : null, recording ? `${recording} ${recording === 1 ? 'is' : 'are'} still being recorded` : null].filter(Boolean).join(' and ');
+}
+
+// Why a batch started nothing, in one sentence (stored in run_batches.failure_reason and
+// returned by the API as `failure_reason`): such a batch ends `failed`, never `completed`
+// with zero runs. `matched`: the recorded tests of the selection; `counts`: the tests of the
+// selection in ANY state ({ total, noSteps, recording }), when the caller looked.
+export function nothingQueuedReason({ matched = 0, environment = null, environmentName = '', asRecorded = false, tag = null, story = null, jiraScope = null, all = false, scoped = false, skipped = [], counts = null } = {}) {
+  const none = (c) => `${c.total === 1 ? 'The test' : `None of the ${c.total} tests`} could ${c.total === 1 ? 'not ' : ''}run: ${cannotRunWords(c)}.`;
+  if (matched === 0) {
+    if (counts && counts.total > 0) return none(counts);
+    return `Nothing ran: ${noTestSentence({ tag, story, jiraScope, all, scoped })}`;
+  }
+  if (!environment && !asRecorded) return `Nothing ran: there is no environment named "${environmentName}". Check the name on the Environments page (upper and lower case do not matter).`;
+  const reasons = [...new Set(skipped.map(s => s.reason))];
+  if (reasons.length === 1 && reasons[0] === NO_STEPS) return none(counts && counts.total > 0 ? counts : { total: matched, noSteps: matched, recording: 0 });
+  return `Nothing ran: ${matched === 1 ? 'the matched test was' : `all ${matched} matched tests were`} skipped (${reasons.join('; ') || 'no reason recorded'}).`;
+}
+const NO_STEPS = 'session has no steps';
+
+// The tests a selection names, as one WHERE over `sessions s JOIN projects p`: by tag, by
+// story or Jira scope (their test ids), or every test (`all`), always inside the projects
+// given (none = every project) and inside the organization. Steps that other tests start with
+// (`code.shared`) are no test of their own in "all tests", as on a project's "Run all".
+// Parameters: $1 tag, $2 story, $3 project ids, $4 org, $5 test ids, $6 Jira scope, $7 all.
+const SELECTION_SQL = `(
+         ($1::text IS NOT NULL AND $1 = ANY(s.tags))
+         OR (($2::text IS NOT NULL OR $6::boolean) AND s.id = ANY($5::uuid[]))
+         OR ($7::boolean AND (s.code->>'shared' = 'true') IS NOT TRUE)
+       )
+       AND ($3::uuid[] IS NULL OR s.project_id = ANY($3::uuid[]))
+       AND p.org_id = COALESCE($4, default_org_id())`;
+const selectionParams = ({ tag, story, scopedProjectIds, orgId, ofStory, jiraScope, all }) => [tag || null, story || null, scopedProjectIds, orgId ?? null, ofStory, !!jiraScope, !!all];
+
+function requireSelection({ tag, story, jiraScope, all }) {
+  if (!tag && !story && !jiraScope && !all) throw Object.assign(new Error('tag or story is required'), { code: 'TAG_REQUIRED' });
+  if ([tag, story, jiraScope, all].filter(Boolean).length > 1) throw Object.assign(new Error('provide tag or story, not both'), { code: 'MATCH_AMBIGUOUS' });
+}
+
+// The tests of a selection in any state, counted: how many there are, how many can run (recorded,
+// with steps), and why the others cannot. A test without steps counts as that, whatever its state.
+async function selectionCounts(params) {
+  const { rows: [c] } = await query(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE x.steps = 0)::int AS "noSteps",
+            COUNT(*) FILTER (WHERE x.steps > 0 AND x.status <> 'completed')::int AS recording,
+            COUNT(*) FILTER (WHERE x.steps > 0 AND x.status = 'completed')::int AS "canRun",
+            COUNT(*) FILTER (WHERE x.status = 'completed')::int AS recorded
+       FROM (SELECT s.status, (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS steps
+               FROM sessions s JOIN projects p ON p.id = s.project_id
+              WHERE ${SELECTION_SQL}) x`, params);
+  return c;
+}
+
+// What "Start batch" would do, without starting anything (GET /runs/batch/preview): how many
+// tests the selection names, how many can run, why the others cannot, and whether the plan's
+// batch size allows it. `reason`: the sentence to show when it cannot be started as it is.
+export async function previewRunBatch({ tag = null, story = null, all = false, projectIds = null, environmentId = null, environmentName = null } = {}, orgId) {
+  requireSelection({ tag, story, all });
+  const scopedProjectIds = projectIds && projectIds.length > 0 ? projectIds : null;
+  const ofStory = story ? await testsOfStory(orgId, story) : [];
+  const counts = await selectionCounts(selectionParams({ tag, story, scopedProjectIds, orgId, ofStory, all }));
+  // An environment that is named and not there: nothing would run. None named = as recorded.
+  let environmentMissing = false;
+  if (environmentId) environmentMissing = !(await environmentService.getEnvironmentById(environmentId));
+  else if (environmentName) environmentMissing = !(await environmentService.getEnvironmentByName(String(environmentName).trim(), orgId));
+  let reason = null;
+  if (counts.total === 0) reason = capital(noTestSentence({ tag, story, all, scoped: !!scopedProjectIds }));
+  else if (counts.canRun === 0) reason = `${counts.total === 1 ? 'The test' : `None of the ${counts.total} tests`} can${counts.total === 1 ? 'not ' : ' '}run yet: ${cannotRunWords(counts)}.`;
+  else if (environmentMissing) reason = 'That environment is no longer there. Choose another one.';
+  return { matched: counts.total, canRun: counts.canRun, noSteps: counts.noSteps, recording: counts.recording, environmentMissing, canStart: !reason, reason };
+}
+
+// The environment is named (`environmentName`, matched without regard to case) or given by
+// id (`environmentId`, which wins). The batch stores the environment's own spelling.
+// `asRecorded`: no environment for the batch: each test runs on its own default environment,
+// or as it was recorded (what a single run does when none is named); the batch stores AS_RECORDED.
+// `all`: every test of the projects given (of every project when none is), instead of a tag or story.
+// `jiraScope`: { kind: 'sprint' | 'version', stories: [keys], testIds }: the tests of a Jira sprint or
+// version, as the person who starts it sees them in Jira (services/jiraPlanService.js).
+export async function createRunBatch(tag, environmentName, triggeredBy, projectIds, story, orgId, { device = DEFAULT_DEVICE, recordedSize = false, github = null, aiAnalysis = null, engines = null, environmentId = null, requestedBy = null, fromComputer = null, jiraScope = null, jiraBugs = null, all = false, asRecorded = false } = {}) {
+  const gh = sanitizeGithub(github);
+  requireSelection({ tag, story, jiraScope, all });
+  // Left out by mistake, an environment is still refused: "as recorded" is said on purpose.
+  asRecorded = asRecorded === true && !environmentName && !environmentId;
+  if (!environmentName && !environmentId && !asRecorded) throw Object.assign(new Error('environmentName or environmentId is required'), { code: 'ENVIRONMENT_NAME_REQUIRED' });
+
+  let environment = null;
+  if (environmentId) {
+    environment = await environmentService.getEnvironmentById(environmentId);
+    if (!environment) throw Object.assign(new Error('There is no environment with that id'), { code: 'ENVIRONMENT_NOT_FOUND', status: 404 });
+  } else if (!asRecorded) {
+    environment = await environmentService.getEnvironmentByName(String(environmentName).trim(), orgId);
+  }
+  environmentName = asRecorded ? AS_RECORDED : environment ? environment.name : String(environmentName).trim();
+
+  const scopedProjectIds = projectIds && projectIds.length > 0 ? projectIds : null;
+  // The tests of the story, read as the Traceability page reads it (lib/traceability.js storyKey).
+  const ofStory = story ? await testsOfStory(orgId, story) : jiraScope ? jiraScope.testIds : [];
+  const params = selectionParams({ tag, story, scopedProjectIds, orgId, ofStory, jiraScope, all });
+
+  const { rows: [batch] } = await query(
+    `INSERT INTO run_batches (tag, story, environment_name, status, triggered_by, project_ids, org_id, device_profile, github_repo, github_sha, github_ref, github_run_url, ai_analysis, jira_scope, jira_bugs)
+     VALUES ($1, $2, $3, 'running', $4, $5, COALESCE($6, default_org_id()), $7, $8, $9, $10, $11, $12, $13, $14)
+     RETURNING id, tag, story, environment_name, status, triggered_by, created_at, completed_at, project_ids, device_profile, jira_scope`,
+    [tag || null, story || null, environmentName, triggeredBy || 'cli', scopedProjectIds, orgId ?? null, device, gh?.repo || null, gh?.sha || null, gh?.ref || null, gh?.runUrl || null, aiAnalysis === true ? true : null, jiraScope ? JSON.stringify({ kind: jiraScope.kind, stories: jiraScope.stories }) : null, jiraBugs ? JSON.stringify(jiraBugs) : null]
+  );
+
+  // `own_environment_id`: the test's default environment while it still exists (as recorded).
+  const { rows: candidates } = await query(
+    `SELECT s.id, s.project_id, s.title, p.name AS project_name,
+            (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
+            (SELECT e.id FROM environments e WHERE e.id = s.default_environment_id AND e.org_id = p.org_id) AS own_environment_id
+     FROM sessions s
+     JOIN projects p ON p.id = s.project_id
+     WHERE s.status = 'completed'
+       AND ${SELECTION_SQL}`,
+    params
+  );
+
+  // Environments are account-wide: resolved once for the whole batch (above). Every matched
+  // session either all queue (the environment exists) or all skip (it doesn't). As recorded,
+  // each test takes its own.
+  const queued = [];
+  const skipped = [];
+  const toRun = [];
+
+  for (const session of candidates) {
+    const reason = batchSkipReason(session, environment, environmentName, { asRecorded });
+    if (reason) {
+      await query(
+        `INSERT INTO run_batch_skips (batch_id, session_id, session_title, project_name, reason)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [batch.id, session.id, session.title, session.project_name, reason]
+      );
+      skipped.push({ sessionId: session.id, reason });
+    } else {
+      toRun.push({ session, environmentId: asRecorded ? session.own_environment_id || null : environment.id });
+      queued.push(session.id);
+    }
+  }
+
+  if (toRun.length === 0) {
+    // A batch that started nothing did not pass: it failed, and says why (the tests of the
+    // selection that are not recorded yet are counted too: "None of the 4 tests could run").
+    const counts = await selectionCounts(params).catch(() => null);
+    const failureReason = nothingQueuedReason({ matched: candidates.length, environment, environmentName, asRecorded, tag, story, jiraScope, all, scoped: !!scopedProjectIds, skipped, counts });
+    await query(`UPDATE run_batches SET status = 'failed', completed_at = NOW(), failure_reason = $2 WHERE id = $1`, [batch.id, failureReason]);
+    return { batchId: batch.id, queued: [], skipped, status: 'failed', failureReason, environmentName };
+  }
+
+  // Every sibling run row must exist before createRunBatch returns — maybeCompleteBatch
+  // decides "batch done" purely from which runs.batch_id rows currently exist, so a run
+  // created after another sibling's catch-path check would let the batch roll up early.
+  const runsToQueue = [];
+  const browserTargets = batchRunTargets(engines);
+  for (const { session, environmentId } of toRun) {
+    for (const target of browserTargets) {
+      const run = await runService.createRun(session.id, 'batch', environmentId, batch.id, device, null, { ...(target ? { grid: target.grid } : {}), recordedSize });
+      runsToQueue.push({ run, session, environmentId, engine: target?.engine || null });
+    }
+  }
+
+  (async () => {
+    let i = 0;
+    while (i < runsToQueue.length) {
+      const wave = runsToQueue.slice(i, i + CONCURRENCY_LIMIT);
+      await Promise.all(wave.map(({ run, session, environmentId, engine }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer })));
+      i += CONCURRENCY_LIMIT;
+    }
+  })();
+
+  return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName };
+}
+
+// The failed runs of a finished batch, started again as a new batch. A run keeps what its
+// first one had: environment, screen size (its recorded size too) and browser. A run whose
+// whose environment or test is gone is left out, and the batch says so.
+export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComputer = null } = {}) {
+  const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
+  const { rows: [from] } = await query('SELECT * FROM run_batches WHERE id = $1 AND org_id = COALESCE($2, default_org_id())', [batchId, orgId ?? null]);
+  if (!from) throw refuse(404, 'NOT_FOUND', 'Batch not found');
+  if (from.status === 'running') throw refuse(409, 'BATCH_RUNNING', 'This batch is still running. Wait until it has finished.');
+  const { rows: failed } = await query(
+    `SELECT r.session_id, r.environment_id, r.device_profile, r.viewport, r.grid, s.title, s.status, s.project_id, p.name AS project_name,
+            (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
+            e.id AS environment_exists
+       FROM runs r JOIN sessions s ON s.id = r.session_id JOIN projects p ON p.id = s.project_id LEFT JOIN environments e ON e.id = r.environment_id
+      WHERE r.batch_id = $1 AND r.status = 'failed' ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`, [batchId]);
+  if (failed.length === 0) throw refuse(409, 'NOTHING_FAILED', 'No run of this batch failed.');
+  const again = [], left = [];
+  for (const f of failed) {
+    const engine = f.grid?.engine && f.grid.engine !== 'chromium' ? f.grid.engine : null;
+    const reason = f.environment_id && !f.environment_exists ? 'its environment was deleted' : f.status !== 'completed' ? 'the test is being recorded'
+      : !(f.action_count > 0) ? 'session has no steps' : null;
+    (reason ? left : again).push({ ...f, engine, reason });
+  }
+  if (again.length === 0) throw refuse(409, 'NOTHING_TO_RUN', `Nothing could be run again: ${[...new Set(left.map(l => l.reason))].join('; ')}.`);
+  const { rows: [batch] } = await query(
+    `INSERT INTO run_batches (tag, story, environment_name, status, triggered_by, project_ids, org_id, device_profile, ai_analysis, jira_scope)
+     VALUES ($1, $2, $3, 'running', 'rerun', $4, $5, $6, $7, $8) RETURNING id`,
+    [from.tag, from.story, from.environment_name, from.project_ids, from.org_id, from.device_profile, from.ai_analysis, from.jira_scope ? JSON.stringify(from.jira_scope) : null]);
+  for (const l of left) await query('INSERT INTO run_batch_skips (batch_id, session_id, session_title, project_name, reason) VALUES ($1, $2, $3, $4, $5)', [batch.id, l.session_id, l.title, l.project_name, l.reason]);
+  const runs = [];
+  for (const f of again) {
+    const run = await runService.createRun(f.session_id, 'batch', f.environment_id, batch.id, f.device_profile, null, { grid: f.grid, recordedSize: !!f.viewport });
+    runs.push({ run, session: { id: f.session_id, project_id: f.project_id }, environmentId: f.environment_id, engine: f.engine });
+  }
+  (async () => {
+    for (let i = 0; i < runs.length; i += CONCURRENCY_LIMIT) {
+      await Promise.all(runs.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, requestedBy, fromComputer })));
+    }
+  })().catch(err => console.error('Batch rerun failed:', err.message));
+  return { batchId: batch.id, started: runs.length, skipped: left.map(l => ({ sessionId: l.session_id, reason: l.reason })) };
+}
+
+// Why a matched session is left out of a batch (null = it runs). An empty session is
+// refused the way the single-run route refuses it (400 there): queued, it would finish
+// with nothing executed and count as a pass.
+export function batchSkipReason(session, environment, environmentName, { asRecorded = false } = {}) {
+  if (!environment && !asRecorded) return `no '${environmentName}' environment exists`;
+  if (!(Number(session.action_count) > 0)) return 'session has no steps';
+  return null;
+}
+
+async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null } = {}) {
+  try {
+    // With the steps of the tests it uses in their places (lib/includedTests.js); a step
+    // that cannot be put in place fails this run with the reason.
+    const { actions, includedSessionIds, stepsHash } = await actionsForRun(session.id);
+    await runService.keepStepsHash(run.id, stepsHash);
+    if (actions.length === 0) throw new Error('Session has no steps');
+    const project = await projectService.getProjectById(session.project_id);
+    const figmaConfig = projectService.figmaConfigFor(project);
+    // Same resolver as a single run (dataset row included); a failure fails this run with
+    // the reason instead of sending it out without its variables.
+    // prepareRun also moves the step addresses to the environment's BASE_URL, keeps
+    // HEADER_* / PROXY_URL out of the steps and refuses a variable nothing defines.
+    // `variables` = the environment's own only: headers, proxy and browser settings never
+    // come from a dataset row or a recorded secret.
+    const { environmentVariables: variables, stepVariables, actions: runActions, made } = await prepareRun({ environmentId, sessionId: session.id, actions, includedSessionIds });
+    // The run exists before its values do: what it made up is written on it now, before it is
+    // sent out (its page says "Made new for this run").
+    await runService.keepMade(run.id, made);
+
+    await runService.dispatchRun(run, runActions, figmaConfig, null, stepVariables, { orgId, engine, execution: 'auto', requestedBy, fromComputer, requestHeaders: { ...(await projectService.getRequestHeaders(session.project_id)), ...headersFromVariables(variables) }, proxy: proxyFromVariables(variables), browserSettings: browserSettingsFromVariables(variables) });
+  } catch (err) {
+    await query(`UPDATE runs SET status = 'failed', completed_at = NOW(), failure_reason = COALESCE(failure_reason, $2) WHERE id = $1`, [run.id, String(err.message || err).slice(0, 1000)]);
+    await maybeCompleteBatch(batchId);
+  }
+}
+
+export async function maybeCompleteBatch(batchId) {
+  const { rows } = await query(`SELECT status FROM runs WHERE batch_id = $1`, [batchId]);
+  if (rows.length === 0 || rows.some(r => r.status === 'queued' || r.status === 'running')) return;
+
+  const overall = rows.some(r => r.status === 'failed') ? 'failed' : 'completed';
+  const { rowCount } = await query(
+    `UPDATE run_batches SET status = $2, completed_at = NOW() WHERE id = $1 AND status = 'running'`,
+    [batchId, overall]
+  );
+  // The guarded UPDATE makes exactly one caller the winner, so the batch is announced once.
+  if (rowCount === 1) notificationService.notifyBatchFinished(batchId).catch(err => console.error('Slack notification failed:', err.message));
+}
+
+export async function getRunBatch(id) {
+  const { rows: [batch] } = await query(
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason,
+            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL) AS all_tests,
+            b.jira_bugs, b.jira_bugs_stopped, u.name AS jira_bugs_by_name
+       FROM run_batches b LEFT JOIN users u ON u.id = (CASE WHEN b.jira_bugs->>'by' ~ '^[0-9a-f-]{36}$' THEN (b.jira_bugs->>'by')::uuid END) WHERE b.id = $1`,
+    [id]
+  );
+  if (!batch) return null;
+  // Jira bugs asked for when it started (services/jiraAutoBugService.js): where, as whom, and why no
+  // more are made, if so. Each run says what became of it in `jira_bug`.
+  const ask = batch.jira_bugs;
+  batch.jira_bugs = ask && typeof ask === 'object'
+    ? { space: ask.space || null, kind: ask.typeName || null, by: batch.jira_bugs_by_name || null, picture: ask.picture === true, stopped: stoppedWords(batch.jira_bugs_stopped) }
+    : null;
+  delete batch.jira_bugs_stopped; delete batch.jira_bugs_by_name;
+
+  const { rows: runs } = await query(
+    `SELECT r.id, r.session_id, r.status, r.started_at, r.completed_at, r.expected_steps, r.failure_reason, r.grid, r.autobug AS jira_bug,
+            -- the screen each run had (a batch "as recorded" runs each test at its own recorded size): said as "screen" below
+            r.device_profile, r.viewport, r.execution,
+            s.title AS session_title, p.name AS project_name,
+            s.meta->'stories' AS stories,
+            ai.status AS ai_status, ai.headline AS ai_headline, ai.category AS ai_category, ai.reused_from AS ai_reused_from
+     FROM runs r
+     JOIN sessions s ON s.id = r.session_id
+     JOIN projects p ON p.id = s.project_id
+     LEFT JOIN run_ai_summaries ai ON ai.run_id = r.id
+     WHERE r.batch_id = $1
+     ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`,
+    [id]
+  );
+  runService.withScreen(runs);
+
+  // What the batch's page says of each run without opening it (the usability review of 2026-12-06, B10):
+  // how many of its steps were checks and how those did (lib/runCounts.js), and the step it failed at,
+  // as the run's own page names it (the first that failed without a known issue). Added fields; the
+  // older ones stay as they were.
+  const ids = runs.map(r => r.id);
+  if (ids.length) {
+    const check = checkStepSql(`COALESCE(rr.action_snapshot->>'action_type', a.action_type)`, `COALESCE(rr.action_snapshot->>'value', a.value, '')`);
+    const { rows: counts } = await query(
+      `SELECT rr.run_id, COUNT(*)::int AS result_count,
+              COUNT(*) FILTER (WHERE rr.status = 'passed')::int AS passed_count, COUNT(*) FILTER (WHERE rr.status = 'failed')::int AS failed_count,
+              COUNT(*) FILTER (WHERE ${check})::int AS check_count,
+              COUNT(*) FILTER (WHERE ${check} AND rr.status = 'passed')::int AS check_passed_count,
+              COUNT(*) FILTER (WHERE ${check} AND rr.status = 'failed')::int AS check_failed_count,
+              COUNT(*) FILTER (WHERE ${check} AND rr.status = 'warned')::int AS check_warned_count
+         FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id WHERE rr.run_id = ANY($1::uuid[]) GROUP BY rr.run_id`, [ids]);
+    const { rows: failures } = await query(
+      `SELECT DISTINCT ON (rr.run_id) rr.id, rr.run_id, rr.action_id, rr.sequence, rr.status, rr.error_message, rr.selector_used, rr.executed_url, rr.page_url, rr.action_snapshot,
+              a.action_type, a.url, a.value, a.input_type, a.locator_value_1, a.locator_value_2, a.locator_value_3, a.locator_value_4, a.locator_value_5, a.locator_value_6, a.locator_value_7
+         FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id
+        WHERE rr.run_id = ANY($1::uuid[]) AND rr.status = 'failed'
+        ORDER BY rr.run_id, (NULLIF(btrim(COALESCE(rr.action_snapshot->'known_fault'->>'why', '')), '') IS NOT NULL), rr.sequence`, [ids]);
+    const countOf = new Map(counts.map(c => [c.run_id, c])), failedAt = new Map(failures.map(f => [f.run_id, f]));
+    for (const r of runs) {
+      const c = countOf.get(r.id);
+      Object.assign(r, { result_count: c?.result_count ?? 0, passed_count: c?.passed_count ?? 0, failed_count: c?.failed_count ?? 0, check_count: c?.check_count ?? 0, check_warned_count: c?.check_warned_count ?? 0, check_passed_count: c?.check_passed_count ?? 0, check_failed_count: c?.check_failed_count ?? 0 });
+      const f = failedAt.get(r.id);
+      // The step as it ran (its snapshot), with what the run found: enough to say it in one sentence.
+      r.first_failure = f ? (({ run_id, ...row }) => row)(runService.withSnapshot(f)) : null;
+    }
+    // A failed run in the sentence its own page leads with (`failure_line`, added 2026-12-07; `first_failure` stays).
+    await withFailureLines(runs, { most: 200 });
+  }
+
+  const { rows: skipped } = await query(
+    `SELECT session_id, session_title, project_name, reason FROM run_batch_skips WHERE batch_id = $1 ORDER BY session_title`,
+    [id]
+  );
+
+  return { batch, runs, skipped };
+}
+
+// One page of the organization's batches, newest first. `before` is the `next` of the
+// page before it (opaque: the time and id of that page's last batch, so batches started
+// in the same instant are neither skipped nor repeated). `next` is null on the last page.
+export const BATCH_PAGE_DEFAULT = 50;
+export const BATCH_PAGE_MAX = 100;
+
+export function batchPageLimit(value) {
+  if (value === undefined || value === null || value === '') return BATCH_PAGE_DEFAULT;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) throw Object.assign(new Error(`limit must be a whole number from 1 to ${BATCH_PAGE_MAX}`), { status: 400, code: 'BAD_LIMIT' });
+  return Math.min(n, BATCH_PAGE_MAX);
+}
+export const encodeBatchCursor = (at, id) => Buffer.from(`${at}~${id}`).toString('base64url');
+export function decodeBatchCursor(cursor) {
+  if (cursor === undefined || cursor === null || cursor === '') return null;
+  const [at, id] = Buffer.from(String(cursor), 'base64url').toString('utf8').split('~');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(at || '') || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id || '')) {
+    throw Object.assign(new Error('before is not a value this list gave as next'), { status: 400, code: 'BAD_CURSOR' });
+  }
+  return { at, id };
+}
+
+export async function listRunBatchesPage(orgId, { limit = undefined, before = undefined } = {}) {
+  const size = batchPageLimit(limit);
+  const cursor = decodeBatchCursor(before);
+  const { rows } = await query(
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url,
+            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL) AS all_tests,
+            (SELECT array_agg(p.name ORDER BY p.name) FROM projects p WHERE p.id = ANY(b.project_ids)) AS project_names,
+            to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+     FROM run_batches b
+     WHERE b.org_id = COALESCE($2, default_org_id())
+       AND ($3::timestamptz IS NULL OR (b.created_at, b.id) < ($3::timestamptz, $4::uuid))
+     ORDER BY b.created_at DESC, b.id DESC
+     LIMIT $1`,
+    [size + 1, orgId ?? null, cursor?.at ?? null, cursor?.id ?? null]
+  );
+  const page = rows.slice(0, size);
+  const last = page[page.length - 1];
+  const next = rows.length > size && last ? encodeBatchCursor(last.cursor_at, last.id) : null;
+  await addBatchCounts(page);
+  return { batches: page.map(({ cursor_at, ...b }) => b), next };
+}
+
+// How each batch of a list went, counted as its own page counts it (lib/batchWords.js; review round
+// three, D2: the list said "Passed" for a batch whose tests check nothing). Added fields of a batch in
+// the list: `run_count`, `passed_count`, `failed_count`, `unchecked_count` (ran, checked nothing),
+// `known_issue_count`, and `verdict_line`, the sentence the batch's page leads with (null while it runs).
+// A run counts as "passed with a known issue" when it completed, kept a mark and a step of it failed
+// (services/codeChecks.js runsWithKnownFault has the exact rule for one run).
+export async function addBatchCounts(batches) {
+  const ids = batches.map(b => b.id);
+  if (!ids.length) return batches;
+  const check = checkStepSql(`COALESCE(rr.action_snapshot->>'action_type', a.action_type)`, `COALESCE(rr.action_snapshot->>'value', a.value, '')`);
+  const { rows } = await query(
+    `SELECT x.batch_id, COUNT(*)::int AS run_count,
+            COUNT(*) FILTER (WHERE x.status = 'failed')::int AS failed_count,
+            COUNT(*) FILTER (WHERE x.status = 'completed' AND x.fault)::int AS known_issue_count,
+            COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks = 0)::int AS unchecked_count,
+            COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks > 0)::int AS passed_count
+       FROM (SELECT r.id, r.batch_id, r.status,
+                    (r.expected_failure IS NOT NULL AND EXISTS (SELECT 1 FROM run_results rr WHERE rr.run_id = r.id AND rr.status = 'failed')) AS fault,
+                    (SELECT COUNT(*) FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id WHERE rr.run_id = r.id AND ${check}) AS checks
+               FROM runs r WHERE r.batch_id = ANY($1::uuid[])) x
+      GROUP BY x.batch_id`, [ids]);
+  const of = new Map(rows.map(r => [r.batch_id, r]));
+  for (const b of batches) {
+    const c = of.get(b.id) || { run_count: 0, failed_count: 0, known_issue_count: 0, unchecked_count: 0, passed_count: 0 };
+    Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
+    b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count }).line;
+  }
+  return batches;
+}
+
+export async function listRunBatches(orgId, limit = BATCH_PAGE_DEFAULT) {
+  return (await listRunBatchesPage(orgId, { limit })).batches;
+}

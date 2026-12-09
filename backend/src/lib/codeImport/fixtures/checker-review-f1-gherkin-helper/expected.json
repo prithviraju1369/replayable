@@ -1,0 +1,7 @@
+{
+  "about": "A Cucumber step definition calls a helper whose assertion the file leaves out.",
+  "accounted": false,
+  "named": [
+    "features/support/helpers.js:4"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": 4,
+  "name": "Cotton socks (3 pairs)",
+  "price": 9.99,
+  "category": "Clothing",
+  "rating": 3.9,
+  "stock": 50,
+  "description": "Soft combed cotton socks in three colours.",
+  "image": "/demo/img/socks.svg"
+}

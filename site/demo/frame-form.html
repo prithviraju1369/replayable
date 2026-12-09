@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Newsletter (inside a frame)</title>
+<link rel="stylesheet" href="/demo/demo.css">
+<style>body { background: var(--card); padding: 16px; } h2 { margin-top: 0; }</style>
+</head>
+<body data-no-banner>
+  <h2>Join the newsletter</h2>
+  <p class="subtle">This form lives in a frame of the page.</p>
+  <form id="join">
+    <label for="frame-email">Email address</label>
+    <div class="row"><input id="frame-email" type="email" placeholder="you@example.com" style="flex:1 1 180px"><button class="btn btn-primary btn-small" type="submit">Join</button></div>
+  </form>
+  <p class="lab-output" id="join-out"></p>
+<script>
+document.getElementById('join').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var v = document.getElementById('frame-email').value.trim();
+  document.getElementById('join-out').textContent = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? 'Joined as ' + v : 'Please enter a valid email address.';
+});
+</script>
+</body>
+</html>

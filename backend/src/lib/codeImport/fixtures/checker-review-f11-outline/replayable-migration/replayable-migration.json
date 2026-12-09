@@ -1,0 +1,19 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "javascript", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "features-cart-adding-products-shows-the-count", "title": "Adding products shows the count: ${count}",
+      "from": [ { "file": "features/cart.feature", "test": "Adding products shows the count" } ],
+      "rows": [ { "id": "one", "count": "1" }, { "id": "two", "count": "2" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:4", "features/step_definitions/steps.js:5"] },
+        { "repeat": 1, "steps": [ { "click": { "css": "#add" }, "src": "features/step_definitions/steps.js:9" } ], "src": "features/cart.feature:5", "note": "the code clicks Add as many times as the row's count; the file says it once per row" },
+        { "check": "text", "on": { "css": "#badge" }, "is": "${count}", "src": ["features/cart.feature:6", "features/step_definitions/steps.js:13"] }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"3ec71afac50efc8c","kit":3,"files":3,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":0,"missingActions":0,"missingOthers":0,"missingValues":1,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":1,"untied":0,"untiedAt":[],"missing":["features/cart.feature:8 values that no step holds"],"differs":[],"checks":2,"conditional":0,"strange":0,"repo":"eb5ba036141b9690"}
+}

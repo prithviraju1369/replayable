@@ -1,0 +1,10 @@
+Replayable
+Copyright (C) the Replayable contributors
+
+Licensed under the GNU Affero General Public License, version 3 only (see LICENSE).
+
+Third-party software keeps its own licence. Packages installed by npm are listed in each
+package-lock.json with their licences. Code bundled into files in this repository:
+- runner/src/agent/vendor: built from the recorder's selector code and @medv/finder (MIT).
+- The recorder and the runner include axe-core (MPL-2.0) for accessibility checks.
+- The browsers used for runs are installed by Playwright (Apache-2.0) and keep their own licences.

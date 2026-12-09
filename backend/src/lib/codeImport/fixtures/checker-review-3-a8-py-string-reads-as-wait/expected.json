@@ -1,0 +1,7 @@
+{
+  "about": "assert False after a log line that only names a wait; that check is left out.",
+  "accounted": false,
+  "named": [
+    "features/steps/cart_steps.py:23"
+  ]
+}

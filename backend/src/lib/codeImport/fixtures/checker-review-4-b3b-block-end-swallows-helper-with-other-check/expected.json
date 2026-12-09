@@ -1,0 +1,8 @@
+{
+  "about": "The same with another check in the test, so that the checker does not take the code for one whose assertions it cannot read: the check of the total is dropped.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.js:6",
+    "e2e/cart.spec.js:8"
+  ]
+}

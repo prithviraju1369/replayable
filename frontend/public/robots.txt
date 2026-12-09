@@ -1,0 +1,3 @@
+# A self-hosted dashboard behind sign-in: nothing here is for search engines.
+User-agent: *
+Disallow: /

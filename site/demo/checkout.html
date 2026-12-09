@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Checkout · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Checkout</h1>
+  <p class="lead">No payment is taken here. Use the test card <code>4242 4242 4242 4242</code>, any date in the future and any three digits.</p>
+  <div id="form-errors" class="alert alert-error" role="alert" hidden></div>
+  <form id="checkout-form" class="grid-2" style="grid-template-columns: 2fr 1fr; align-items:start" novalidate>
+    <div>
+      <section class="card" style="margin-bottom:18px">
+        <h2 style="margin-top:0">Delivery address</h2>
+        <div class="row">
+          <div class="field"><label for="first-name">First name</label><input id="first-name" name="firstName" type="text" autocomplete="given-name"></div>
+          <div class="field"><label for="last-name">Last name</label><input id="last-name" name="lastName" type="text" autocomplete="family-name"></div>
+        </div>
+        <div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+        <div class="field"><label for="address">Street and number</label><input id="address" name="address" type="text" autocomplete="street-address"></div>
+        <div class="row">
+          <div class="field"><label for="city">City</label><input id="city" name="city" type="text" autocomplete="address-level2"></div>
+          <div class="field"><label for="postcode">Postcode</label><input id="postcode" name="postcode" type="text" autocomplete="postal-code"></div>
+          <div class="field"><label for="country">Country</label>
+            <select id="country" name="country" autocomplete="country-name">
+              <option value="">Choose a country</option>
+              <option>United Kingdom</option><option>United States</option><option>India</option><option>Australia</option><option>Germany</option>
+            </select>
+          </div>
+        </div>
+      </section>
+      <section class="card" style="margin-bottom:18px">
+        <h2 style="margin-top:0">Delivery</h2>
+        <label class="check-row"><input type="radio" name="shipping" value="standard" checked> Standard, 3 to 5 working days</label>
+        <label class="check-row"><input type="radio" name="shipping" value="express"> Express, next working day (+$9.99)</label>
+      </section>
+      <section class="card">
+        <h2 style="margin-top:0">Payment</h2>
+        <div class="field"><label for="card-name">Name on card</label><input id="card-name" name="cardName" type="text" autocomplete="cc-name"></div>
+        <div class="field"><label for="card-number">Card number</label><input id="card-number" name="cardNumber" type="text" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234"></div>
+        <div class="row">
+          <div class="field"><label for="card-expiry">Expiry (MM/YY)</label><input id="card-expiry" name="cardExpiry" type="text" autocomplete="cc-exp" placeholder="MM/YY"></div>
+          <div class="field"><label for="card-cvc">Security code</label><input id="card-cvc" name="cardCvc" type="password" inputmode="numeric" autocomplete="cc-csc" placeholder="123"></div>
+        </div>
+      </section>
+    </div>
+    <aside class="card">
+      <h2 style="margin-top:0">Order summary</h2>
+      <div class="summary" id="order-summary"></div>
+      <label class="check-row" style="margin:16px 0"><input type="checkbox" id="terms" name="terms"> I accept the terms of sale</label>
+      <button class="btn btn-primary" style="width:100%" type="submit" id="place-order">Place order</button>
+    </aside>
+  </form>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> fill in the address, choose the delivery, pay with the test card, accept the terms and place the order. Placing it sends <code>POST /demo/api/orders</code>, which answers 201.</p>
+      <ol>
+        <li><b>The whole checkout</b>: from the basket, fill everything in and press Place order. On the next page: Add check → The whole page → its address and “It says…” “Thank you for your order!”. The card number and security code are kept encrypted.</li>
+        <li><b>Was the order really sent?</b> After Place order: Add check → What the page sent or received → “Sent orders” → “It works (code 201)”. Click <code>status</code> in the answer (“placed”) to check it too.</li>
+        <li><b>What is missing</b>: press Place order with nothing filled in and check the list of what is missing.</li>
+        <li><b>New data every run</b>: on the test’s page give the email field a variable made for every run (a new email address).</li>
+        <li><b>Express adds $9.99</b>: remember the total, choose Express, and compare: total is the old total + 9.99.</li>
+        <li><b>A server error</b>: “Pretend the server answers something” for <code>orders</code> with code 500; check “We could not place your order”.</li>
+      </ol>
+      <span class="feat">Forms</span><span class="feat">Encrypted card fields</span><span class="feat">Radio buttons</span><span class="feat">Tick boxes</span><span class="feat">Network check</span><span class="feat">Variables made per run</span><span class="feat">Pretend the server answers</span><span class="feat">Compare values</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  if (!D.requireUser()) return;
+  if (!D.basketCount()) { location.replace(D.BASE + '/basket'); return; }
+  var totals = JSON.parse(sessionStorage.getItem('demo_totals') || 'null');
+  var summary = D.$('#order-summary');
+  function express() { return D.$('input[name=shipping]:checked').value === 'express'; }
+  function finalTotal() {
+    if (!totals) return 0;
+    return Math.round((totals.total + (express() ? 9.99 : 0)) * 100) / 100;
+  }
+  function renderSummary() {
+    summary.textContent = '';
+    if (!totals) { summary.appendChild(D.el('span', { text: 'Open the basket first.' })); return; }
+    [['Subtotal', D.money(totals.subtotal)], totals.discount ? ['Discount', '−' + D.money(totals.discount)] : null,
+     ['Delivery', D.money(totals.shipping + (express() ? 9.99 : 0))], ['Total', D.money(finalTotal())]].filter(Boolean).forEach(function (r) {
+      summary.appendChild(D.el('span', { class: r[0] === 'Total' ? 'total' : '', text: r[0] }));
+      summary.appendChild(D.el('span', { class: r[0] === 'Total' ? 'total' : '', 'data-testid': 'checkout-' + r[0].toLowerCase(), text: r[1] }));
+    });
+  }
+  D.$all('input[name=shipping]').forEach(function (r) { r.addEventListener('change', renderSummary); });
+  renderSummary();
+
+  var errors = D.$('#form-errors');
+  D.$('#checkout-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.currentTarget;
+    var missing = [];
+    [['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email address'], ['address', 'Street and number'], ['city', 'City'], ['postcode', 'Postcode'], ['country', 'Country'], ['cardName', 'Name on card'], ['cardNumber', 'Card number'], ['cardExpiry', 'Expiry'], ['cardCvc', 'Security code']]
+      .forEach(function (x) { if (!String(f.elements[x[0]].value).trim()) missing.push(x[1]); });
+    var problems = [];
+    if (missing.length) problems.push('Please fill in: ' + missing.join(', ') + '.');
+    var email = f.elements.email.value.trim();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) problems.push('The email address does not look right.');
+    var card = f.elements.cardNumber.value.replace(/\s+/g, '');
+    if (card && card !== '4242424242424242') problems.push('This card was declined. Use the test card 4242 4242 4242 4242.');
+    if (!D.$('#terms').checked) problems.push('Please accept the terms of sale.');
+    if (problems.length) {
+      errors.textContent = '';
+      problems.forEach(function (p) { errors.appendChild(D.el('div', { text: p })); });
+      errors.hidden = false;
+      window.scrollTo(0, 0);
+      return;
+    }
+    errors.hidden = true;
+    var button = D.$('#place-order');
+    button.disabled = true; button.textContent = 'Placing your order…';
+    var orderNumber = 'AL-' + (10000 + Math.floor(Math.random() * 90000));
+    var b = D.basket();
+    fetch(D.BASE + '/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderNumber: orderNumber,
+        items: Object.keys(b).map(function (id) { return { productId: Number(id), quantity: b[id] }; }),
+        shipping: express() ? 'express' : 'standard',
+        total: finalTotal(),
+        email: email,
+        country: f.elements.country.value
+      })
+    }).then(function (r) {
+      if (r.status !== 201) throw new Error('status ' + r.status);
+      return r.json();
+    }).then(function () {
+      D.write('demo_basket', {});
+      sessionStorage.removeItem('demo_code');
+      var orders = D.read('demo_orders', []);
+      orders.unshift({ order: orderNumber, date: new Date().toISOString().slice(0, 10), status: 'Placed', total: finalTotal() });
+      D.write('demo_orders', orders);
+      location.href = D.BASE + '/order-complete?order=' + orderNumber + '&total=' + finalTotal().toFixed(2);
+    }).catch(function () {
+      button.disabled = false; button.textContent = 'Place order';
+      errors.textContent = 'We could not place your order. Nothing was charged. Please try again.';
+      errors.hidden = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>

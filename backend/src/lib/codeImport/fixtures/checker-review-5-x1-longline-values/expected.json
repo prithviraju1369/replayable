@@ -1,0 +1,7 @@
+{
+  "about": "A list the test goes through stands on a line that starts with more than 2,000 spaces. The file holds neither of its values. The live checker read the whole line and names its values; a copy that cut the line at 2,000 characters before taking the spaces away saw only spaces.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:4"
+  ]
+}

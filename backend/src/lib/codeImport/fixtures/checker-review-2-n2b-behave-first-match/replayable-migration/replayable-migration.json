@@ -1,0 +1,138 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "selenium",
+  "language": "python",
+  "part": "features"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "open",
+   "title": "Open the shop",
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "features/steps/cart_steps.py:7"
+    }
+   ]
+  },
+  {
+   "id": "add",
+   "title": "Add a product",
+   "steps": [
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "features/steps/cart_steps.py:12"
+    }
+   ]
+  }
+ ],
+ "tests": [
+  {
+   "id": "features-cart-adding-a-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "features/cart.feature",
+     "test": "Adding a product"
+    }
+   ],
+   "steps": [
+    {
+     "use": "open",
+     "src": "features/cart.feature:4"
+    },
+    {
+     "use": "add",
+     "src": "features/cart.feature:5"
+    },
+    {
+     "check": "text",
+     "on": {
+      "css": "#badge"
+     },
+     "is": "1",
+     "src": [
+      "features/cart.feature:6",
+      "features/steps/cart_steps.py:18"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "features-cart-adding-two-products",
+   "title": "Adding two products",
+   "from": [
+    {
+     "file": "features/cart.feature",
+     "test": "Adding two products"
+    }
+   ],
+   "steps": [
+    {
+     "use": "open",
+     "src": "features/cart.feature:9"
+    },
+    {
+     "use": "add",
+     "src": "features/cart.feature:10"
+    },
+    {
+     "use": "add",
+     "src": "features/cart.feature:11"
+    }
+   ]
+  }
+ ],
+ "notConverted": [
+  {
+   "file": "features/steps/cart_steps.py",
+   "line": 21,
+   "to": 23,
+   "what": "the step for a badge with a label",
+   "why": "no scenario of this part says a label: behave takes the step above for a number"
+  }
+ ],
+ "account": {
+  "of": "595237c7b44d0a59",
+  "kit": 2,
+  "files": 2,
+  "testFiles": 1,
+  "tests": 2,
+  "converted": 2,
+  "leftOut": 0,
+  "assertions": 1,
+  "checked": 1,
+  "leftOutLines": 0,
+  "missingTests": 0,
+  "missingAssertions": 0,
+  "missingActions": 1,
+  "missingOthers": 0,
+  "missingValues": 0,
+  "unknownLines": 0,
+  "crowded": 0,
+  "looser": 0,
+  "explained": 0,
+  "otherTests": 0,
+  "otherFiles": 0,
+  "unused": 0,
+  "missing": [
+   "features/steps/cart_steps.py:23 an action"
+  ],
+  "differs": [],
+  "checks": 1,
+  "conditional": 0,
+  "strange": 0,
+  "repo": "4fc213212dc7bc6a"
+ },
+ "account": {"of":"4f3a2dcf5464a8ca","kit":3,"files":2,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":1,"checked":0,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["features/steps/cart_steps.py:18 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"4fc213212dc7bc6a"}
+}

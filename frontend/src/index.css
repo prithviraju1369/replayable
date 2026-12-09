@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "./design/tokens.css";
+
+/* Map the shared design tokens into Tailwind so utilities read `bg-brand-600`,
+   `text-muted`, `border-line`, `bg-success-bg` … and never a raw palette colour. */
+@theme inline {
+  --color-brand-50: var(--qa-brand-50);
+  --color-brand-100: var(--qa-brand-100);
+  --color-brand-200: var(--qa-brand-200);
+  --color-brand-300: var(--qa-brand-300);
+  --color-brand-400: var(--qa-brand-400);
+  --color-brand-500: var(--qa-brand-500);
+  --color-brand-600: var(--qa-brand-600);
+  --color-brand-700: var(--qa-brand-700);
+  --color-brand-800: var(--qa-brand-800);
+  --color-brand-900: var(--qa-brand-900);
+  --color-brand-950: var(--qa-brand-950);
+  --color-brand-hover: var(--qa-accent-hover);
+  --color-brand-glow: var(--qa-accent-glow);
+
+  --color-surface: var(--qa-surface-bg);
+  --color-card: var(--qa-surface-card);
+  --color-raised: var(--qa-surface-raised);
+  --color-line: var(--qa-surface-border);
+  --color-line-strong: var(--qa-surface-borderStrong);
+  --color-ink: var(--qa-surface-text);
+  --color-muted: var(--qa-surface-textMuted);
+  --color-subtle: var(--qa-surface-textSubtle);
+  --color-inverse: var(--qa-surface-inverse);
+
+  --color-success-fg: var(--qa-success-fg);
+  --color-success-bg: var(--qa-success-bg);
+  --color-success-border: var(--qa-success-border);
+  --color-success-solid: var(--qa-success-solid);
+  --color-warning-fg: var(--qa-warning-fg);
+  --color-warning-bg: var(--qa-warning-bg);
+  --color-warning-border: var(--qa-warning-border);
+  --color-warning-solid: var(--qa-warning-solid);
+  --color-danger-fg: var(--qa-danger-fg);
+  --color-danger-bg: var(--qa-danger-bg);
+  --color-danger-border: var(--qa-danger-border);
+  --color-danger-solid: var(--qa-danger-solid);
+  --color-info-fg: var(--qa-info-fg);
+  --color-info-bg: var(--qa-info-bg);
+  --color-info-border: var(--qa-info-border);
+  --color-info-solid: var(--qa-info-solid);
+  --color-recording: var(--qa-status-recording);
+
+  --font-sans: var(--qa-font-sans);
+  --font-mono: var(--qa-font-mono);
+  --radius-sm: var(--qa-radius-sm);
+  --radius-md: var(--qa-radius-md);
+  --radius-lg: var(--qa-radius-lg);
+  --radius-xl: var(--qa-radius-xl);
+  --shadow-sm: var(--qa-shadow-sm);
+  --shadow-md: var(--qa-shadow-md);
+  --shadow-lg: var(--qa-shadow-lg);
+}
+
+/* Tailwind v4 defaults bare `border` to currentColor; the design system wants the line token. */
+@layer base {
+  *, ::before, ::after { border-color: var(--qa-surface-border); }
+}
+
+html, body, #root { height: 100%; }
+body {
+  font-family: var(--qa-font-sans);
+  color: var(--qa-surface-text);
+  background: var(--qa-surface-bg);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--qa-brand-200); color: var(--qa-surface-text); }
+h1, h2, h3 { letter-spacing: -0.015em; }
+table { font-variant-numeric: tabular-nums; }
+/* Thin, quiet scrollbars that follow the theme. */
+* { scrollbar-width: thin; scrollbar-color: var(--qa-surface-borderStrong) transparent; }
+@keyframes qa-fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.qa-fade-up { animation: qa-fade-up .18s ease-out both; }
+:focus-visible { outline: none; box-shadow: var(--qa-focus-ring); }
+/* The agent's picture while it reads the page and decides (components/AgentLiveView.tsx):
+   a band sweeping down the picture, so the person sees it is working, not frozen. */
+@keyframes qa-agent-scan { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
+.qa-agent-scan { animation: qa-agent-scan 1.8s ease-in-out infinite alternate; }
+@keyframes qa-agent-pulse { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
+.qa-agent-pulse { animation: qa-agent-pulse 1.6s ease-in-out infinite; }
+@keyframes qa-agent-click { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+.qa-agent-click { animation: qa-agent-click .8s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@media print {
+  aside, nav, button, .no-print { display: none !important; }
+  main { padding: 0 !important; margin: 0 !important; }
+  body { background: white !important; }
+  .bg-card, .bg-white { break-inside: avoid; }
+  img { max-height: 200px !important; }
+}
+
+/* Sign-in, invitation and connect pages: a quiet violet glow behind the card. */
+.qa-auth-bg {
+  background:
+    radial-gradient(900px 520px at 50% -12%, var(--qa-accent-glow), transparent 70%),
+    var(--qa-surface-bg);
+}
+/* Behind dialogs and drawers: a dark wash in both themes (inverse would turn white in dark mode). */
+.qa-backdrop {
+  background: color-mix(in srgb, var(--qa-neutral-950) 45%, transparent);
+  backdrop-filter: blur(2px);
+}
+/* The primary button's faint top highlight, which gives it a touch of depth. */
+.qa-btn-primary { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--qa-neutral-0) 14%, transparent), var(--qa-shadow-sm); }

@@ -1,0 +1,8 @@
+{
+  "about": "A regular expression with a bracket in it (/\\(/) stands before verifyTotal in its file: read as the end of another helper, it hides that the test calls verifyTotal, and the dropped check of the total is only given to know.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.js:6",
+    "e2e/cart.spec.js:7"
+  ]
+}

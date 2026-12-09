@@ -1,0 +1,8 @@
+{
+  "about": "A page object asserts on two elements it is handed; one check, with a note, stands for both.",
+  "accounted": false,
+  "named": [
+    "e2e/pages/cart.page.ts:8"
+  ],
+  "todo": "One check may stand for up to three assertions of a test when its note says why; the elements are parameters, so the checker cannot see that the check names only one of them."
+}

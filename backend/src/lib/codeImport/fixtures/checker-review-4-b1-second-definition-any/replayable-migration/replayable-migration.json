@@ -1,0 +1,21 @@
+{
+ "format": "replayable-migration/1",
+ "source": { "framework": "protractor", "language": "javascript", "part": "specs" },
+ "project": "Shop",
+ "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+ "pieces": [],
+ "tests": [
+  { "id": "specs-cart-adds-a-product", "title": "Adding a product", "from": [ { "file": "specs/cart.spec.js", "test": "adds a product" } ],
+   "steps": [
+    { "open": "{{BASE_URL}}/", "src": "specs/cart.spec.js:3" },
+    { "click": { "css": "#add" }, "src": "specs/cart.spec.js:4" }
+   ] },
+  { "id": "specs-cart-opens-the-shop", "title": "Opening the shop", "from": [ { "file": "specs/cart.spec.js", "test": "opens the shop" } ],
+   "steps": [
+    { "open": "{{BASE_URL}}/", "src": "specs/cart.spec.js:9" },
+    { "click": { "css": "#menu" }, "src": "specs/cart.spec.js:10" },
+    { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": "specs/support/helpers.js:2" }
+   ] }
+ ],
+ "notConverted": []
+}

@@ -1,0 +1,8 @@
+{
+  "about": "A test calls an asserting helper twice; the second check is left out.",
+  "accounted": false,
+  "named": [
+    "e2e/cart.spec.ts:12"
+  ],
+  "todo": "One check stands for an asserting helper (or step definition) that the test calls twice with different values; the second call's value is one character, too short for the values pass to look for, and no rule asks each call of a helper for a check of its own."
+}

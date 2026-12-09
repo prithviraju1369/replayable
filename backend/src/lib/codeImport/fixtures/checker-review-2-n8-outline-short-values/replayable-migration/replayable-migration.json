@@ -1,0 +1,18 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "javascript", "part": "features" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "features-cart-adding-products", "title": "Adding products",
+      "from": [ { "file": "features/cart.feature", "test": "Adding products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": ["features/cart.feature:4", "features/step_definitions/steps.js:5"] },
+        { "click": { "css": "#add" }, "src": ["features/cart.feature:5", "features/step_definitions/steps.js:9"] },
+        { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": ["features/cart.feature:6", "features/step_definitions/steps.js:13"] }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"b7d086acb0aec209","kit":3,"files":2,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":0,"missingActions":0,"missingOthers":0,"missingValues":1,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["features/cart.feature:11 values that no step holds"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"bd6c880af7261455"}
+}

@@ -1,0 +1,7 @@
+{
+  "about": "A Puppeteer test calls a helper in a folder beside the part (test-utils/) that asserts with node:assert; that check is left out.",
+  "accounted": false,
+  "named": [
+    "test-utils/checks.js:5"
+  ]
+}

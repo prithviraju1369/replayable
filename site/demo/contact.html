@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Contact us · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Contact us</h1>
+  <p class="lead">Questions about an order? Write to us and we reply within one working day.</p>
+  <div id="contact-done" class="alert alert-ok" role="status" hidden></div>
+  <form id="contact-form" class="card" style="max-width:640px" novalidate>
+    <div class="row">
+      <div class="field"><label for="name">Your name</label><input id="name" name="name" type="text" autocomplete="name"><div class="error-text" id="name-error" hidden></div></div>
+      <div class="field"><label for="contact-email">Email address</label><input id="contact-email" name="email" type="email" autocomplete="email"><div class="error-text" id="email-error" hidden></div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="topic">Topic</label>
+        <select id="topic" name="topic"><option value="">Choose a topic</option><option>An order</option><option>A return</option><option>Something else</option></select>
+        <div class="error-text" id="topic-error" hidden></div>
+      </div>
+      <div class="field"><label for="order-ref">Order number (if you have one)</label><input id="order-ref" name="order" type="text" placeholder="AL-12345"></div>
+    </div>
+    <fieldset class="field" style="border:0;padding:0;margin:0 0 14px">
+      <legend style="font-weight:600;font-size:14px;margin-bottom:5px">How should we reply?</legend>
+      <label class="check-row"><input type="radio" name="reply" value="email" checked> By email</label>
+      <label class="check-row"><input type="radio" name="reply" value="phone"> By phone</label>
+    </fieldset>
+    <div class="field" id="phone-field" hidden><label for="phone">Phone number</label><input id="phone" name="phone" type="tel" autocomplete="tel"></div>
+    <div class="field"><label for="message">Message</label><textarea id="message" name="message" rows="5"></textarea><div class="hint" id="message-count">0 of 500 characters</div><div class="error-text" id="message-error" hidden></div></div>
+    <div class="field"><label for="attachment">Attach a photo or a receipt (optional)</label><input id="attachment" name="attachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.txt"><div class="hint" id="attachment-info">No file chosen.</div></div>
+    <div class="field check-row"><input id="consent" type="checkbox" name="consent"><label for="consent" style="margin:0">You may keep my details to answer this message</label></div>
+    <div class="error-text" id="consent-error" hidden></div>
+    <button class="btn btn-primary" type="submit" id="send">Send message</button>
+  </form>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> fill in a form with a list, radio buttons (choosing “By phone” shows a phone field), a text area that counts characters, a file to attach and a tick box. Sending it posts to <code>/demo/api/contact</code>. A sample file to attach: <a href="/demo/files/sample-receipt.txt" download>sample-receipt.txt</a>.</p>
+      <ol>
+        <li><b>Contact form</b>: fill everything in, attach a file and send. Check the green message that says it was sent. In a run, a stand-in file with the same name is attached.</li>
+        <li><b>What is missing</b>: send it empty and check each red message, such as “Please enter your email address.”</li>
+        <li><b>A field that appears</b>: choose “By phone” and check the phone field is shown.</li>
+        <li><b>Field value</b>: type a message and check the counter, e.g. “12 of 500 characters”.</li>
+        <li><b>What the page sent</b>: “Sent contact” works (code 200).</li>
+      </ol>
+      <span class="feat">Forms</span><span class="feat">File upload</span><span class="feat">Lists</span><span class="feat">Radio buttons</span><span class="feat">Tick boxes</span><span class="feat">Checks</span><span class="feat">Network check</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var form = D.$('#contact-form');
+  var message = D.$('#message');
+  message.addEventListener('input', function () { D.$('#message-count').textContent = message.value.length + ' of 500 characters'; });
+  D.$all('input[name=reply]').forEach(function (r) { r.addEventListener('change', function () { D.$('#phone-field').hidden = D.$('input[name=reply]:checked').value !== 'phone'; }); });
+  D.$('#attachment').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    D.$('#attachment-info').textContent = f ? 'Attached: ' + f.name + ' (' + Math.max(1, Math.round(f.size / 1024)) + ' KB)' : 'No file chosen.';
+  });
+  function err(id, text) { var n = D.$('#' + id); n.textContent = text || ''; n.hidden = !text; return !!text; }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = form.elements.email.value.trim();
+    var bad = [
+      err('name-error', form.elements.name.value.trim() ? '' : 'Please enter your name.'),
+      err('email-error', !email ? 'Please enter your email address.' : /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? '' : 'The email address does not look right.'),
+      err('topic-error', form.elements.topic.value ? '' : 'Please choose a topic.'),
+      err('message-error', message.value.trim().length < 10 ? 'Please write at least 10 characters.' : message.value.length > 500 ? 'Please keep it under 500 characters.' : ''),
+      err('consent-error', D.$('#consent').checked ? '' : 'Please tick the box so we may answer you.')
+    ].some(Boolean);
+    if (bad) return;
+    var send = D.$('#send');
+    send.disabled = true; send.textContent = 'Sending…';
+    fetch(D.BASE + '/api/contact', { method: 'POST', body: new FormData(form) })
+      .then(function (r) { if (!r.ok) throw new Error(); })
+      .then(function () {
+        var first = form.elements.name.value.trim().split(/\s+/)[0];
+        form.hidden = true;
+        var done = D.$('#contact-done');
+        done.textContent = 'Thanks, ' + first + '! We got your message and will reply within one working day.';
+        done.hidden = false;
+      })
+      .catch(function () { send.disabled = false; send.textContent = 'Send message'; err('consent-error', 'We could not send your message. Please try again.'); });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+ "format": "replayable-migration/1",
+ "source": { "framework": "playwright", "language": "javascript", "part": "e2e" },
+ "project": "Shop",
+ "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+ "pieces": [],
+ "tests": [
+  { "id": "e2e-cart-adds-a-product", "title": "Adding a product", "from": [ { "file": "e2e/cart.spec.js", "test": "adds a product" } ],
+   "steps": [
+    { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.js:6" },
+    { "click": { "css": "#add" }, "src": "e2e/cart.spec.js:7" },
+    { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": "e2e/cart.spec.js:8" }
+   ] }
+ ],
+ "notConverted": []
+}

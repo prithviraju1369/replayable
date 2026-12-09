@@ -1,0 +1,7 @@
+{
+  "about": "A feature in another language: the assertion of its step definition is left out.",
+  "accounted": false,
+  "named": [
+    "features/step_definitions/steps.js:13"
+  ]
+}

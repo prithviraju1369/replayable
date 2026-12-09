@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page health lab · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+<style>
+  .promo { background: linear-gradient(120deg, #4f46e5, #7c3aed); color: #fff; border-radius: 14px; padding: 28px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .promo h2 { margin: 0 0 6px; font-size: 24px; }
+  .promo .btn { background: #fff; color: #4338ca; }
+  .promo.changed { background: linear-gradient(120deg, #0f766e, #0891b2); flex-direction: row-reverse; }
+  .low-contrast { color: #c7c7c7; }
+  .problem-links a { display: inline-block; margin: 0 10px 6px 0; }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>Page health lab</h1>
+  <p class="lead">A page with nothing wrong. Open it with a problem switched on to see each “The whole page” check catch it.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p>Record on this page as it is: Add check → The whole page, and tick its lines: no errors, no broken images, looks the same as last time, no serious accessibility problems, it does not say “Something went wrong”. They all pass. Then change the test’s address (or record again) with one of the problems below and run it: that check fails, and the run says why.</p>
+      <ul>
+        <li><b>Broken image</b> <code>?problems=image</code>: a picture that does not load.</li>
+        <li><b>Hidden error</b> <code>?problems=script</code>: the page looks fine, but a script in it broke. “Fail a step when the page… has a hidden error” (More settings) fails any step it happens in.</li>
+        <li><b>Accessibility</b> <code>?problems=a11y</code>: a picture without a description, a button without a name, a field without a label, pale text.</li>
+        <li><b>Error message</b> <code>?problems=text</code>: the page shows an error sentence.</li>
+        <li><b>Looks different</b> <code>?problems=layout</code> (and always on the STAGING copy): the banner changes colour and its button moves. “Looks the same as last time” shows both screenshots; “options” → leave a part out of the comparison.</li>
+        <li><b>Failed request</b> <code>?problems=request</code>: the page asks the server for something and gets code 500.</li>
+        <li><b>Error pages</b>: <a href="/demo/old-offers">an old link</a> leads to the site’s “This page does not exist” page (code 404). Tick “Fail a step when the page shows an error page” to fail the step that lands there.</li>
+      </ul>
+      <span class="feat">The whole page</span><span class="feat">No errors</span><span class="feat">No broken images</span><span class="feat">Visual comparison</span><span class="feat">Accessibility</span><span class="feat">Fail a step when the page…</span><span class="feat">Network</span>
+    </div>
+  </details>
+
+  <div id="problems-on" class="alert alert-warn" hidden></div>
+
+  <section class="promo" id="promo">
+    <img src="/demo/img/team.svg" alt="Three shop assistants waving" width="240" height="90">
+    <div>
+      <h2>Winter collection</h2>
+      <p style="margin:0 0 14px">Warm knits, soft socks and a beanie for every head.</p>
+      <a class="btn" href="/demo/products">See the collection</a>
+    </div>
+  </section>
+
+  <div class="grid-2" style="margin-top:20px">
+    <section class="card">
+      <h2 style="margin-top:0">About the shop</h2>
+      <p>We are a small team that sells a few things we like. Every order is packed by hand.</p>
+      <div id="extra-image"></div>
+      <p id="error-slot"></p>
+    </section>
+    <section class="card">
+      <h2 style="margin-top:0">Ask us</h2>
+      <form id="ask" novalidate>
+        <div class="field"><label for="ask-email">Your email</label><input id="ask-email" type="email"></div>
+        <div id="unlabelled-slot"></div>
+        <button class="btn btn-primary" type="submit">Send question</button>
+        <span id="icon-button-slot"></span>
+      </form>
+      <p class="lab-output" id="ask-out"></p>
+    </section>
+  </div>
+
+  <h2>Open this page with a problem</h2>
+  <p class="problem-links">
+    <a href="/demo/health">Nothing wrong</a>
+    <a href="/demo/health?problems=image">Broken image</a>
+    <a href="/demo/health?problems=script">Hidden script error</a>
+    <a href="/demo/health?problems=a11y">Accessibility problems</a>
+    <a href="/demo/health?problems=text">An error message</a>
+    <a href="/demo/health?problems=layout">Looks different</a>
+    <a href="/demo/health?problems=request">Failed request</a>
+    <a href="/demo/health?problems=image,script,a11y,text,layout,request">Everything at once</a>
+    <a href="/demo/old-offers">A page that does not exist</a>
+  </p>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var on = (D.params().get('problems') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  if (D.STAGING && on.indexOf('layout') < 0) on.push('layout');
+  function has(p) { return on.indexOf(p) >= 0; }
+  if (on.length) { var b = D.$('#problems-on'); b.hidden = false; b.textContent = 'Problems switched on: ' + on.join(', '); }
+  D.$('#ask').addEventListener('submit', function (e) { e.preventDefault(); D.$('#ask-out').textContent = 'Question sent.'; });
+
+  if (has('image')) D.$('#extra-image').appendChild(D.el('img', { src: '/demo/img/shop-front-photo.png', alt: 'The shop front', width: '300', height: '120' }));
+  if (has('script')) setTimeout(function () { var widget = null; widget.start(); }, 300);
+  if (has('a11y')) {
+    D.$('#extra-image').appendChild(D.el('img', { src: '/demo/img/mug.svg', width: '60', height: '60' }));
+    D.$('#unlabelled-slot').appendChild(D.el('input', { type: 'text', placeholder: 'Order number', style: 'margin-bottom:14px' }));
+    D.$('#icon-button-slot').appendChild(D.el('button', { type: 'button', class: 'btn btn-secondary btn-small', html: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor"/></svg>' }));
+    D.$('#error-slot').appendChild(D.el('span', { class: 'low-contrast', text: 'Opening hours: 9 to 5, Monday to Friday.' }));
+  }
+  if (has('text')) { var s = D.$('#error-slot'); s.className = 'alert alert-error'; s.textContent = 'Something went wrong. Please refresh the page.'; }
+  if (has('layout')) D.$('#promo').classList.add('changed');
+  if (has('request')) fetch(D.BASE + '/api/broken').catch(function () {});
+})();
+</script>
+</body>
+</html>

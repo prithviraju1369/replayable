@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>The shop’s API · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+<style>pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 13px; margin: 8px 0 0; max-height: 220px; }</style>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <h1>The shop’s API</h1>
+  <p class="lead">The addresses the pages of this shop talk to. They answer the same thing to everyone and keep nothing: an order is not stored anywhere. Use them for “What the page sent or received”, “Ask a server directly (API)” and “Pretend the server answers something”.</p>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <ol>
+        <li><b>Ask a server directly (API)</b>: on the test’s page, Add step → Ask a server directly → method and address from the table, with <code>http://localhost:3000</code> in front. After one run, open the step and choose fields of the answer to check or to remember (e.g. <code>name</code> of product 2).</li>
+        <li><b>Remember the status</b> of an answer and use it in a block: “Only if STATUS is 201”.</li>
+        <li><b>Form fields</b>: POST <code>/demo/api/subscribe</code> with the header <code>Content-Type: application/x-www-form-urlencoded</code> and the fields <code>{ "email": "you@example.com" }</code>.</li>
+        <li><b>Pretend the server answers something</b>: run a test of the Products page once, then add this step before the products load, pick the request “products” and answer <code>[]</code> (an empty list) or the code 500.</li>
+        <li><b>What the page sent or received</b>: every button on these pages that talks to the server can be checked: sign in (session), place order (orders), subscribe, contact, save draft (drafts), cookies accepted (track).</li>
+        <li><b>A request that must never be sent</b>: press Reject on the cookie banner, then check that “track” is never sent.</li>
+        <li><b>Look something up in a database</b> needs a database of yours (its address as a secret of the environment); this shop has none.</li>
+      </ol>
+      <span class="feat">API step</span><span class="feat">Network check</span><span class="feat">Never sent</span><span class="feat">Pretend the server answers</span><span class="feat">Blocks</span>
+    </div>
+  </details>
+
+  <table class="data" id="endpoints">
+    <thead><tr><th>Method</th><th>Address</th><th>Answers</th><th>Used by</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div id="try-out" class="card" style="margin-top:18px" hidden>
+    <h2 style="margin-top:0" id="try-title"></h2>
+    <p id="try-status" class="lab-output"></p>
+    <pre id="try-body"></pre>
+  </div>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var E = [
+    ['GET', '/demo/api/products', '200, the list of products', 'Products, Basket', null],
+    ['GET', '/demo/api/products/2', '200, one product (1 to 6); 404 for any other number', 'A product’s page', null],
+    ['POST', '/demo/api/session', '200 {"ok":true}', 'Sign in', { username: 'standard_user' }],
+    ['POST', '/demo/api/orders', '201 {"status":"placed",…}', 'Place order', { orderNumber: 'AL-12345', total: 49.99 }],
+    ['GET', '/demo/api/orders/AL-12345', '200, the order with status “placed” (any AL- and five digits)', 'Order status', null],
+    ['POST', '/demo/api/subscribe', '200 {"subscribed":true}', 'Newsletter', { email: 'you@example.com' }],
+    ['POST', '/demo/api/contact', '200 {"received":true}', 'Contact us', null],
+    ['POST', '/demo/api/drafts', '200 {"saved":true}', 'Browser lab', { text: 'Gift for Mum' }],
+    ['POST', '/demo/api/track', '204, nothing', 'Every page, after “Accept all cookies”', { page: '/demo/api-guide' }],
+    ['GET', '/demo/api/stores', '200, four stores with their places', 'Browser lab', null],
+    ['GET', '/demo/api/health', '200 {"status":"ok"}', 'Nothing: for a quick API test', null],
+    ['GET', '/demo/api/broken', '500 {"error":…}', 'Page health lab, “Failed request”', null]
+  ];
+  var tbody = D.$('#endpoints tbody');
+  E.forEach(function (e) {
+    tbody.appendChild(D.el('tr', {}, [
+      D.el('td', {}, [D.el('span', { class: 'chip ' + (e[0] === 'GET' ? 'chip-info' : 'chip-ok'), text: e[0] })]),
+      D.el('td', {}, [D.el('code', { text: e[1] })]),
+      D.el('td', { text: e[2] }),
+      D.el('td', { class: 'muted', text: e[3] }),
+      D.el('td', {}, [D.el('button', { class: 'btn btn-secondary btn-small', type: 'button', text: 'Try it', 'aria-label': 'Try ' + e[0] + ' ' + e[1], onclick: function () { tryIt(e); } })])
+    ]));
+  });
+  function tryIt(e) {
+    var box = D.$('#try-out'); box.hidden = false;
+    D.$('#try-title').textContent = e[0] + ' ' + e[1];
+    D.$('#try-status').textContent = 'Asking…';
+    D.$('#try-body').textContent = '';
+    var opts = { method: e[0] };
+    if (e[4]) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(e[4]); }
+    fetch(e[1], opts).then(function (r) {
+      D.$('#try-status').textContent = 'Answer: ' + r.status + (r.ok ? ' (it works)' : ' (an error)');
+      return r.text();
+    }).then(function (t) {
+      try { t = JSON.stringify(JSON.parse(t), null, 2); } catch (x) { /* not JSON */ }
+      D.$('#try-body').textContent = t || '(no body)';
+    }).catch(function () { D.$('#try-status').textContent = 'No answer: are you offline?'; });
+  }
+})();
+</script>
+</body>
+</html>

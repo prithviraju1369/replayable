@@ -1,0 +1,62 @@
+[
+  {
+    "id": 1,
+    "name": "Linen shirt",
+    "price": 49.99,
+    "category": "Clothing",
+    "rating": 4.5,
+    "stock": 12,
+    "description": "A light shirt of washed linen for warm days.",
+    "image": "/demo/img/shirt.svg"
+  },
+  {
+    "id": 2,
+    "name": "Canvas backpack",
+    "price": 129,
+    "category": "Bags",
+    "rating": 4.8,
+    "stock": 4,
+    "description": "Twenty litres, a padded laptop pocket and leather straps.",
+    "image": "/demo/img/bag.svg"
+  },
+  {
+    "id": 3,
+    "name": "Ceramic mug",
+    "price": 15.99,
+    "category": "Home",
+    "rating": 4.2,
+    "stock": 30,
+    "description": "Holds 350 ml. Safe in the dishwasher and the microwave.",
+    "image": "/demo/img/mug.svg"
+  },
+  {
+    "id": 4,
+    "name": "Cotton socks (3 pairs)",
+    "price": 9.99,
+    "category": "Clothing",
+    "rating": 3.9,
+    "stock": 50,
+    "description": "Soft combed cotton socks in three colours.",
+    "image": "/demo/img/socks.svg"
+  },
+  {
+    "id": 5,
+    "name": "Notebook, dotted",
+    "price": 7.99,
+    "category": "Stationery",
+    "rating": 4.6,
+    "stock": 0,
+    "description": "A5, 160 dotted pages, lies flat when open.",
+    "image": "/demo/img/book.svg"
+  },
+  {
+    "id": 6,
+    "name": "Wool beanie",
+    "price": 29.99,
+    "category": "Clothing",
+    "rating": 4.4,
+    "stock": 8,
+    "description": "Merino wool, one size, folds into a pocket.",
+    "image": "/demo/img/hat.svg"
+  }
+]

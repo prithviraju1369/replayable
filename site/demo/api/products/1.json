@@ -1,0 +1,10 @@
+{
+  "id": 1,
+  "name": "Linen shirt",
+  "price": 49.99,
+  "category": "Clothing",
+  "rating": 4.5,
+  "stock": 12,
+  "description": "A light shirt of washed linen for warm days.",
+  "image": "/demo/img/shirt.svg"
+}

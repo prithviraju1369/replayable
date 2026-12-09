@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Order placed · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <div class="card" style="max-width:680px">
+    <h1>Thank you for your order!</h1>
+    <p>Your order number is <b id="order-number" data-testid="order-number"></b>. We sent a confirmation to your email address.</p>
+    <p>Total paid: <b id="order-total" data-testid="order-total"></b></p>
+    <div class="row" style="margin:18px 0">
+      <a class="btn btn-secondary" id="invoice-link" href="/demo/files/invoice.csv" download>Download invoice</a>
+      <a class="btn btn-secondary" id="track-link" href="#" target="_blank" rel="noopener">Track this order (new tab)</a>
+      <a class="btn btn-primary" href="/demo/products">Continue shopping</a>
+    </div>
+    <form id="newsletter" style="margin-top:12px">
+      <label for="newsletter-email">Get our newsletter</label>
+      <div class="row"><input id="newsletter-email" type="email" placeholder="you@example.com" style="flex:1 1 220px"><button class="btn btn-secondary btn-small" type="submit">Subscribe</button></div>
+      <p id="newsletter-result" class="lab-output" aria-live="polite"></p>
+    </form>
+  </div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <ol>
+        <li><b>Remember the order number</b>: Add check → Something on the page → click the order number → “Remember it for later”, named ORDER.</li>
+        <li><b>Ask the server about it</b>: on the test’s page, Add step → Ask a server directly → <code>GET http://localhost:3000/demo/api/orders/{{ORDER}}</code>; check the status is 200 and <code>status</code> is “placed”.</li>
+        <li><b>A download</b>: click Download invoice. A check that a file arrived is added by itself; on the test’s page you can also check its name and that it contains “subtotal”.</li>
+        <li><b>A new tab</b>: click Track this order. The recording follows the new tab; check that it says the order number.</li>
+        <li><b>What the page sent</b>: subscribe with an email address and check “Sent subscribe” works (code 200).</li>
+      </ol>
+      <span class="feat">Remember a value</span><span class="feat">API step</span><span class="feat">Downloads</span><span class="feat">Tabs</span><span class="feat">Network check</span><span class="feat">The whole page</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var p = D.params();
+  var order = /^AL-\d{5}$/.test(p.get('order') || '') ? p.get('order') : 'AL-10412';
+  var total = /^\d+(\.\d{1,2})?$/.test(p.get('total') || '') ? Number(p.get('total')) : 81.97;
+  D.$('#order-number').textContent = order;
+  D.$('#order-total').textContent = D.money(total);
+  D.$('#track-link').href = D.BASE + '/order-status?order=' + order;
+  D.$('#invoice-link').setAttribute('download', 'invoice-' + order + '.csv');
+  D.$('#newsletter').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = D.$('#newsletter-email').value.trim();
+    var out = D.$('#newsletter-result');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { out.textContent = 'Please enter a valid email address.'; out.className = 'error-text'; return; }
+    fetch(D.BASE + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email }) })
+      .then(function (r) { if (!r.ok) throw new Error(); out.className = 'lab-output'; out.textContent = 'You are subscribed. Welcome!'; })
+      .catch(function () { out.className = 'error-text'; out.textContent = 'We could not subscribe you. Please try again.'; });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "_about": "Shared test vector for the names \"Use a variable → Made new for every run\" builds from its small fields (frontend/src/lib/generatedValues.ts numberName, lettersName, dayName). The dashboard's test builds each `name` from its `fields`; the backend's test (backend/src/lib/generatedValues.test.js) checks that a run makes up a value for each `name` (madeUpName, codeImport/format.js) and that it means what `means` says. `refused`: fields that build no name, and what the panel says.",
+  "built": [
+    { "kind": "number", "fields": { "from": "1", "to": "100" }, "name": "RANDOM_NUMBER_1_TO_100", "means": { "kind": "number", "from": 1, "to": 100 } },
+    { "kind": "number", "fields": { "from": "1", "to": "28" }, "name": "RANDOM_NUMBER_1_TO_28", "means": { "kind": "number", "from": 1, "to": 28 } },
+    { "kind": "number", "fields": { "from": "0", "to": "99999999999999" }, "name": "RANDOM_NUMBER_0_TO_99999999999999", "means": { "kind": "number", "from": 0, "to": 99999999999999 } },
+    { "kind": "number", "fields": { "from": "007", "to": " 10 " }, "name": "RANDOM_NUMBER_7_TO_10", "means": { "kind": "number", "from": 7, "to": 10 } },
+    { "kind": "letters", "fields": { "count": "8" }, "name": "RANDOM_LETTERS_8", "means": { "kind": "letters", "count": 8 } },
+    { "kind": "letters", "fields": { "count": "1" }, "name": "RANDOM_LETTERS_1", "means": { "kind": "letters", "count": 1 } },
+    { "kind": "letters", "fields": { "count": "64" }, "name": "RANDOM_LETTERS_64", "means": { "kind": "letters", "count": 64 } },
+    { "kind": "day", "fields": { "count": "18", "unit": "YEAR", "before": true, "andCount": "1", "andUnit": "DAY" }, "name": "TODAY_MINUS_18_YEARS_AND_1_DAY", "means": { "kind": "day", "months": -216, "days": -1, "format": null } },
+    { "kind": "day", "fields": { "count": "18", "unit": "YEAR", "before": true, "andCount": "" }, "name": "TODAY_MINUS_18_YEARS", "means": { "kind": "day", "months": -216, "days": 0, "format": null } },
+    { "kind": "day", "fields": { "count": "1", "unit": "MONTH", "before": false, "andCount": "0", "andUnit": "DAY" }, "name": "TODAY_PLUS_1_MONTH", "means": { "kind": "day", "months": 1, "days": 0, "format": null } },
+    { "kind": "day", "fields": { "count": "10", "unit": "DAY", "before": false, "format": "_DMY" }, "name": "TODAY_PLUS_10_DAYS_DMY", "means": { "kind": "day", "months": 0, "days": 10, "format": "DMY" } },
+    { "kind": "day", "fields": { "count": "2", "unit": "WEEK", "before": false, "andCount": "3", "andUnit": "DAY", "format": "_MDY" }, "name": "TODAY_PLUS_2_WEEKS_AND_3_DAYS_MDY", "means": { "kind": "day", "months": 0, "days": 17, "format": "MDY" } },
+    { "kind": "day", "fields": { "count": "200", "unit": "YEAR", "before": true, "andCount": "11", "andUnit": "MONTH" }, "name": "TODAY_MINUS_200_YEARS_AND_11_MONTHS", "means": { "kind": "day", "months": -2411, "days": 0, "format": null } },
+    { "kind": "day", "fields": { "count": "1", "unit": "YEAR", "before": false, "andCount": "13", "andUnit": "MONTH" }, "name": "TODAY_PLUS_1_YEAR_AND_13_MONTHS", "means": { "kind": "day", "months": 25, "days": 0, "format": null } }
+  ],
+  "refused": [
+    { "kind": "number", "fields": { "from": "100", "to": "1" }, "problem": "The first number must be the smaller." },
+    { "kind": "number", "fields": { "from": "5", "to": "5" }, "problem": "The first number must be the smaller." },
+    { "kind": "number", "fields": { "from": "-1", "to": "5" }, "problem": "Write whole numbers, such as 1 and 100." },
+    { "kind": "number", "fields": { "from": "1.5", "to": "5" }, "problem": "Write whole numbers, such as 1 and 100." },
+    { "kind": "number", "fields": { "from": "1", "to": "100000000000000" }, "problem": "A number has at most 14 digits." },
+    { "kind": "number", "fields": { "from": "", "to": "5" }, "problem": null },
+    { "kind": "letters", "fields": { "count": "0" }, "problem": "From 1 to 64 letters." },
+    { "kind": "letters", "fields": { "count": "65" }, "problem": "From 1 to 64 letters." },
+    { "kind": "letters", "fields": { "count": "" }, "problem": null },
+    { "kind": "day", "fields": { "count": "201", "unit": "YEAR", "before": true }, "problem": "From 1 to 200 years." },
+    { "kind": "day", "fields": { "count": "0", "unit": "DAY", "before": false }, "problem": "From 1 to 73050 days." },
+    { "kind": "day", "fields": { "count": "1", "unit": "DAY", "before": false, "andCount": "1", "andUnit": "MONTH" }, "problem": "The part after “and” is in smaller units." },
+    { "kind": "day", "fields": { "count": "", "unit": "YEAR", "before": true }, "problem": null }
+  ]
+}

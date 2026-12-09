@@ -1,0 +1,22 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "tests" },
+  "project": "Help",
+  "settings": [ { "name": "BASE_URL", "value": "https://help.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "tests-help-shows-the-upload-hint", "title": "The upload hint is shown",
+      "from": [ { "file": "tests/help.spec.tsx", "test": "shows the upload hint" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/help", "src": "tests/help.spec.tsx:5", "note": "the panel is mounted on its own in the code; here it is opened on its page" }
+      ] },
+    { "id": "tests-help-shows-nothing", "title": "Nothing is shown without children",
+      "from": [ { "file": "tests/help.spec.tsx", "test": "shows nothing" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/help?empty=1", "src": "tests/help.spec.tsx:13", "note": "the panel is mounted on its own in the code; here it is opened on its page" },
+        { "check": "notShown", "on": { "css": ".hint" }, "src": "tests/help.spec.tsx:14" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"232f03845c166d75","kit":3,"files":1,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":3,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":2,"missingActions":1,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["tests/help.spec.tsx:6 an assertion","tests/help.spec.tsx:8 an assertion","tests/help.spec.tsx:7 an action"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"c6ca4de0eb3ab811"}
+}

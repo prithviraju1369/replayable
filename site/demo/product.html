@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Product · Practice shop</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/demo/demo.css">
+<script src="/demo/demo.js"></script>
+<style>
+  .tabs [role=tab] { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; cursor: pointer; color: var(--muted); }
+  .tabs [role=tab][aria-selected=true] { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+  .tabs { border-bottom: 1px solid var(--line); margin-top: 24px; }
+  .sizes label { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <p><a href="/demo/products">← Back to products</a></p>
+  <div id="product"><div class="spinner" role="status" aria-label="Loading product"></div></div>
+
+  <details class="guide">
+    <summary>How to use this page with Replayable</summary>
+    <div class="guide-body">
+      <p><b>What you can do here:</b> choose a size (radio buttons) and a quantity (a list), add to the basket, switch between the Description, Reviews and Delivery tabs, and write a review. The product comes from <code>GET /demo/api/products/&lt;id&gt;</code>.</p>
+      <ol>
+        <li><b>Options</b>: choose size M and quantity 2, add to the basket, check the basket count says 2.</li>
+        <li><b>Tabs</b>: click “Reviews” and check that it says “3 reviews”.</li>
+        <li><b>Ask a server directly (API)</b>: on the test’s page, Add step → Ask a server directly → <code>GET http://localhost:3000/demo/api/products/2</code>; check the status is 200 and the field <code>name</code> is “Canvas backpack”.</li>
+        <li><b>A page that is not there</b>: open <code>/demo/product?id=99</code> and check “This product does not exist.”</li>
+      </ol>
+      <span class="feat">Radio buttons</span><span class="feat">Lists</span><span class="feat">Tabs</span><span class="feat">API step</span><span class="feat">Open a page</span>
+    </div>
+  </details>
+</main>
+<div id="site-footer"></div>
+<script>
+(function () {
+  var D = window.Demo;
+  var box = D.$('#product');
+  var id = D.params().get('id') || '1';
+  fetch(D.BASE + '/api/products/' + encodeURIComponent(id))
+    .then(function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error(); return r.json(); })
+    .then(function (p) {
+      box.textContent = '';
+      if (!p) { box.appendChild(D.el('div', { class: 'alert alert-error', role: 'alert', text: 'This product does not exist.' })); return; }
+      document.title = p.name + ' · Practice shop';
+      var clothing = p.category === 'Clothing';
+      var qty = D.el('select', { id: 'quantity' }, [1, 2, 3, 4, 5].map(function (n) { return D.el('option', { value: String(n), text: String(n) }); }));
+      var sizes = clothing ? D.el('fieldset', { class: 'field sizes', style: 'border:0;padding:0;margin:0 0 14px' }, [D.el('legend', { style: 'font-weight:600;font-size:14px;margin-bottom:5px', text: 'Size' })].concat(['S', 'M', 'L'].map(function (s) {
+        var input = D.el('input', { type: 'radio', name: 'size', value: s, id: 'size-' + s });
+        if (s === 'M') input.checked = true;
+        return D.el('label', { for: 'size-' + s }, [input, s]);
+      }))) : null;
+      var add = D.el('button', { class: 'btn btn-primary', type: 'button', text: p.stock ? 'Add to basket' : 'Out of stock' });
+      if (!p.stock) add.disabled = true;
+      var added = D.el('p', { class: 'alert alert-ok', role: 'status', hidden: '' });
+      add.addEventListener('click', function () {
+        var n = Number(qty.value);
+        D.setQty(p.id, (D.basket()[p.id] || 0) + n);
+        added.textContent = n + ' × ' + p.name + (clothing ? ' (size ' + D.$('input[name=size]:checked').value + ')' : '') + ' added to your basket.';
+        added.hidden = false;
+      });
+
+      var panels = {
+        Description: D.el('div', {}, [D.el('p', { text: p.description }), D.el('p', { class: 'muted', text: 'Category: ' + p.category + '. ' + (p.stock ? p.stock + ' in stock.' : 'Out of stock.') })]),
+        Reviews: D.el('div', {}, [
+          D.el('p', { text: '3 reviews, ' + p.rating + ' of 5 on average.' }),
+          D.el('ul', {}, ['“Exactly as described.” Mia', '“Arrived in two days.” Tom', '“Good value.” Ravi'].map(function (t) { return D.el('li', { text: t }); })),
+          D.el('form', { id: 'review-form', class: 'card', style: 'max-width:480px' }, [
+            D.el('div', { class: 'field' }, [D.el('label', { for: 'review-text', text: 'Your review' }), D.el('textarea', { id: 'review-text', rows: '3' })]),
+            D.el('button', { class: 'btn btn-secondary btn-small', type: 'submit', text: 'Post review' }),
+            D.el('p', { class: 'lab-output', id: 'review-result' })
+          ])
+        ]),
+        Delivery: D.el('div', {}, [D.el('p', { text: 'Standard delivery takes 3 to 5 working days and is free over $50. Express arrives the next working day for $9.99.' })])
+      };
+      var tabs = D.el('div', { class: 'tabs', role: 'tablist' });
+      var holder = D.el('div', { role: 'tabpanel', style: 'padding-top:14px' });
+      Object.keys(panels).forEach(function (name, i) {
+        var t = D.el('button', { role: 'tab', type: 'button', 'aria-selected': i === 0 ? 'true' : 'false', text: name });
+        t.addEventListener('click', function () {
+          D.$all('[role=tab]', tabs).forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+          t.setAttribute('aria-selected', 'true');
+          holder.textContent = ''; holder.appendChild(panels[name]);
+        });
+        tabs.appendChild(t);
+      });
+      holder.appendChild(panels.Description);
+      panels.Reviews.querySelector('form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = D.$('#review-text').value.trim();
+        D.$('#review-result').textContent = text ? 'Thank you! Your review will appear after we read it.' : 'Please write a few words first.';
+      });
+
+      box.appendChild(D.el('div', { class: 'grid-2' }, [
+        D.el('div', { class: 'card', style: 'display:grid;place-items:center;background:var(--brand-soft)' }, [D.el('img', { src: p.image, alt: p.name, width: '280', height: '260' })]),
+        D.el('div', {}, [
+          D.el('h1', { text: p.name }),
+          D.el('div', { class: 'price', style: 'font-size:24px;font-weight:700;margin:6px 0 16px', text: D.money(p.price) }),
+          sizes,
+          D.el('div', { class: 'field', style: 'max-width:120px' }, [D.el('label', { for: 'quantity', text: 'Quantity' }), qty]),
+          add, added
+        ])
+      ]));
+      box.appendChild(tabs);
+      box.appendChild(holder);
+    })
+    .catch(function () { box.textContent = ''; box.appendChild(D.el('div', { class: 'alert alert-error', role: 'alert', text: 'We could not load this product. Please try again.' })); });
+})();
+</script>
+</body>
+</html>

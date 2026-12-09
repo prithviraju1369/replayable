@@ -1,0 +1,25 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [],
+  "tests": [
+    { "id": "e2e-cart-adds-a-product", "title": "Adding a product",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "adds a product" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:6" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:7" },
+        { "check": "text", "on": { "css": "#badge" }, "is": "1", "src": ["e2e/cart.spec.ts:8", "e2e/pages/cart.page.ts:7"] }
+      ] },
+    { "id": "e2e-cart-adds-two-products", "title": "Adding two products",
+      "from": [ { "file": "e2e/cart.spec.ts", "test": "adds two products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/cart.spec.ts:13" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:14" },
+        { "click": { "css": "#add" }, "src": "e2e/cart.spec.ts:15" }
+      ] }
+  ],
+  "notConverted": [ { "file": "e2e/pages/login.page.ts", "what": "the sign-in page object, which no test here uses", "why": "no test of this part signs in" } ],
+ "account": {"of":"ad894564e45121f3","kit":3,"files":3,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":2,"checked":0,"leftOutLines":1,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["e2e/pages/cart.page.ts:7 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"bd0f0d19bf4312e1"}
+}

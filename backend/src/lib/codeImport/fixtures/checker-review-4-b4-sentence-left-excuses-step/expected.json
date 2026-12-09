@@ -1,0 +1,7 @@
+{
+  "about": "The sentence of the scenario that runs the assertion is left out on its line of the .feature, the assertion of the step definition is neither cited nor left out.",
+  "accounted": false,
+  "named": [
+    "features/steps/cart_steps.py:16"
+  ]
+}

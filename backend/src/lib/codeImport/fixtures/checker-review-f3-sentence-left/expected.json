@@ -1,0 +1,7 @@
+{
+  "about": "A sentence is left out in notConverted while another sentence of the scenario still runs the asserting helper.",
+  "accounted": false,
+  "named": [
+    "features/support/helpers.js:4"
+  ]
+}

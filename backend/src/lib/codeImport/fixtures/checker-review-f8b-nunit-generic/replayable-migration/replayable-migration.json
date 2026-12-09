@@ -1,0 +1,110 @@
+{
+ "format": "replayable-migration/1",
+ "source": {
+  "framework": "selenium",
+  "language": "csharp",
+  "part": "Tests"
+ },
+ "project": "Shop",
+ "settings": [
+  {
+   "name": "BASE_URL",
+   "value": "https://shop.example.com"
+  }
+ ],
+ "pieces": [],
+ "tests": [
+  {
+   "id": "tests-cart-adds-product",
+   "title": "Adding a product",
+   "from": [
+    {
+     "file": "Tests/CartTests.cs",
+     "test": "AddsProduct"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "Tests/CartTests.cs:18"
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "Tests/CartTests.cs:19"
+    },
+    {
+     "check": "title",
+     "contains": "Shop",
+     "src": "Tests/CartTests.cs:21"
+    }
+   ]
+  },
+  {
+   "id": "tests-cart-adds-two-products",
+   "title": "Adding two products",
+   "from": [
+    {
+     "file": "Tests/CartTests.cs",
+     "test": "AddsTwoProducts"
+    }
+   ],
+   "steps": [
+    {
+     "open": "{{BASE_URL}}/",
+     "src": "Tests/CartTests.cs:29"
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "Tests/CartTests.cs:29"
+    },
+    {
+     "click": {
+      "css": "#add"
+     },
+     "src": "Tests/CartTests.cs:29"
+    }
+   ]
+  }
+ ],
+ "notConverted": [],
+ "account": {
+  "of": "695fc6c1a5f3243a",
+  "kit": 3,
+  "files": 2,
+  "testFiles": 1,
+  "tests": 2,
+  "converted": 2,
+  "leftOut": 0,
+  "assertions": 0,
+  "checked": 0,
+  "leftOutLines": 0,
+  "missingTests": 0,
+  "missingAssertions": 0,
+  "missingActions": 0,
+  "missingOthers": 0,
+  "missingValues": 0,
+  "unknownLines": 0,
+  "crowded": 0,
+  "looser": 0,
+  "explained": 0,
+  "otherTests": 0,
+  "otherFiles": 0,
+  "unused": 0,
+  "untied": 2,
+  "untiedAt": [
+   "Tests/Pages/CartPage.cs:19",
+   "Tests/CartTests.cs:20"
+  ],
+  "missing": [],
+  "differs": [],
+  "checks": 1,
+  "conditional": 0,
+  "strange": 0,
+  "repo": "9b76790efc99545f"
+ },
+ "account": {"of":"f8a17f04de7aa608","kit":3,"files":2,"testFiles":1,"tests":2,"converted":2,"leftOut":0,"assertions":2,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":1,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":["Tests/Pages/CartPage.cs:19 an assertion"],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"9b76790efc99545f"}
+}

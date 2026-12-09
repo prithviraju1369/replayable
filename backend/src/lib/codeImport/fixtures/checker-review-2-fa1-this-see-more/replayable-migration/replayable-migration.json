@@ -1,0 +1,19 @@
+{
+  "format": "replayable-migration/1",
+  "source": { "framework": "playwright", "language": "typescript", "part": "e2e" },
+  "project": "Shop",
+  "settings": [ { "name": "BASE_URL", "value": "https://shop.example.com" } ],
+  "pieces": [ { "id": "seeMore", "title": "Show more products", "steps": [ { "click": { "css": "#see-more" }, "src": "e2e/pages/products.page.ts:7" } ] } ],
+  "tests": [
+    { "id": "e2e-products-lists-all", "title": "All products are listed",
+      "from": [ { "file": "e2e/products.spec.ts", "test": "lists all products" } ],
+      "steps": [
+        { "open": "{{BASE_URL}}/", "src": "e2e/products.spec.ts:6" },
+        { "use": "seeMore", "src": ["e2e/products.spec.ts:7", "e2e/pages/products.page.ts:11"] },
+        { "use": "seeMore", "src": "e2e/pages/products.page.ts:12" },
+        { "check": "count", "on": { "css": ".product" }, "is": 30, "src": "e2e/products.spec.ts:8" }
+      ] }
+  ],
+  "notConverted": [],
+ "account": {"of":"b0622d489174ba0c","kit":3,"files":2,"testFiles":1,"tests":1,"converted":1,"leftOut":0,"assertions":1,"checked":1,"leftOutLines":0,"missingTests":0,"missingAssertions":0,"missingActions":0,"missingOthers":0,"missingValues":0,"unknownLines":0,"crowded":0,"looser":0,"explained":0,"otherTests":0,"otherFiles":0,"unused":0,"untied":0,"untiedAt":[],"missing":[],"differs":[],"checks":1,"conditional":0,"strange":0,"repo":"7b23a0e37665a281"}
+}
