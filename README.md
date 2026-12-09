@@ -28,20 +28,94 @@ and the desktop app. The Chrome recorder lives in its own repository, `replayabl
 Every feature is on for every workspace. There are no plans, no payments and no usage
 limits other than the ones you set (see Configuration).
 
-## Quick start (Docker)
+## Getting started
+
+### 1. What you need
+
+- Docker Desktop (or Docker Engine with Compose v2)
+- Git and `openssl` (both already on macOS and most Linux systems)
+- About 5 GB of free disk space: the runner image carries the browsers
+
+### 2. Get the code and create `.env`
 
 ```bash
+git clone <this repository> replayable
+cd replayable
 cp .env.example .env
-# fill in SECRET_ENCRYPTION_KEY, AUTH_JWT_SECRET and RUNNER_KEY: openssl rand -hex 32 for each
+```
+
+### 3. Fill in the required keys
+
+Three keys must be set before the server starts. Each is a random 64-character value:
+
+| Key | What it is for |
+| --- | --- |
+| `SECRET_ENCRYPTION_KEY` | Encrypts stored secrets (test passwords, integration keys). Never change it once used: what it encrypted can no longer be read. |
+| `AUTH_JWT_SECRET` | Signs sign-in sessions. Must differ from `SECRET_ENCRYPTION_KEY`. |
+| `RUNNER_KEY` | Shared between the server and its runners. |
+
+Generate all three into `.env` in one go (macOS and Linux):
+
+```bash
+for k in SECRET_ENCRYPTION_KEY AUTH_JWT_SECRET RUNNER_KEY; do
+  sed -i.bak "s/^$k=.*/$k=$(openssl rand -hex 32)/" .env
+done && rm .env.bak
+```
+
+Or run `openssl rand -hex 32` three times and paste each value after its `=`.
+Do not start a value with `qa_`: that prefix is read as an API key. `.env` is ignored by git;
+never commit it.
+
+Optional but useful now:
+
+- `STAFF_EMAILS=you@example.com`: the email you will sign up with, to open the admin page (`/admin`).
+- `ACCESS_MODE=invite`: new accounts wait for your approval. The default (`open`) lets anybody sign up.
+
+### 4. Start it
+
+```bash
 docker compose up -d --build
 ```
 
-Open http://localhost:3000 and create an account. The first account makes its own
-workspace. Also served:
+The first build takes several minutes. When it is done:
 
-- http://localhost:3000/demo: a practice shop to record your first tests against
-- http://localhost:3000/docs: the API, the MCP server and how to install the recorder and
-  the desktop app
+| Address | What is there |
+| --- | --- |
+| http://localhost:3000 | The dashboard |
+| http://localhost:3000/demo | A practice shop to record your first tests against |
+| http://localhost:3000/docs | The API, the MCP server, how to install the recorder and the desktop app |
+| http://localhost:5001/health | The server's health check |
+
+### 5. Create your account
+
+Open http://localhost:3000, choose **Create account** and enter an email and a password. The first
+account makes its own workspace. Without an email service set up (see Configuration),
+confirmation, invitation and password-reset messages are not sent: their links are written to
+the server's log:
+
+```bash
+docker compose logs backend | grep "\[email:log\]"
+```
+
+### 6. Record and run a first test
+
+1. Build and load the recorder (see "The recorder" below) and sign it in to http://localhost:3000.
+2. Open http://localhost:3000/demo, record a few steps and save the test.
+3. On the test's page in the dashboard, choose **Run test**. The runner container replays it.
+
+### Stopping and resetting
+
+```bash
+docker compose down          # stop; data is kept
+docker compose down -v       # stop and delete the database and stored results
+```
+
+### If something goes wrong
+
+- `required variable ... is missing a value`: one of the three keys in step 3 is empty.
+- A port is taken: something else uses 3000, 5001 or 5433. Stop it, or change the port on the left
+  of the `ports:` lines in `docker-compose.yml`.
+- `docker compose logs backend` and `docker compose logs runner` show what the server and the runner did.
 
 ## Development
 
@@ -49,7 +123,7 @@ Requirements: Node.js 20 or later, Docker (for Postgres).
 
 ```bash
 npm run setup              # installs packages and the runner's browsers
-cp .env.example .env       # fill in the secrets as above
+cp .env.example .env       # fill in the three keys, as in Getting started
 npm run db:up              # Postgres on localhost:5433
 npm run migrate -w @replayable/backend
 npm run dev                # server :5001, runner :4000, dashboard :3000
