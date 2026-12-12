@@ -84,12 +84,13 @@ const NO_STEPS = 'session has no steps';
 // The tests a selection names, as one WHERE over `sessions s JOIN projects p`: by tag, by
 // story or Jira scope (their test ids), or every test (`all`), always inside the projects
 // given (none = every project) and inside the organization. Steps that other tests start with
-// (`code.shared`) are no test of their own in "all tests", as on a project's "Run all".
+// (`code.shared`) and helper tests (`is_helper`: they run inside the tests that use them) are no
+// test of their own in "all tests", as on a project's "Run all".
 // Parameters: $1 tag, $2 story, $3 project ids, $4 org, $5 test ids, $6 Jira scope, $7 all.
 const SELECTION_SQL = `(
          ($1::text IS NOT NULL AND $1 = ANY(s.tags))
          OR (($2::text IS NOT NULL OR $6::boolean) AND s.id = ANY($5::uuid[]))
-         OR ($7::boolean AND (s.code->>'shared' = 'true') IS NOT TRUE)
+         OR ($7::boolean AND (s.code->>'shared' = 'true') IS NOT TRUE AND NOT s.is_helper)
        )
        AND ($3::uuid[] IS NULL OR s.project_id = ANY($3::uuid[]))
        AND p.org_id = COALESCE($4, default_org_id())`;

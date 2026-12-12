@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { wordsLocators, type WordsKind } from '../lib/wordsLocators';
 import { Select, useDialog } from '../ui';
 import { stepLabel, plainStep, scrollValue } from '../lib/stepLabels';
-import { useProjectTests } from './RunTestEditor';
+import { useProjectTests, TestOptions } from './RunTestEditor';
 import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf, type BlockSpec } from './BlockEditor';
 import { plainTarget } from '../lib/stepLabels';
 import { compareSentence } from '../lib/stepWords.js';
@@ -629,9 +629,9 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               <label className="block text-xs font-medium text-muted mb-1">The test whose steps run here</label>
               <Select value={otherTest} onChange={e => setOtherTest(e.target.value)} className="w-full text-sm" disabled={tests === null}>
                 <option value="">{tests === null ? 'Reading the tests…' : (tests.length ? 'Choose a test…' : 'This project has no other test yet')}</option>
-                {(tests || []).map(t => <option key={t.id} value={t.id}>{t.title}{typeof t.action_count === 'number' ? ` (${t.action_count} ${t.action_count === 1 ? 'step' : 'steps'})` : ''}</option>)}
+                <TestOptions tests={tests} />
               </Select>
-              <p className="mt-1 text-xs text-muted">For what many tests share, such as signing in: record it once as its own test and run its steps here. Change that test and every test that uses it follows.</p>
+              <p className="mt-1 text-xs text-muted">For what many tests share, such as signing in: record it once, make it a helper on its page, and run its steps here. Change that test and every test that uses it follows.</p>
             </div>
           )}
 

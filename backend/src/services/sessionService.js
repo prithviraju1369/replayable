@@ -77,7 +77,11 @@ const LAST_RUN_IS_CHECK = checkStepSql(`(rr.action_snapshot->>'action_type')`, `
 export async function getSessionsByProject(projectId) {
   const result = await query(
     `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.completed_at,
-            s.default_environment_id, s.tags, (s.code_import_id IS NOT NULL) AS from_code, (s.code->>'shared' = 'true') AS shared_steps,
+            s.default_environment_id, s.tags, (s.code_import_id IS NOT NULL) AS from_code, (s.code->>'shared' = 'true') AS shared_steps, s.is_helper,
+            -- a helper: how many other tests use it
+            -- (only tests of the same project count: the step picker offers no other, and nothing of another workspace is counted)
+            CASE WHEN s.is_helper THEN (SELECT COUNT(DISTINCT u.session_id)::integer FROM actions u JOIN sessions us ON us.id = u.session_id
+              WHERE us.project_id = s.project_id AND u.action_type = 'run-test' AND u.session_id <> s.id AND u.value LIKE '%"' || s.id::text || '"%') END AS helper_used_by,
             (SELECT COUNT(*)::integer FROM actions a WHERE a.session_id = s.id) AS action_count,
             lr.id AS last_run_id, lr.status AS last_run_status, lr.at AS last_run_at,
             -- how many of that run's steps were checks (lib/runCounts.js): 0 is a run that could not have failed on a wrong page
@@ -133,7 +137,7 @@ export function toSessionListRow(r) {
 export async function getSessionById(id) {
   const result = await query(
     `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.completed_at,
-            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code, s.default_dataset_id,
+            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code, s.default_dataset_id, s.is_helper,
             COUNT(a.id)::integer as action_count
      FROM sessions s
      LEFT JOIN actions a ON a.session_id = s.id
@@ -146,7 +150,7 @@ export async function getSessionById(id) {
 
 // `failWhen`: a change of "Fail a step when the page…" (lib/failWhen.js failWhenChange): the keys it
 // names are ticked or unticked, the others stay as they are; `{ all: false }` unticks all three.
-export async function patchSession(id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen }) {
+export async function patchSession(id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper }) {
   const updates = [];
   const params = [id];
   if (failWhen?.all === false) updates.push('fail_when = NULL');
@@ -165,10 +169,12 @@ export async function patchSession(id, { tags, meta, default_environment_id, ai_
   // How many more times a failed run of this test is tried (lib/runRetry.js).
   if (retries !== undefined) { params.push(retries); updates.push(`retries = $${params.length}`); }
   if (title !== undefined) { params.push(title); updates.push(`title = $${params.length}`); }
+  // A helper test: reused at the start of other tests, listed apart (migration 003).
+  if (helper !== undefined) { params.push(helper === true); updates.push(`is_helper = $${params.length}`); }
   if (updates.length === 0) throw new Error('Nothing to update');
   const result = await query(
     `UPDATE sessions SET ${updates.join(', ')} WHERE id = $1
-     RETURNING id, title, tags, meta, default_environment_id, ai_analysis, retries, fail_when`,
+     RETURNING id, title, tags, meta, default_environment_id, ai_analysis, retries, fail_when, is_helper`,
     params
   );
   return result.rows[0] || null;

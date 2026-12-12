@@ -1642,6 +1642,7 @@ export function SessionDetail() {
         <div className="min-w-0 max-w-3xl">
           <TestTitle title={session.title} editable={editable} onSave={async title => { const { session: saved } = await patchSession(session.id, { title }); setSession((old: any) => ({ ...old, title: saved.title })); }} />
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted">
+            {session.is_helper && <Badge tone="brand" title="A helper test: other tests start with it. Change it once, and every test that uses it follows.">Helper</Badge>}
             <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-xs ${session.status === 'recording' ? 'border-danger-border bg-danger-bg' : session.status === 'paused' ? 'border-warning-border bg-warning-bg' : 'border-line bg-raised'}`} title={session.status === 'completed' ? 'The recording is finished. How its runs did is said below.' : undefined}>
               <SessionLiveIndicator status={session.status} />
             </span>
@@ -2448,7 +2449,7 @@ export function SessionDetail() {
           )}
 
           {/* Seldom needed: one press away, so the column stays about this test's labels and environment. */}
-          <MorePanel title="More settings" summary={failWhenSummary(session.fail_when)} startOpen={searchParams.get('settings') === 'fail-when'}>
+          <MorePanel title="More settings" summary={[session.is_helper ? 'A helper' : '', failWhenSummary(session.fail_when)].filter(Boolean).join(' · ')} startOpen={searchParams.get('settings') === 'fail-when'}>
             <div className="space-y-4">
               {/* Which runs of this test get an AI summary by themselves (backend lib/runAi.js `wanted`). */}
               <div>
@@ -2469,6 +2470,19 @@ export function SessionDetail() {
                   <option value="off">Off</option>
                 </Select>
                 <p className="mt-1 text-xs text-subtle">Automatic summaries use your workspace's own AI key.</p>
+              </div>
+              {/* A helper test: made to be reused at the start of other tests, listed apart (migration 003). */}
+              <div>
+                <label className="flex items-start gap-2 text-sm text-ink">
+                  <input type="checkbox" data-testid="helper-switch" checked={!!session.is_helper} disabled={viewOnly}
+                    onChange={async e => {
+                      const val = e.target.checked;
+                      setSession(prev => prev ? { ...prev, is_helper: val } : prev);
+                      try { await patchSession(session.id, { helper: val }); toast.success(val ? 'This is a helper now: other tests can start with it' : 'This is a test of its own again'); }
+                      catch (err: any) { setSession(prev => prev ? { ...prev, is_helper: !val } : prev); toast.error(err.message || 'Could not save'); }
+                    }} className="mt-0.5 rounded border-line-strong text-brand-600 focus:ring-brand-300" />
+                  <span>Make this a helper<span className="block text-xs text-subtle">A helper is reused at the start of other tests, such as signing in or making a user. It is listed under Helpers, apart from your tests.</span></span>
+                </label>
               </div>
               {/* A failed run of this test is tried again, the whole test from its first step (backend lib/runRetry.js). */}
               <div>

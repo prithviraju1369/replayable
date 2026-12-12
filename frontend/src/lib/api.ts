@@ -103,7 +103,7 @@ export async function usedByWarning(ids: string[]): Promise<string> {
   return names.length ? ` Used by ${names.slice(0, 5).map(n => `“${n}”`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}: ${names.length === 1 ? 'that test' : 'those tests'} will not run any more.` : '';
 }
 export const deleteSession = (id: string, opts: { bulk?: boolean } = {}) => apiFetch(`/sessions/${id}${opts.bulk ? '?bulk=1' : ''}`, { method: 'DELETE' });
-export const patchSession = (id: string, body: { tags?: string[]; meta?: Record<string, any>; default_environment_id?: string | null; ai_analysis?: 'on' | 'off' | null; retries?: number; title?: string; /** "Fail a step when the page…": the boxes named are ticked or unticked, the others stay; null unticks all. */ fail_when?: Partial<Record<FailWhenKey, boolean>> | null }) =>
+export const patchSession = (id: string, body: { tags?: string[]; meta?: Record<string, any>; default_environment_id?: string | null; ai_analysis?: 'on' | 'off' | null; retries?: number; title?: string; /** A helper test: reused at the start of other tests. */ helper?: boolean; /** "Fail a step when the page…": the boxes named are ticked or unticked, the others stay; null unticks all. */ fail_when?: Partial<Record<FailWhenKey, boolean>> | null }) =>
   apiFetch<{ session: any }>(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
 /** How many other tests the project has, and how many of them have each box of "Fail a step when the page…" ticked. */
 export const fetchFailWhenInProject = (id: string) => apiFetch<{ others: number; ticked: Record<FailWhenKey, number> }>(`/sessions/${id}/fail-when/project`);

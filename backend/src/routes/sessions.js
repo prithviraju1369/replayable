@@ -78,7 +78,9 @@ router.patch('/:id', async (req, res) => {
     // `fail_when`: "Fail a step when the page…" (lib/failWhen.js); the keys named change, null unticks all three.
     const failWhen = req.body.fail_when === undefined ? undefined : failWhenChange(req.body.fail_when);
     if (failWhen?.error) return res.status(400).json({ ok: false, error: failWhen.error });
-    const session = await sessionService.patchSession(req.params.id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen });
+    // `helper`: true makes it a helper test (reused at the start of other tests), false a test again.
+    if (req.body.helper !== undefined && typeof req.body.helper !== 'boolean') return res.status(400).json({ ok: false, error: 'helper must be true or false' });
+    const session = await sessionService.patchSession(req.params.id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper: req.body.helper });
     if (!session) return res.status(404).json({ ok: false, error: 'Session not found' });
     res.json({ ok: true, session });
   } catch (err) {

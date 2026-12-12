@@ -22,12 +22,15 @@ import { countsAsPassed, passedWithoutChecks, NO_CHECKS, NO_CHECKS_WHY } from '.
 import { usePageTitle, Button, IconButton, Input, Select, Badge, Card, Pager, usePaging, Segmented, runLabel, runWhy, shownRunStatus, PASSED_WITH_WARNINGS, NOTHING_CHECKED, NOTHING_CHECKED_WHY, KNOWN_FAULT, cx } from '../ui';
 import { RunHistory, Menu, MenuItem, MenuDivider, type HistoryRun } from '../ui/TestsKit';
 
-type StatusFilter = 'all' | 'failing' | 'passing' | 'never' | 'live';
+type StatusFilter = 'all' | 'failing' | 'passing' | 'never' | 'live' | 'helpers';
 type Sort = 'newest' | 'oldest' | 'name' | 'recent-run';
 
 interface ProjectRun extends HistoryRun { session_id: string; device_profile?: string | null }
 
 function matchesStatus(s: Session, f: StatusFilter) {
+  // Helpers are listed apart, on their own tab: they run at the start of other tests.
+  if (f === 'helpers') return !!s.is_helper;
+  if (s.is_helper) return false;
   switch (f) {
     case 'failing': return s.last_run?.status === 'failed' && !s.last_run.outdated;
     case 'passing': return s.last_run?.status === 'completed' && !s.last_run.no_checks && !s.last_run.known_fault && !s.last_run.outdated;
@@ -181,7 +184,8 @@ export function Sessions() {
   }, [sessions]);
 
   const counts = useMemo(() => ({
-    all: sessions.filter(s => !s.shared_steps).length,
+    all: sessions.filter(s => !s.shared_steps && !s.is_helper).length,
+    helpers: sessions.filter(s => s.is_helper).length,
     failing: sessions.filter(s => matchesStatus(s, 'failing')).length,
     passing: sessions.filter(s => matchesStatus(s, 'passing')).length,
     never: sessions.filter(s => matchesStatus(s, 'never')).length,
@@ -387,6 +391,7 @@ export function Sessions() {
                 { value: 'failing', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-danger-solid" aria-hidden />Last run failed <span className="text-subtle tabular-nums">{counts.failing}</span></span> },
                 { value: 'passing', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-success-solid" aria-hidden />Last run passed <span className="text-subtle tabular-nums">{counts.passing}</span></span> },
                 { value: 'never', label: <span className="whitespace-nowrap">Not run yet <span className="text-subtle tabular-nums">{counts.never}</span></span> },
+                ...(counts.helpers > 0 || status === 'helpers' ? [{ value: 'helpers' as StatusFilter, label: <span className="whitespace-nowrap" title="Tests made to be reused at the start of other tests: signing in, making a user">Helpers <span className="text-subtle tabular-nums">{counts.helpers}</span></span> }] : []),
                 { value: 'live', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className={cx('w-1.5 h-1.5 rounded-full bg-recording', counts.live > 0 && 'animate-pulse')} aria-hidden /><span title="Tests whose recording was started and not stopped yet, or that have no steps yet. Press Stop in the recorder to finish one; then it can run.">Recording not finished</span> <span className="text-subtle tabular-nums">{counts.live}</span></span> },
               ]} />
             </div>
@@ -437,6 +442,7 @@ export function Sessions() {
                         {(s.lineage?.hasSplitChildren || s.lineage?.hasMergeChildren) && <span title="Other tests were made from this one" className="shrink-0"><GitBranch className="w-3.5 h-3.5 text-subtle" aria-label="Other tests were made from this one" /></span>}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                        {s.is_helper && <Badge tone="brand" title="A helper test: other tests start with it. Change it once, and every test that uses it follows.">Helper{typeof s.helper_used_by === 'number' ? ` · used by ${s.helper_used_by} ${s.helper_used_by === 1 ? 'test' : 'tests'}` : ''}</Badge>}
                         {s.shared_steps && <Badge title="Other tests start with these steps: change them here and every test that uses them follows">Shared steps</Badge>}
                         {s.no_checks && <Badge tone="warning" title={NOTHING_CHECKED_WHY}>No checks</Badge>}
                         {noSteps(s) ? <Badge title={NO_STEPS_WHY}>No steps yet</Badge>

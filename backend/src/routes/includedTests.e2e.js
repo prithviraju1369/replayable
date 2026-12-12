@@ -214,3 +214,34 @@ test('blocks are unrolled into the job: a repeat round by round, a condition in 
   const refused = await api(`/sessions/${open}/run`, { method: 'POST', token: A.token, body: { execution: 'local' } });
   assert.deepEqual([refused.status, refused.data.code, refused.data.error], [422, 'BLOCK_UNBALANCED', 'Step 2 starts a block that never ends. Add an "End of block" step after the last step it should hold.']);
 });
+
+test('a helper test: marked, listed with how many tests use it, and back to a test', async () => {
+  const W = await workspace('helpers');
+  const login = await newTest(W, 'Log in', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#go'] })]);
+  await newTest(W, 'Buys', [use(1, login, 'Log in'), step(2, 'click', { locatorType: 'css', locatorValues: ['#buy'] })]);
+  await newTest(W, 'Returns', [use(1, login, 'Log in')]);
+  assert.equal((await api(`/sessions/${login}`, { method: 'PATCH', token: W.token, body: { helper: 'yes' } })).status, 400);
+  const made = await api(`/sessions/${login}`, { method: 'PATCH', token: W.token, body: { helper: true } });
+  assert.equal(made.status, 200, made.text);
+  assert.equal(made.data.session.is_helper, true);
+  const list = (await api(`/sessions?projectId=${W.projectId}`, { token: W.token })).data.sessions;
+  const row = list.find(s => s.id === login);
+  assert.equal(row.is_helper, true);
+  assert.equal(row.helper_used_by, 2);
+  assert.equal(list.find(s => s.title === 'Buys').is_helper, false);
+  assert.equal((await api(`/sessions/${login}`, { token: W.token })).data.session.is_helper, true);
+  const back = await api(`/sessions/${login}`, { method: 'PATCH', token: W.token, body: { helper: false } });
+  assert.equal(back.data.session.is_helper, false);
+});
+
+test('a batch of all tests leaves a helper out: it runs inside the tests that use it', async () => {
+  const W = await workspace('helperbatch');
+  const login = await newTest(W, 'Log in', [step(1, 'navigate')]);
+  await newTest(W, 'Buys', [use(1, login, 'Log in'), step(2, 'click', { locatorType: 'css', locatorValues: ['#buy'] })]);
+  await api(`/sessions/${login}`, { method: 'PATCH', token: W.token, body: { helper: true } });
+  await api('/environments', { method: 'POST', token: W.token, body: { name: 'Shop' } });
+  const b = await api('/runs/batch', { method: 'POST', token: W.token, body: { all: true, projectIds: [W.projectId], environmentName: 'Shop', execution: 'local' } });
+  assert.equal(b.status, 201, b.text);
+  const { rows } = await query('SELECT s.title FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1', [b.data.batchId || b.data.batch?.id]);
+  assert.deepEqual(rows.map(r => r.title), ['Buys']);
+});

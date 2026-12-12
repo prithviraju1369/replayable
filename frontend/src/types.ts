@@ -92,6 +92,9 @@ export interface Session {
   /** It came from code (backend services/codeImportService.js); `shared_steps`: steps several tests start with. */
   from_code?: boolean;
   shared_steps?: boolean | null;
+  /** A helper test: reused at the start of other tests, listed apart (migration 003); `helper_used_by`: how many tests use it. */
+  is_helper?: boolean;
+  helper_used_by?: number | null;
   /** What it is linked to in the team's own tools (backend services/traceabilityService.js). */
   test_case_key?: string | null;
   stories?: string[];

@@ -7,7 +7,21 @@ import { Button, Select } from '../ui';
 import { fetchSessions } from '../lib/api';
 import { SaveStep } from './SaveStep';
 
-interface TestRow { id: string; title: string; action_count?: number }
+interface TestRow { id: string; title: string; action_count?: number; helper?: boolean }
+
+const stepsOf = (t: TestRow) => typeof t.action_count === 'number' ? ` (${t.action_count} ${t.action_count === 1 ? 'step' : 'steps'})` : '';
+// The tests to choose from: helpers first, in a group of their own and named as helpers, then the other tests.
+export function TestOptions({ tests }: { tests: TestRow[] | null }) {
+  const helpers = (tests || []).filter(t => t.helper);
+  const others = (tests || []).filter(t => !t.helper);
+  if (!helpers.length) return <>{others.map(t => <option key={t.id} value={t.id}>{t.title}{stepsOf(t)}</option>)}</>;
+  return (
+    <>
+      <optgroup label="Helpers">{helpers.map(t => <option key={t.id} value={t.id}>{t.title} · helper{stepsOf(t)}</option>)}</optgroup>
+      {others.length > 0 && <optgroup label="Other tests">{others.map(t => <option key={t.id} value={t.id}>{t.title}{stepsOf(t)}</option>)}</optgroup>}
+    </>
+  );
+}
 
 // The tests of the project that can be used here: every one but this test itself.
 export function useProjectTests(projectId: string | null | undefined, ownId: string | null | undefined) {
@@ -16,7 +30,7 @@ export function useProjectTests(projectId: string | null | undefined, ownId: str
     let alive = true;
     if (!projectId) { setTests([]); return; }
     fetchSessions(projectId)
-      .then(d => { if (alive) setTests((d.sessions || []).filter((s: any) => s.id !== ownId).map((s: any) => ({ id: s.id, title: s.title || 'Untitled test', action_count: s.action_count })).sort((a: TestRow, b: TestRow) => a.title.localeCompare(b.title))); })
+      .then(d => { if (alive) setTests((d.sessions || []).filter((s: any) => s.id !== ownId).map((s: any) => ({ id: s.id, title: s.title || 'Untitled test', action_count: s.action_count, helper: !!s.is_helper })).sort((a: TestRow, b: TestRow) => a.title.localeCompare(b.title))); })
       .catch(() => { if (alive) setTests([]); });
     return () => { alive = false; };
   }, [projectId, ownId]);
@@ -40,7 +54,7 @@ export function RunTestEditor({ value, projectId, ownId, onSave }: { value: stri
       <div className="flex flex-wrap items-center gap-2">
         <Select value={chosen} onChange={e => setChosen(e.target.value)} aria-label="The test whose steps run here" className="!w-auto max-w-full text-xs" disabled={tests === null}>
           <option value="">{tests === null ? 'Reading the tests…' : 'Choose a test…'}</option>
-          {(tests || []).map(t => <option key={t.id} value={t.id}>{t.title}{typeof t.action_count === 'number' ? ` (${t.action_count} ${t.action_count === 1 ? 'step' : 'steps'})` : ''}</option>)}
+          <TestOptions tests={tests} />
         </Select>
         <SaveStep dirty={!!picked && chosen !== (parsed.sessionId || '')} onSave={() => picked && onSave(JSON.stringify({ sessionId: picked.id, title: picked.title }))} />
         {current && <Link to={`/tests/${current.id}`} className="text-brand-700 hover:underline">Open “{current.title}”</Link>}
