@@ -1,4 +1,5 @@
 import { browserRefusal, recorderOf } from '../lib/codeImport/stepCode.js';
+import * as savedBatchService from '../services/savedBatchService.js';
 import * as runOrder from '../services/runOrderService.js';
 import * as handoverService from '../services/handoverService.js';
 import { markRuns } from '../services/codeChecks.js';
@@ -341,6 +342,17 @@ router.post('/runs/batch', async (req, res) => {
   try {
     const { tag, environmentName, triggeredBy, projectIds, story, github, aiAnalysis } = req.body;
     const device = requireDeviceProfile(req.body.device || DEFAULT_DEVICE);
+    // `savedBatch`: a saved batch by name or id (services/savedBatchService.js): its own tests, lines and
+    // environment. Nothing else selects tests then.
+    if (req.body.savedBatch != null) {
+      if (tag || story || req.body.all || req.body.jiraSprint != null || req.body.jiraVersion != null) return res.status(400).json({ ok: false, code: 'MATCH_AMBIGUOUS', error: 'A saved batch names its own tests: give savedBatch alone, without tag, story or all.' });
+      const orgId = req.orgId ?? (await query('SELECT default_org_id() AS id')).rows[0].id;
+      const saved = await savedBatchService.find(orgId, req.body.savedBatch);
+      if (!saved) return res.status(404).json({ ok: false, code: 'SAVED_BATCH_NOT_FOUND', error: `There is no saved batch called “${String(req.body.savedBatch).slice(0, 120)}”.` });
+      const jiraBugs = req.body.jiraBugs != null ? await askForJiraBugs(req.orgId, req.auth, req.body.jiraBugs) : null;
+      const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs });
+      return res.status(201).json({ ok: true, ...result, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
+    }
     // `engines`: every test of the batch once per built-in engine (Chromium, Firefox, WebKit).
     // More than plain Chromium needs the same feature as a single cross-browser run.
     const requestedEngines = requireEngines(req.body.engines);

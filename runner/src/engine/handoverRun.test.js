@@ -55,3 +55,12 @@ test('a failed run hands on nothing', async () => {
   assert.equal(out.status, 'failed');
   assert.equal(out.handed, null);
 });
+
+test('a test recorded after a helper, with no "Go to" of its own, continues on the page the helper ended on', async () => {
+  const helper = await run([{ action_type: 'navigate', url: `${base}/login` }, { action_type: 'navigate', url: `${base}/account` }, says('#who', 'Signed in')], { handOn: true });
+  assert.deepEqual(helper.failures, []);
+  assert.equal(helper.handed.url, `${base}/account`);
+  // Its steps carry the page they were recorded on, as recorded steps do.
+  const next = await run([{ ...says('#who', 'Signed in'), url: `${base}/account` }, { ...says('#theme', 'dark'), url: `${base}/account` }], { handover: helper.handed });
+  assert.deepEqual(next.failures, []);
+});

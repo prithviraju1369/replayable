@@ -24,7 +24,9 @@ export function cleanHandover(h) {
     .map(c => ({ name: c.name, value: c.value, domain: c.domain, path: c.path ?? '/', expires: typeof c.expires === 'number' ? c.expires : -1, httpOnly: c.httpOnly === true, secure: c.secure === true, sameSite: ['Strict', 'Lax', 'None'].includes(c.sameSite) ? c.sameSite : 'Lax' }));
   const origins = (Array.isArray(h.origins) ? h.origins : []).filter(o => o && str(o.origin, 2048) && /^https?:\/\//.test(o.origin)).slice(0, 20)
     .map(o => ({ origin: o.origin, localStorage: (Array.isArray(o.localStorage) ? o.localStorage : []).filter(i => i && str(i.name, 1024) && str(i.value, 100_000)).slice(0, 300).map(i => ({ name: i.name, value: i.value })) }));
-  return { values, cookies, origins };
+  // The page the run ended on: the next test opens it first when it does not start with "Go to".
+  const url = str(h.url, 2048) && /^https?:\/\//.test(h.url) ? h.url : null;
+  return { values, cookies, origins, ...(url ? { url } : {}) };
 }
 
 /** Kept for run `runId` (sent by its worker). Refused when the run was not asked to hand on. */

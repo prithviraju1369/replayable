@@ -232,7 +232,7 @@ async function fireSchedule(sessionId, schedule) {
   let previousRunStatus = null;
   if (schedule.lastRunId && session.state !== 'none' && session.state !== 'expired' && workerState === 'running') {
     // Unknown (offline, run deleted) counts as finished: the trigger below reports a real failure.
-    try { previousRunStatus = await api.runStatus(schedule.lastRunId); } catch { previousRunStatus = null; }
+    try { previousRunStatus = schedule.kind === 'saved-batch' ? await api.batchStatus(schedule.lastRunId) : await api.runStatus(schedule.lastRunId); } catch { previousRunStatus = null; }
   }
   const decision = decideFiring({ session, workerState, previousRunStatus });
   const at = new Date().toISOString();
@@ -241,10 +241,16 @@ async function fireSchedule(sessionId, schedule) {
     outcome = { state: 'skipped', reason: decision.reason, message: decision.message, runId: null, at };
   } else {
     try {
+      if (schedule.kind === 'saved-batch') {
+        // `sessionId` holds the saved batch's id; `lastRunId` the batch it last started.
+        schedule.lastRunId = await api.startSavedBatch(sessionId);
+        outcome = { state: 'queued', reason: null, message: 'Scheduled batch started', runId: null, batchId: schedule.lastRunId, at };
+      } else {
       const run = await api.triggerLocalRun(sessionId, { scheduled: true });
       schedule.lastRunId = run?.id || null;
       rememberRun(schedule.lastRunId, schedule.title);
       outcome = { state: 'queued', reason: null, message: 'Scheduled run queued', runId: schedule.lastRunId, at };
+      }
     } catch (err) {
       outcome = { state: 'failed', reason: 'error', message: `Scheduled run failed: ${err.message}`, runId: null, at };
     }

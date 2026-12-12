@@ -4,13 +4,13 @@ import fs from 'node:fs';
 // when a run died without the batch being rolled up). One hour unless told otherwise.
 export const DEFAULT_BATCH_TIMEOUT_MS = 60 * 60_000;
 
-export async function runBatch({ apiUrl, tag, story, environmentName, pollIntervalMs = 2000, timeoutMs = DEFAULT_BATCH_TIMEOUT_MS, apiKey, projectIds, junit = null, writeFile = (file, text) => fs.writeFileSync(file, text), fetchImpl = fetch, now = Date.now }) {
+export async function runBatch({ apiUrl, tag, story, savedBatch = null, environmentName, pollIntervalMs = 2000, timeoutMs = DEFAULT_BATCH_TIMEOUT_MS, apiKey, projectIds, junit = null, writeFile = (file, text) => fs.writeFileSync(file, text), fetchImpl = fetch, now = Date.now }) {
   let created;
   try {
     const res = await fetchImpl(`${apiUrl}/api/runs/batch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ ...(tag && { tag }), ...(story && { story }), environmentName, ...(projectIds && { projectIds }) }),
+      body: JSON.stringify(savedBatch ? { savedBatch } : { ...(tag && { tag }), ...(story && { story }), environmentName, ...(projectIds && { projectIds }) }),
     });
     created = await res.json();
     if (!created.ok) throw new Error(created.error || 'Failed to create batch');
@@ -23,7 +23,7 @@ export async function runBatch({ apiUrl, tag, story, environmentName, pollInterv
   for (const s of created.skipped) console.log(`  skipped ${s.sessionId}: ${s.reason}`);
   if (created.queued.length === 0) {
     // Nothing ran, so nothing was tested: a green build here would be a lie.
-    const what = tag ? `tag "${tag}"` : `story "${story}"`;
+    const what = savedBatch ? `saved batch "${savedBatch}"` : tag ? `tag "${tag}"` : `story "${story}"`;
     console.error(created.skipped.length === 0
       ? `Error: no completed session matches ${what}. Nothing was run.`
       : `Error: every session matching ${what} was skipped (${created.skipped.length}). Nothing was run.`);

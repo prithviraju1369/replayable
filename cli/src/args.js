@@ -97,6 +97,7 @@ Exit codes
 
 Usage
   qa-runner run-batch (--tag <tag> | --story <story>) --env <environment name> --api-key <key> [options]
+  qa-runner run-batch --saved <name> --api-key <key> [options]
 
 The tests run where your organization's runs normally go (a connected computer, or the
 cloud on plans that include it); this command only starts the batch and waits.
@@ -106,6 +107,7 @@ Options
   --tag <tag>             Every finished test with this tag                       one of the two
   --story <story>         Every finished test of this story                       is required
   --env <name>            The environment whose variables the tests use           required
+  --saved <name>          A saved batch: its own tests, order and environment     (instead of the three above)
   --project-ids <a,b>     Only tests of these projects
   --junit <file>          Write the results there as JUnit XML (Zephyr, Xray, TestRail, CI servers)
   --timeout <minutes>     Give up after this long (default 60, or QA_BATCH_TIMEOUT_MINUTES)
@@ -239,16 +241,18 @@ export function resolve(argv, env = {}) {
     const apiKey = getArg(args, '--api-key') || env.QA_CI_KEY || null;
     if (!apiKey) return usage('run-batch', 'No key given: pass --api-key or set QA_CI_KEY.');
     const tag = getArg(args, '--tag'), story = getArg(args, '--story'), environmentName = getArg(args, '--env');
-    if (tag && story) return usage('run-batch', 'Give --tag or --story, not both.');
-    if (!tag && !story) return usage('run-batch', 'Give --tag or --story to say which tests to run.');
-    if (!environmentName) return usage('run-batch', 'Give --env with the name of the environment to run against.');
+    const savedBatch = getArg(args, '--saved');
+    if (savedBatch && (tag || story || environmentName || getArg(args, '--project-ids'))) return usage('run-batch', 'A saved batch names its own tests and environment: give --saved alone, without --tag, --story, --env or --project-ids.');
+    if (!savedBatch && tag && story) return usage('run-batch', 'Give --tag or --story, not both.');
+    if (!savedBatch && !tag && !story) return usage('run-batch', 'Give --tag, --story or --saved to say which tests to run.');
+    if (!savedBatch && !environmentName) return usage('run-batch', 'Give --env with the name of the environment to run against.');
     // Asked for and without a name: never left out silently, a build would be green without its results.
     const asksJunit = args.some(a => a === '--junit' || a.startsWith('--junit=')), junit = getArg(args, '--junit');
     if (asksJunit && (!junit || !junit.trim() || junit.startsWith('--'))) return usage('run-batch', 'Give --junit the name of the file to write, for example --junit results.xml.');
     const projectIdsArg = getArg(args, '--project-ids');
     const timeoutMinutes = Number(getArg(args, '--timeout') || env.QA_BATCH_TIMEOUT_MINUTES) || null;
     return { kind: 'command', command: 'run-batch', options: {
-      apiUrl, apiKey, tag, story, environmentName,
+      apiUrl, apiKey, tag, story, environmentName, ...(savedBatch ? { savedBatch } : {}),
       pollIntervalMs: Number(getArg(args, '--poll-interval')) || 2000,
       timeoutMinutes,
       ...(junit ? { junit } : {}),

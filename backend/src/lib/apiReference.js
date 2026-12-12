@@ -250,13 +250,15 @@ export const OPERATIONS = [
       { name: 'story', in: 'body', schema: { type: 'string' }, description: 'Run the tests linked to this story id.' },
       // `all` and `asRecorded` were added on 2026-12-06 (the dashboard\'s "All tests of a project" and "As recorded").
       { name: 'all', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` runs every completed test of `projectIds`, or of every project without them, instead of the tests with a tag or a story.' },
-      { name: 'environmentName', in: 'body', schema: { type: 'string' }, description: 'The name of the environment to run against, from the list of environments. Required unless `asRecorded` is `true`.' },
+      // `savedBatch` was added on 2026-12-12 (saved batches: tests in an order of their own).
+      { name: 'savedBatch', in: 'body', schema: { type: 'string' }, description: 'The name (or id) of a saved batch, made on the Batches page. It runs its own tests in its own order and on its own environment: each test of a line starts where the one before it ended, and when one fails the rest of its line is skipped. Given alone, without `tag`, `story`, `all` or `environmentName`.' },
+      { name: 'environmentName', in: 'body', schema: { type: 'string' }, description: 'The name of the environment to run against, from the list of environments. Required unless `asRecorded` is `true` or a `savedBatch` is named.' },
       { name: 'asRecorded', in: 'body', schema: { type: 'boolean', default: false }, description: '`true`, sent without `environmentName`, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers `As recorded` as its `environment_name`.' },
       { name: 'projectIds', in: 'body', schema: { type: 'array', items: ID }, description: 'Only tests of these projects. Default: every project.' },
       { name: 'device', in: 'body', schema: { type: 'string', default: 'desktop' }, description: 'A device profile id: every test of the batch runs as that device. Left out, each test runs at the screen size it was recorded at ("as recorded"), and a test that has no recorded size runs as `desktop`. Each run of the batch says the screen it had in `screen` (`{ width, height }`).' },
       { name: 'aiAnalysis', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` has an AI summary written for every run of the batch once it finishes, on plans with automatic AI summaries and with the workspace\'s own Claude, OpenAI or Gemini key saved. A test whose own setting is "off" gets none.' },
     ],
-    oneOf: ['tag', 'story', 'all'],
+    oneOf: ['tag', 'story', 'all', 'savedBatch'],
     // The call the docs page shows (no single field is required by itself).
     exampleBody: { tag: 'smoke', environmentName: 'staging' },
     successStatus: 201,

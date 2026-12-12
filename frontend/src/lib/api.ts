@@ -359,6 +359,9 @@ export interface RunBatchSummary {
   failure_reason?: string | null;
   /** It was started for every test of its projects, not for a tag, a story or a Jira scope. */
   all_tests?: boolean;
+  /** Started from a saved batch (its name when it was started). */
+  saved_batch_id?: string | null;
+  saved_batch_name?: string | null;
 }
 
 /** What "Start batch" would do (GET /runs/batch/preview): how many tests the selection names, how many can run, why the others cannot. */
@@ -475,3 +478,20 @@ export const noteBug = (sessionId: string, key: string, runId?: string) => apiFe
 export const setBug = (sessionId: string, key: string, status: 'open' | 'closed') => apiFetch<{ links: TestLinks }>(`/sessions/${sessionId}/bugs`, { method: 'PATCH', body: JSON.stringify({ key, status }) }).then(d => d.links);
 export const removeBug = (sessionId: string, key: string) => apiFetch<{ links: TestLinks }>(`/sessions/${sessionId}/bugs`, { method: 'DELETE', body: JSON.stringify({ key }) }).then(d => d.links);
 export const downloadJunit = (what: 'run' | 'batch', id: string) => apiDownload(`/runs/${what === 'batch' ? 'batch/' : ''}${id}/junit?format=xml`, `replayable-${what}-${id}.xml`);
+
+// Saved batches (helpers and batch order, part 4): a name, an environment, and tests in lines. The
+// tests of a line run one after another, each starting from the one before it; lines run side by side.
+export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean }
+export interface SavedBatch {
+  id: string; name: string; environment_id: string | null; environment_name: string | null;
+  lines: string[][]; tests: SavedBatchTest[][];
+  last_batch_id: string | null; last_status: string | null;
+}
+export type SavedBatchInput = { name: string; environmentId: string | null; lines: string[][] };
+export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
+export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
+export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });
+export const deleteSavedBatch = (id: string) => apiFetch<{ ok: true }>(`/saved-batches/${id}`, { method: 'DELETE' });
+export const runSavedBatch = (id: string) =>
+  apiFetch<{ batchId: string; queued: string[]; skipped: { sessionId: string; reason: string }[]; status?: 'running' | 'failed'; failureReason?: string | null }>(
+    '/runs/batch', { method: 'POST', body: JSON.stringify(startedHere({ savedBatch: id })) });

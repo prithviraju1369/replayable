@@ -118,7 +118,7 @@ export function BatchReport() {
     <div className="p-6 max-w-4xl mx-auto">
       <nav aria-label="Breadcrumb" className="text-sm mb-3"><Link to="/batches" className="text-brand-600 hover:underline">Batches</Link></nav>
       <h1 className="text-xl font-semibold text-ink mb-1">
-        Batch: {batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? ' · the failed ones again' : ''}
+        Batch: {batch.saved_batch_name ? `Saved batch: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
       </h1>
       {/* The screen the tests ran on, by its numbers (review 2026-12-07, N5/N6): one size when every run had it, "as recorded" when each test took its own. */}
       {batchScreen(runs, batch.device_profile) && <p className="text-xs text-muted mb-1" data-testid="batch-screen">{DEVICE_LABEL}: <span className="text-ink">{batchScreen(runs, batch.device_profile)}</span></p>}
@@ -146,7 +146,7 @@ export function BatchReport() {
         </div>
       )}
       {batch.status !== 'running' && failedCount > 0 && (
-        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title="Starts the failed ones again as a new batch. This one keeps its results."><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : 'Run the failed ones again'}</Button></div>
+        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'Its tests start from one another, so the whole saved batch runs again, as a new batch. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the saved batch again' : 'Run the failed ones again'}</Button></div>
       )}
 
       {batch.status !== 'running' && runs.length > 0 && (

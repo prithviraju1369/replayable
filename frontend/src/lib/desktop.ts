@@ -14,7 +14,7 @@ export interface DesktopScheduleOutcome {
 }
 
 /** `atTime` ("09:30", this computer's clock) makes it a daily schedule; without it the schedule repeats every `everyMinutes`. `nextRunAt` is computed by the app, never stored. */
-export interface DesktopSchedule { id: string; sessionId: string; title: string; everyMinutes: number; atTime?: string; createdAt?: string; enabled: boolean; nextRunAt?: string | null; lastRunAt?: string | null; lastRunId?: string | null; lastOutcome?: DesktopScheduleOutcome | null }
+export interface DesktopSchedule { id: string; sessionId: string; /** 'saved-batch': `sessionId` is a saved batch's id (app 1.1.43 and later). */ kind?: 'saved-batch'; title: string; everyMinutes: number; atTime?: string; createdAt?: string; enabled: boolean; nextRunAt?: string | null; lastRunAt?: string | null; lastRunId?: string | null; lastOutcome?: DesktopScheduleOutcome | null }
 
 const INTERVALS: Record<number, string> = { 15: 'Every 15 minutes', 30: 'Every 30 minutes', 60: 'Every hour', 360: 'Every 6 hours', 1440: 'Every 24 hours' };
 /** "Every day at 09:30", "Every hour": how often a schedule runs, in words. */

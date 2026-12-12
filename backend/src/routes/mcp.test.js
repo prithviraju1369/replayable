@@ -252,7 +252,10 @@ test('run_batch takes every test (`all`) and no environment of its own (`asRecor
   assert.deepEqual([tool.inputSchema.properties.all.type, tool.inputSchema.properties.asRecorded.type], ['boolean', 'boolean']);
   // What was accepted before is accepted still: a tag and an environment by name.
   assert.deepEqual(buildRequest(batch, { tag: 'smoke', environmentName: 'staging' }).body, { tag: 'smoke', environmentName: 'staging' });
-  assert.match(tool.description, /Takes exactly one of `tag`, `story` and `all`\.$/);
+  assert.match(tool.description, /Takes exactly one of `tag`, `story`, `all` and `savedBatch`\.$/);
+  // A saved batch by name, alone (2026-12-12).
+  assert.deepEqual(buildRequest(batch, { savedBatch: 'Checkout flow' }).body, { savedBatch: 'Checkout flow' });
+  assert.throws(() => buildRequest(batch, { savedBatch: 'Checkout flow', tag: 'smoke' }), /exactly one of/);
 });
 
 test('get_batch carries each run\'s AI headline and cause when a summary is ready, and nothing otherwise', async () => {

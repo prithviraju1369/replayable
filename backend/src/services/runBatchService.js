@@ -280,6 +280,13 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
   const { rows: [from] } = await query('SELECT * FROM run_batches WHERE id = $1 AND org_id = COALESCE($2, default_org_id())', [batchId, orgId ?? null]);
   if (!from) throw refuse(404, 'NOT_FOUND', 'Batch not found');
   if (from.status === 'running') throw refuse(409, 'BATCH_RUNNING', 'This batch is still running. Wait until it has finished.');
+  // A saved batch runs in order: its tests start from one another, so it runs again whole.
+  if (from.saved_batch_id) {
+    const saved = await (await import('./savedBatchService.js')).get(from.org_id, from.saved_batch_id);
+    if (!saved) throw refuse(409, 'SAVED_BATCH_GONE', 'The saved batch this came from was deleted.');
+    const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis });
+    return { batchId: again.batchId, started: again.queued.length, skipped: again.skipped, whole: true };
+  }
   const { rows: failed } = await query(
     `SELECT r.session_id, r.environment_id, r.device_profile, r.viewport, r.grid, r.dataset_row_id, r.label, s.title, s.status, s.project_id, p.name AS project_name,
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
@@ -370,8 +377,8 @@ export async function maybeCompleteBatch(batchId) {
 
 export async function getRunBatch(id) {
   const { rows: [batch] } = await query(
-    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason,
-            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL) AS all_tests,
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason, b.saved_batch_id, b.saved_batch_name,
+            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             b.jira_bugs, b.jira_bugs_stopped, u.name AS jira_bugs_by_name
        FROM run_batches b LEFT JOIN users u ON u.id = (CASE WHEN b.jira_bugs->>'by' ~ '^[0-9a-f-]{36}$' THEN (b.jira_bugs->>'by')::uuid END) WHERE b.id = $1`,
     [id]
@@ -469,8 +476,8 @@ export async function listRunBatchesPage(orgId, { limit = undefined, before = un
   const size = batchPageLimit(limit);
   const cursor = decodeBatchCursor(before);
   const { rows } = await query(
-    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url,
-            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL) AS all_tests,
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.saved_batch_id, b.saved_batch_name,
+            (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             (SELECT array_agg(p.name ORDER BY p.name) FROM projects p WHERE p.id = ANY(b.project_ids)) AS project_names,
             to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
      FROM run_batches b
@@ -520,4 +527,90 @@ export async function addBatchCounts(batches) {
 
 export async function listRunBatches(orgId, limit = BATCH_PAGE_DEFAULT) {
   return (await listRunBatchesPage(orgId, { limit })).batches;
+}
+
+// A saved batch, started (services/savedBatchService.js, helpers and batch order part 4): each line
+// runs one test after another, each starting from what the one before it handed on (its sign-in and
+// remembered values); a test that fails skips the rest of its line (services/runOrderService.js).
+// Lines run side by side. A line that starts with a test that starts with a helper runs the helper
+// first, once for every line that needs it, as an ordinary batch does.
+export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requestedBy = null, fromComputer = null, device = DEFAULT_DEVICE, recordedSize = false, github = null, aiAnalysis = null, jiraBugs = null } = {}) {
+  const gh = sanitizeGithub(github);
+  const environment = saved.environment_id ? await environmentService.getEnvironmentById(saved.environment_id) : null;
+  const asRecorded = !environment;
+  const environmentName = environment ? environment.name : AS_RECORDED;
+  const ids = (saved.lines || []).flat();
+  if (!ids.length) throw Object.assign(new Error('This saved batch has no tests yet. Add tests to it first.'), { status: 400, code: 'EMPTY_BATCH' });
+  const { rows: tests } = await query(
+    `SELECT s.id, s.project_id, s.title, s.status, p.name AS project_name,
+            (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
+            (SELECT e.id FROM environments e WHERE e.id = s.default_environment_id AND e.org_id = p.org_id) AS own_environment_id,
+            (SELECT d.id FROM datasets d WHERE d.id = s.default_dataset_id AND d.org_id = p.org_id) AS own_dataset_id
+       FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1::uuid[]) AND p.org_id = COALESCE($2, default_org_id())`, [ids, orgId ?? null]);
+  const byId = new Map(tests.map(t => [t.id, t]));
+  const { rows: [batch] } = await query(
+    `INSERT INTO run_batches (environment_name, status, triggered_by, org_id, device_profile, github_repo, github_sha, github_ref, github_run_url, ai_analysis, jira_bugs, saved_batch_id, saved_batch_name)
+     VALUES ($1, 'running', $2, COALESCE($3, default_org_id()), $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+    [environmentName, triggeredBy || 'manual', orgId ?? null, device, gh?.repo || null, gh?.sha || null, gh?.ref || null, gh?.runUrl || null, aiAnalysis === true ? true : null, jiraBugs ? JSON.stringify(jiraBugs) : null, saved.id, saved.name]);
+  const skip = async (t, id, reason) => {
+    // A removed test has no row to name in the batch's list of what did not run: said in the answer only.
+    if (t) await query('INSERT INTO run_batch_skips (batch_id, session_id, session_title, project_name, reason) VALUES ($1, $2, $3, $4, $5)', [batch.id, t ? t.id : null, t ? t.title : 'A test that was removed', t ? t.project_name : null, reason]);
+    return { sessionId: id, reason };
+  };
+  const skipped = [], queued = [], helperQueue = [], runsToQueue = [];
+  const helperRuns = new Map();
+  for (const line of saved.lines || []) {
+    let before = null;
+    for (const [i, id] of line.entries()) {
+      const t = byId.get(id);
+      const reason = !t ? 'the test was removed' : t.status !== 'completed' ? 'the test is being recorded' : !(t.action_count > 0) ? 'session has no steps' : null;
+      if (reason) {
+        skipped.push(await skip(t, id, reason));
+        // What comes after it in its line would start without it.
+        for (const rest of line.slice(i + 1)) skipped.push(await skip(byId.get(rest), rest, `the test before it in its line (${t ? `“${t.title}”` : 'a removed test'}) could not run`));
+        break;
+      }
+      const environmentId = asRecorded ? t.own_environment_id || null : environment.id;
+      const last = i === line.length - 1;
+      let order = { handOn: !last, waitFor: before };
+      let withoutStep = null;
+      if (!before) {
+        const helper = t.action_count > 1 ? await runOrder.leadingHelper(t.id) : null;
+        if (helper) {
+          const key = `${helper.id}|${environmentId || ''}`;
+          if (!helperRuns.has(key)) {
+            const hr = await runService.createRun(helper.id, 'batch', environmentId, batch.id, device, null, { recordedSize });
+            helperRuns.set(key, hr);
+            helperQueue.push({ run: hr, session: { id: helper.id, project_id: t.project_id }, environmentId, order: { handOn: true } });
+          }
+          order = { handOn: !last, waitFor: helperRuns.get(key).id };
+          withoutStep = helper.stepId;
+        }
+      }
+      // A test with a dataset of its own runs once per row; only the last of a line may have one
+      // (savedBatchService checks it when the batch is saved): its rows start from the same test.
+      const rows = t.own_dataset_id && last ? (await datasetService.rowsForRun(t.own_dataset_id)).slice(0, MAX_ROWS_PER_RUN) : [null];
+      let made = null;
+      for (const row of rows.length ? rows : [null]) {
+        const run = await runService.createRun(t.id, 'batch', environmentId, batch.id, device, null, { recordedSize });
+        if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.identifier).slice(0, 200)]);
+        runsToQueue.push({ run, session: t, environmentId, datasetRowId: row?.id || null, order: order.handOn || order.waitFor ? order : null, withoutStep });
+        made ||= run;
+      }
+      queued.push(t.id);
+      before = made.id;
+    }
+  }
+  if (!runsToQueue.length) {
+    const failureReason = 'None of the tests of this saved batch could run: ' + [...new Set(skipped.map(s => s.reason))].join('; ') + '.';
+    await query(`UPDATE run_batches SET status = 'failed', completed_at = NOW(), failure_reason = $2 WHERE id = $1`, [batch.id, failureReason]);
+    return { batchId: batch.id, queued: [], skipped, status: 'failed', failureReason, environmentName };
+  }
+  runsToQueue.unshift(...helperQueue);
+  (async () => {
+    for (let i = 0; i < runsToQueue.length; i += CONCURRENCY_LIMIT) {
+      await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, withoutStep: r.withoutStep })));
+    }
+  })().catch(err => console.error('Saved batch failed to start:', err.message));
+  return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName, savedBatch: { id: saved.id, name: saved.name } };
 }

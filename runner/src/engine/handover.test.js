@@ -31,5 +31,17 @@ test('a run starts with what was handed on, for its own sites only', () => {
   assert.deepEqual(start.storageState.cookies.map(c => c.name), ['session', 'sid']);
   assert.deepEqual(start.values, { ORDER_ID: 'A-1' });
   assert.equal(startFrom(h, new Set(['other.org'])).storageState, null, 'another site gets no cookie');
-  assert.deepEqual(startFrom(null, new Set()), { storageState: null, values: {} });
+  assert.deepEqual(startFrom(null, new Set()), { storageState: null, values: {}, url: null });
+});
+
+test('the page a run ended on is handed on, for the tested sites only (a test recorded after a helper starts there)', () => {
+  const sites = new Set(['example.com']);
+  const h = takeHandover({ state: {}, remembered: {}, sites, url: 'https://shop.example.com/inventory.html?x=1' });
+  assert.equal(h.url, 'https://shop.example.com/inventory.html?x=1');
+  assert.equal(takeHandover({ state: {}, remembered: {}, sites, url: 'https://other.example.org/' }).url, undefined);
+  assert.equal(takeHandover({ state: {}, remembered: {}, sites, url: 'file:///etc/passwd' }).url, undefined);
+  assert.equal(takeHandover({ state: {}, remembered: {}, sites, url: 'about:blank' }).url, undefined);
+  assert.equal(startFrom(h, sites).url, 'https://shop.example.com/inventory.html?x=1');
+  assert.equal(startFrom(h, new Set(['example.org'])).url, null, 'never another site\'s page');
+  assert.equal(startFrom({ url: 'javascript:alert(1)' }, sites).url, null);
 });

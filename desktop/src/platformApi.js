@@ -95,6 +95,16 @@ export class PlatformApi {
     return this.call('GET', `/runs/notices?cloud=1${since ? `&since=${encodeURIComponent(since)}` : ''}`);
   }
 
+  // A saved batch (helpers and batch order, part 4), started by a schedule: its own tests, order and
+  // environment; the platform places its runs as it places any batch's. Answers the batch id.
+  async startSavedBatch(savedBatchId) {
+    return (await this.call('POST', '/runs/batch', { savedBatch: savedBatchId, triggeredBy: 'schedule' })).batchId || null;
+  }
+  async batchStatus(batchId) {
+    try { return (await this.call('GET', `/runs/batch/${encodeURIComponent(batchId)}`)).batch?.status || null; }
+    catch (err) { if (/not found|404/i.test(err.message)) return null; throw err; }
+  }
+
   // `scheduled`: a run a schedule started, which the server holds to plans with schedules.
   async triggerLocalRun(sessionId, { scheduled = false } = {}) {
     const { run } = await this.call('POST', `/sessions/${sessionId}/run`, { execution: 'local', triggeredBy: scheduled ? 'schedule' : 'desktop' });

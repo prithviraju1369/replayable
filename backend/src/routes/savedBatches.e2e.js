@@ -1,0 +1,147 @@
+// Saved batches (services/savedBatchService.js, helpers and batch order part 4), end to end against
+// the real database: what may be saved, starting one by name, each line in order with each test
+// starting from the one before, and the rest of a line skipped when one fails.
+
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'http';
+import { app } from '../app.js';
+import { query, closePool } from '../db/connection.js';
+import * as jobs from '../services/jobService.js';
+
+const server = http.createServer(app);
+await new Promise(r => server.listen(0, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const stamp = Date.now().toString(36);
+const emails = [];
+
+after(async () => {
+  await new Promise(r => server.close(r));
+  const { rows } = await query('SELECT id FROM users WHERE email = ANY($1)', [emails]);
+  const ids = rows.map(r => r.id);
+  const { rows: orgs } = await query('SELECT org_id FROM memberships WHERE user_id = ANY($1)', [ids]);
+  await query('DELETE FROM organizations WHERE id = ANY($1)', [orgs.map(o => o.org_id)]);
+  await query('DELETE FROM users WHERE id = ANY($1)', [ids]);
+  await closePool();
+});
+
+async function api(path, { method = 'GET', token, body, headers = {} } = {}) {
+  const res = await fetch(`${base}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data = {}; try { data = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: res.status, data, text };
+}
+async function workspace(name) {
+  const email = `e2e-saved-${name}-${stamp}@example.test`; emails.push(email);
+  const reg = await api('/auth/register', { method: 'POST', body: { email, password: 'a strong password', orgName: `${name} ${stamp}`, name: 'Owner' } });
+  assert.equal(reg.status, 201, reg.text);
+  const token = reg.data.token;
+  const projectId = (await api('/projects', { method: 'POST', token, body: { name } })).data.project.id;
+  const made = (await api('/orgs/current/api-keys', { method: 'POST', token, body: { name: 'PC', kind: 'worker' } })).data;
+  const key = made.token || made.key || made.apiKey?.token;
+  const pc = (await api('/workers/register', { method: 'POST', token: key, body: { name: `PC-${name}-${stamp}`, kind: 'local', hostname: 'pc', version: '1.1.43', capabilities: { engines: ['chromium'] } } })).data.worker;
+  return { token, projectId, key, pcId: pc.id };
+}
+const step = (sequence, actionType, extra = {}) => ({ sequence, actionType, url: 'https://shop.example.com/', locatorType: null, locatorValues: [], inputType: null, value: null, visualCheckData: null, capturedAt: Date.now() + sequence, ...extra });
+const use = (sequence, sessionId, title) => step(sequence, 'run-test', { url: null, value: JSON.stringify({ sessionId, title }) });
+async function newTest(ws, title, steps) {
+  const s = await api('/sessions', { method: 'POST', token: ws.token, body: { projectId: ws.projectId, title, metadata: { url: 'https://shop.example.com/' } } });
+  const id = s.data.session.id;
+  const put = await api(`/sessions/${id}/actions`, { method: 'PUT', token: ws.token, body: { actions: steps } });
+  assert.equal(put.status, 200, put.text);
+  await api(`/sessions/${id}/complete`, { method: 'PUT', token: ws.token, body: {} });
+  return id;
+}
+
+
+
+const A = await workspace('alpha');
+const env = (await api('/environments', { method: 'POST', token: A.token, body: { name: 'Shop' } })).data;
+const envId = (env.environment || env).id;
+const login = await newTest(A, 'Log in', [step(1, 'navigate', { url: 'https://shop.example.com/login' }), step(2, 'click', { locatorType: 'css', locatorValues: ['#go'] })]);
+await api(`/sessions/${login}`, { method: 'PATCH', token: A.token, body: { helper: true } });
+const order = await newTest(A, 'Makes an order', [use(1, login, 'Log in'), step(2, 'click', { locatorType: 'css', locatorValues: ['#buy'] })]);
+const pays = await newTest(A, 'Pays for it', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#pay'] })]);
+const ships = await newTest(A, 'Ships it', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#ship'] })]);
+const browses = await newTest(A, 'Browses', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#look'] })]);
+
+test('what may be saved: tests of this workspace, each once, a unique name', async () => {
+  const made = await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Checkout flow', environmentId: envId, lines: [[order, pays, ships], [browses]] } });
+  assert.equal(made.status, 201, made.text);
+  assert.deepEqual(made.data.savedBatch.tests.map(l => l.map(t => t.title)), [['Makes an order', 'Pays for it', 'Ships it'], ['Browses']]);
+  assert.equal(made.data.savedBatch.environment_name, 'Shop');
+  assert.equal((await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'checkout FLOW', lines: [] } })).status, 409);
+  const twice = await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Twice', lines: [[pays], [pays]] } });
+  assert.equal(twice.data.code, 'DUPLICATE_TEST');
+  const B = await workspace('beta');
+  const theirs = await newTest(B, 'Theirs', [step(1, 'navigate')]);
+  assert.equal((await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Other', lines: [[theirs]] } })).status, 404);
+  assert.equal((await api(`/saved-batches/${made.data.savedBatch.id}`, { token: B.token })).status, 404, 'another workspace does not see it');
+  // A test that runs once per row only at the end of its line.
+  const ds = (await api('/datasets', { method: 'POST', token: A.token, body: { name: 'Rows', columns: [{ name: 'ITEM' }] } })).data.dataset;
+  await query('UPDATE sessions SET default_dataset_id = $2 WHERE id = $1', [ships, ds.id]);
+  assert.equal((await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Rows first', lines: [[ships, pays]] } })).data.code, 'PER_ROW_NOT_LAST');
+  await query('UPDATE sessions SET default_dataset_id = NULL WHERE id = $1', [ships]);
+  const renamed = await api(`/saved-batches/${made.data.savedBatch.id}`, { method: 'PUT', token: A.token, body: { name: 'Checkout' } });
+  const { rows: logged } = await query("SELECT action FROM audit_events WHERE org_id = (SELECT org_id FROM projects WHERE id = $1) AND action LIKE 'saved_batch.%' ORDER BY created_at", [A.projectId]);
+  assert.deepEqual(logged.map(r => r.action), ['saved_batch.created', 'saved_batch.changed'], 'kept in the audit log');
+  assert.equal(renamed.data.savedBatch.name, 'Checkout');
+});
+
+const jobOf = async (runId) => (await query('SELECT status FROM jobs WHERE run_id = $1 ORDER BY created_at DESC LIMIT 1', [runId])).rows[0]?.status;
+const lease = async (runId) => { const l = await api(`/workers/${A.pcId}/lease`, { method: 'POST', token: A.key, body: { runId } }); return l.status === 200 ? { job: l.data.job, fence: { 'X-Job-Id': l.data.job.id, 'X-Job-Attempt': String(l.data.job.attempts) } } : null; };
+async function finish(l, status, values = null) {
+  const runId = l.job.run_id;
+  for (const a of l.job.payload.actions) await api(`/runs/${runId}/results`, { method: 'PUT', token: A.key, headers: l.fence, body: { result: { actionId: a.id, sequence: a.sequence, status: status === 'failed' ? 'failed' : 'passed' } } });
+  if (status === 'completed' && l.job.payload.handOn) await api(`/runs/${runId}/handover`, { method: 'PUT', token: A.key, headers: l.fence, body: { handover: { values: values || {}, cookies: [], origins: [] } } });
+  return api(`/runs/${runId}/status`, { method: 'PUT', token: A.key, headers: l.fence, body: { status } });
+}
+async function waitFor(fn, ms = 15000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise(r => setTimeout(r, 200)); } }
+
+test('started by name: each line in order, values passed on, the rest of a line skipped when one fails', async () => {
+  const started = await api('/runs/batch', { method: 'POST', token: A.token, body: { savedBatch: 'checkout', execution: 'local' } });
+  assert.equal(started.status, 201, started.text);
+  const batchId = started.data.batchId;
+  const runs = await waitFor(async () => { const { rows } = await query('SELECT r.id, s.title, r.hand_on, r.handover_from FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1', [batchId]); return rows.length === 5 && (await Promise.all(rows.map(r => jobOf(r.id)))).every(Boolean) ? rows : null; });
+  const by = Object.fromEntries(runs.map(r => [r.title, r]));
+  assert.equal(by['Makes an order'].handover_from, by['Log in'].id, 'the line starts after its helper');
+  assert.equal(by['Pays for it'].handover_from, by['Makes an order'].id);
+  assert.equal(by['Ships it'].handover_from, by['Pays for it'].id);
+  assert.deepEqual([by['Log in'].hand_on, by['Makes an order'].hand_on, by['Pays for it'].hand_on, by['Ships it'].hand_on, by.Browses.hand_on], [true, true, true, false, false]);
+  assert.deepEqual(await Promise.all(['Log in', 'Makes an order', 'Pays for it', 'Ships it', 'Browses'].map(t => jobOf(by[t].id))), ['queued', 'waiting', 'waiting', 'waiting', 'queued']);
+
+  await finish(await lease(by['Log in'].id), 'completed', { USER: 'u1' });
+  const o = await lease(by['Makes an order'].id);
+  assert.deepEqual(o.job.payload.handover.values, { USER: 'u1' });
+  await finish(o, 'completed', { USER: 'u1', ORDER_ID: 'ORD-9' });
+  const p = await lease(by['Pays for it'].id);
+  assert.deepEqual(p.job.payload.handover.values, { USER: 'u1', ORDER_ID: 'ORD-9' }, 'what the order test remembered reaches the next test');
+  await finish(p, 'failed');
+  const shipped = (await query('SELECT status, failure_reason FROM runs WHERE id = $1', [by['Ships it'].id])).rows[0];
+  assert.equal(shipped.status, 'skipped');
+  assert.match(shipped.failure_reason, /“Pays for it” did not pass/);
+  await finish(await lease(by.Browses.id), 'completed');
+  const batch = (await api(`/runs/batch/${batchId}`, { token: A.token })).data;
+  const b = batch.batch || batch;
+  assert.equal(b.status, 'failed');
+  assert.equal(b.saved_batch_name, 'Checkout');
+  // Run again: the whole saved batch, in its order.
+  const again = await api(`/runs/batch/${batchId}/rerun-failed`, { method: 'POST', token: A.token, body: {} });
+  assert.equal(again.status, 201, again.text);
+  assert.equal(again.data.whole, true);
+  const n = await waitFor(async () => { const { rows } = await query('SELECT COUNT(*)::int AS n FROM runs WHERE batch_id = $1', [again.data.batchId]); return rows[0].n === 5 ? 5 : null; });
+  assert.equal(n, 5);
+  await query("UPDATE runs SET status = 'failed' WHERE batch_id = $1", [again.data.batchId]);
+});
+
+test('a pipeline key starts it by name; a name that is not one is said', async () => {
+  const ci = (await api('/orgs/current/api-keys', { method: 'POST', token: A.token, body: { name: 'ci', kind: 'ci' } })).data.token;
+  const nope = await api('/runs/batch', { method: 'POST', token: ci, body: { savedBatch: 'No such batch' } });
+  assert.equal(nope.status, 404);
+  assert.equal(nope.data.code, 'SAVED_BATCH_NOT_FOUND');
+  assert.equal((await api('/runs/batch', { method: 'POST', token: ci, body: { savedBatch: 'Checkout', tag: 'x' } })).status, 400);
+  const ok = await api('/runs/batch', { method: 'POST', token: ci, body: { savedBatch: 'Checkout' } });
+  assert.equal(ok.status, 201, ok.text);
+  await waitFor(async () => (await query('SELECT COUNT(*)::int AS n FROM runs WHERE batch_id = $1', [ok.data.batchId])).rows[0].n === 5);
+  await query("UPDATE runs SET status = 'failed' WHERE batch_id = $1", [ok.data.batchId]);
+});

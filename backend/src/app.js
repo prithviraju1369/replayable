@@ -15,6 +15,7 @@ import zephyrRoutes from './routes/zephyr.js';
 import traceabilityRoutes from './routes/traceability.js';
 import environmentRoutes from './routes/environments.js';
 import datasetRoutes from './routes/datasets.js';
+import savedBatchRoutes from './routes/savedBatches.js';
 import dynamicPlaceholderRoutes from './routes/dynamicPlaceholders.js';
 import copyStepsRoutes from './routes/copySteps.js';
 import figmaProxyRoutes from './routes/figmaProxy.js';
@@ -237,6 +238,7 @@ app.use('/api/zephyr', zephyrRoutes);           // results to Zephyr; never its 
 app.use('/api', traceabilityRoutes);               // stories, test cases, bugs; the JUnit file of a run
 app.use('/api/environments', environmentRoutes);
 app.use('/api/datasets', datasetRoutes);
+app.use('/api/saved-batches', savedBatchRoutes);
 app.use('/api/dynamic-placeholders', dynamicPlaceholderRoutes);   // values a workspace defines once ({{CHECK_IN}})
 app.use('/api/projects/:projectId/figma', figmaProxyRoutes);
 app.use('/api', exportImportRoutes);

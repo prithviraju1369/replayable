@@ -152,3 +152,14 @@ test('runBatch: --junit writes the results, and a build without them is not gree
   assert.equal(await run(answers({ ok: false, error: 'Batch not found' })), 1); assert.equal(wrote.length, 2);
   assert.equal(await run(answers({ ok: true, junit: 'x' }), () => { throw new Error('EACCES'); }), 1);
 });
+
+test('a saved batch by name: only its name is sent', async () => {
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    sent.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (init?.method === 'POST') return new Response(JSON.stringify({ ok: true, batchId: 'b1', queued: ['t1'], skipped: [] }), { status: 201 });
+    return new Response(JSON.stringify({ ok: true, batch: { id: 'b1', status: 'completed', passed: 1, failed: 0, total: 1 }, runs: [{ status: 'completed' }], skipped: [] }), { status: 200 });
+  };
+  await runBatch({ apiUrl: 'http://x', apiKey: 'k', savedBatch: 'Checkout flow', pollIntervalMs: 1, fetchImpl });
+  assert.deepEqual(sent[0].body, { savedBatch: 'Checkout flow' });
+});

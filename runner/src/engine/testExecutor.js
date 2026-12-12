@@ -661,6 +661,14 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     const watch = createWatch({ failWhen, loads, pageErrors, dialogs });
     // The steps this run does: what looks ahead (a dialog's answer, the pause before a check) never sees a step that is turned off.
     const live = withoutTurnedOff(actions);
+    // A test that starts from the run before it (handover.js) and does not begin with "Go to" was
+    // recorded where that run ended (after a helper): its page is opened first. Failing to open it
+    // fails nothing by itself; the first step then says what it could not find.
+    const handedPage = job.handover && !grid ? startFrom(job.handover, ownSites).url : null;
+    if (handedPage && live[0]?.action_type !== 'navigate') {
+      console.log(`[run ${runId}] opens the page the run before it ended on: ${handedPage.split('?')[0]}`);
+      await page.goto(handedPage, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {});
+    }
     for (let stepIndex = 0; stepIndex < actions.length; stepIndex++) {
       const action = Object.keys(remembered).length ? substituteVariables([actions[stepIndex]], remembered)[0] : actions[stepIndex];
       throwIfAborted();
@@ -964,7 +972,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     if (job.handOn && !hasFailure && !grid && !sessionEnded && hung == null && typeof report.handover === 'function') {
       try {
         const state = await context.storageState();
-        await report.handover(runId, takeHandover({ state, remembered, sites: ownSites }));
+        await report.handover(runId, takeHandover({ state, remembered, sites: ownSites, url: page?.url?.() }));
       } catch (err) {
         if (isStale(err)) throw err;
         hasFailure = true;

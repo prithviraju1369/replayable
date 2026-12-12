@@ -1,7 +1,7 @@
 import { screenshotKeeping } from '../lib/screenshots';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { apiFetch } from '../lib/api';
+import { apiFetch, listSavedBatches, runSavedBatch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { desktop, useDesktopStatus, scheduleLabel, type DesktopSchedule } from '../lib/desktop';
 import { DateTime } from '../ui/format';
@@ -11,6 +11,12 @@ import { ScheduleJiraBugs } from './ScheduleJiraBugs';
 import { DESKTOP_DOWNLOAD_URL } from '../lib/links';
 import { jiraScheduleAsks, useJira, type JiraScheduleAsk } from '../lib/jira';
 import { BROWSER_NAMES, ENGINE_SMALL_PRINT } from '../lib/browserNames';
+
+const atLeast = (v: string, min: string) => {
+  const a = String(v || '').split('.').map(Number), b = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
+  return true;
+};
 
 // Shown on the "Where tests run" page (route /workers) only inside the desktop app: whether
 // this computer is ready to run tests, what it is running, the schedules kept on it, and its
@@ -44,6 +50,8 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   const [busy, setBusy] = useState(false);
   const [sessions, setSessions] = useState<{ id: string; title: string; project: string }[]>([]);
   const [pickSession, setPickSession] = useState('');
+  // Saved batches can be scheduled from app 1.1.43 (an older app would start them as a test).
+  const [savedBatches, setSavedBatches] = useState<{ id: string; name: string }[]>([]);
   const [pickEvery, setPickEvery] = useState<string>(DAILY);
   const [pickTime, setPickTime] = useState('09:00');
   const [proxy, setProxy] = useState('');
@@ -61,6 +69,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
           for (const x of r.sessions) if (x.status === 'completed') all.push({ id: x.id, title: x.title, project: p.name });
         }
         setSessions(all);
+        listSavedBatches().then(r => setSavedBatches(r.savedBatches.map(b => ({ id: b.id, name: b.name })))).catch(() => {});
         if (!pickSession && all[0]) setPickSession(all[0].id);
       } catch { /* the schedules form just stays empty */ }
     })();
@@ -75,6 +84,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   const canShowBrowser = typeof w.showBrowser === 'boolean';
   const canNotify = typeof w.runNotices === 'boolean';   // desktop app 1.1.22 and later
   const canDaily = canShowBrowser;   // time-of-day schedules arrived in the same version
+  const canSavedBatches = !!s && atLeast(s.version, '1.1.43');
 
   async function toggle() {
     setBusy(true);
@@ -89,11 +99,12 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   }
 
   async function addSchedule() {
-    const x = sessions.find(v => v.id === pickSession); if (!x) return;
+    const batch = pickSession.startsWith('batch:') ? savedBatches.find(b => `batch:${b.id}` === pickSession) : null;
+    const x = batch ? { id: batch.id, title: batch.name, project: 'Saved batch' } : sessions.find(v => v.id === pickSession); if (!x) return;
     const daily = canDaily && pickEvery === DAILY;
     if (daily && !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickTime)) { toast.error('Choose a time of day'); return; }
     const first = s!.schedules.length === 0;
-    const schedule: DesktopSchedule = { id: String(Date.now()), sessionId: x.id, title: `${x.project} / ${x.title}`, everyMinutes: daily ? 1440 : Number(pickEvery) || 60, ...(daily ? { atTime: pickTime } : {}), createdAt: new Date().toISOString(), enabled: true };
+    const schedule: DesktopSchedule = { id: String(Date.now()), sessionId: x.id, ...(batch ? { kind: 'saved-batch' as const } : {}), title: `${x.project} / ${x.title}`, everyMinutes: daily ? 1440 : Number(pickEvery) || 60, ...(daily ? { atTime: pickTime } : {}), createdAt: new Date().toISOString(), enabled: true };
     const r = await d!.setSchedules([...s!.schedules, schedule]);
     if (!r.ok) { toast.error(r.error || 'Could not save'); return; }
     // Schedules stop when the app is not running: with the first one, offer to start it with the computer.
@@ -105,7 +116,11 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   async function removeSchedule(id: string) {
     const r = await d!.setSchedules(s!.schedules.filter(x => x.id !== id)); if (!r.ok) toast.error(r.error || 'Could not save');
   }
-  async function runNow(sessionId: string) {
+  async function runNow(sessionId: string, kind?: string) {
+    if (kind === 'saved-batch') {
+      try { await runSavedBatch(sessionId); toast.success('The saved batch has started'); } catch (err: any) { toast.error(err.message || 'Could not start'); }
+      return;
+    }
     const r = await d!.runNow(sessionId); if (!r.ok) toast.error(r.error || 'Could not start'); else toast.success('Run queued for this computer');
   }
 
@@ -171,7 +186,12 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Run</span>
             <Select value={pickSession} onChange={e => setPickSession(e.target.value)} className="max-w-xs" aria-label="Test to schedule">
-              {sessions.map(x => <option key={x.id} value={x.id}>{x.project} / {x.title}</option>)}
+              {savedBatches.length > 0 && canSavedBatches ? (
+                <>
+                  <optgroup label="Saved batches">{savedBatches.map(b => <option key={b.id} value={`batch:${b.id}`}>{b.name}</option>)}</optgroup>
+                  <optgroup label="Tests">{sessions.map(x => <option key={x.id} value={x.id}>{x.project} / {x.title}</option>)}</optgroup>
+                </>
+              ) : sessions.map(x => <option key={x.id} value={x.id}>{x.project} / {x.title}</option>)}
             </Select>
             <Select value={canDaily ? pickEvery : (pickEvery === DAILY ? '60' : pickEvery)} onChange={e => setPickEvery(e.target.value)} aria-label="How often">
               {canDaily && <option value={DAILY}>Every day at</option>}
@@ -190,7 +210,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
             <tbody>
               {s.schedules.map(x => (
                 <tr key={x.id} className="border-t">
-                  <td className="px-3 py-2">{x.title}<ScheduleJiraBugs sessionId={x.sessionId} ask={bugAsks.get(x.sessionId) || null} onChange={a => setBugAsk(x.sessionId, a)} /></td>
+                  <td className="px-3 py-2">{x.title}{x.kind !== 'saved-batch' && <ScheduleJiraBugs sessionId={x.sessionId} ask={bugAsks.get(x.sessionId) || null} onChange={a => setBugAsk(x.sessionId, a)} />}</td>
                   <td className="px-3 py-2 text-muted">{scheduleLabel(x)}</td>
                   <td className="px-3 py-2 text-muted">
                     {s.session?.needsSignIn ? 'Not until you sign in again'
@@ -206,7 +226,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
                     )}
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
-                    <button className="text-brand-600 hover:underline mr-3" onClick={() => runNow(x.sessionId)}>Run now</button>
+                    <button className="text-brand-600 hover:underline mr-3" onClick={() => runNow(x.sessionId, x.kind)}>Run now</button>
                     <button className="text-danger-fg hover:underline" onClick={() => removeSchedule(x.id)}>Remove</button>
                   </td>
                 </tr>

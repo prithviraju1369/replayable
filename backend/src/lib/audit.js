@@ -73,6 +73,9 @@ export const ACTIONS = {
   'settings.browserstack_saved': { group: 'Settings', label: 'BrowserStack account saved', fields: {}, say: () => 'Saved the BrowserStack account' },
   'settings.browserstack_removed': { group: 'Settings', label: 'BrowserStack account removed', fields: {}, say: () => 'Removed the BrowserStack account' },
 
+  'saved_batch.created': { group: 'Projects and tests', label: 'Saved batch created', fields: {}, say: (e) => `Saved the batch ${named(e, '')}`.trim() },
+  'saved_batch.changed': { group: 'Projects and tests', label: 'Saved batch changed', fields: {}, say: (e) => `Changed the saved batch ${named(e, '')}`.trim() },
+  'saved_batch.deleted': { group: 'Projects and tests', label: 'Saved batch deleted', fields: {}, say: (e) => `Deleted the saved batch ${named(e, '')}`.trim() },
   'project.created': { group: 'Projects and tests', label: 'Project created', fields: {}, say: (e) => `Created the project ${named(e, '')}`.trim() },
   'project.renamed': { group: 'Projects and tests', label: 'Project renamed', fields: { from: 's', to: 's' }, say: (e) => (e.details.from ? `Renamed the project "${e.details.from}" to ${named(e, 'a new name')}` : `Renamed the project ${named(e, '')}`) },
   'project.deleted': { group: 'Projects and tests', label: 'Project deleted', fields: { tests: 'n' },

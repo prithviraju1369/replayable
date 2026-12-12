@@ -8,6 +8,7 @@ import { DateTime } from '../ui/format';
 import { jiraBugSpaces, jiraBugTypes, jiraPlans, jiraScopeLabel, useJira, type JiraPlans } from '../lib/jira';
 import { Button, StatusBadge, Page, PageHeader, Select, Field, Segmented, Callout, usePageTitle, Table, THead, TH, TR, TD, ListToolbar, Pager, usePaging } from '../ui';
 
+import { SavedBatches } from '../components/SavedBatches';
 import { engineName, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
 type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed';
@@ -207,7 +208,7 @@ export function Batches() {
   }
 
   function matchLabel(batch: RunBatchSummary) {
-    return `${batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'}${batch.triggered_by === 'rerun' ? ' (the failed ones again)' : ''}`;
+    return `${batch.saved_batch_name ? `Saved batch: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'}${batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' (again)' : ' (the failed ones again)') : ''}`;
   }
 
   const visibleBatches = useMemo(() => {
@@ -233,6 +234,8 @@ export function Batches() {
   return (
     <Page width="narrow">
       <PageHeader title="Batches" meta="Run several tests together and get one result for all of them." />
+
+      <SavedBatches environments={environments} />
 
       <section aria-label="New batch" data-testid="batch-form" className="mb-8 p-4 border border-line rounded-md bg-card">
         <h2 className="text-sm font-semibold text-ink">New batch</h2>

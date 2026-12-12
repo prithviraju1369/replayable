@@ -32,15 +32,22 @@ export function valuesToHand(remembered) {
   return out;
 }
 
-/** What a run hands on at its end. */
-export function takeHandover({ state, remembered, sites }) {
-  return { values: valuesToHand(remembered), ...stateForSites(state, sites) };
+// The page a run ended on, when it is a web page of the tested sites.
+function pageOf(url, sites) {
+  try { const u = new URL(String(url)); return /^https?:$/.test(u.protocol) && sites.has(siteOf(u.hostname)) ? u.href.slice(0, 2048) : null; } catch { return null; }
+}
+
+/** What a run hands on at its end: also the page it ended on (`url`), which the next test opens
+ * first when it does not start with "Go to" (a test recorded after a helper starts where it ended). */
+export function takeHandover({ state, remembered, sites, url = null }) {
+  const page = url ? pageOf(url, sites) : null;
+  return { values: valuesToHand(remembered), ...stateForSites(state, sites), ...(page ? { url: page } : {}) };
 }
 
 /** What a run starts with, from what the run before it handed on: the context's storageState
  * (only the sites of this test) and the values to put into its steps. */
 export function startFrom(handover, sites) {
-  if (!handover || typeof handover !== 'object') return { storageState: null, values: {} };
+  if (!handover || typeof handover !== 'object') return { storageState: null, values: {}, url: null };
   const state = stateForSites(handover, sites);
-  return { storageState: state.cookies.length || state.origins.length ? state : null, values: valuesToHand(handover.values) };
+  return { storageState: state.cookies.length || state.origins.length ? state : null, values: valuesToHand(handover.values), url: handover.url ? pageOf(handover.url, sites) : null };
 }
