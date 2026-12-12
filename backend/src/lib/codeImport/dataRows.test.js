@@ -16,7 +16,7 @@ test('a test run once per row becomes one test and its rows, where every row com
   assert.equal(d.title, 'Signs in as <user>');
   assert.deepEqual(d.data.columns.map(c => c.name), ['USER', 'ITEM']);
   assert.deepEqual(d.data.rows.map(r => r.values), [{ USER: 'standard_user', ITEM: 'Backpack' }, { USER: 'performance_glitch_user', ITEM: 'Bike Light' }]);
-  assert.deepEqual(d.data.rows.map(r => r.label), ['std', 'perf']);
+  assert.deepEqual(d.data.rows.map(r => r.label), ['standard_user', 'performance_glitch_user'], 'no name: the first value a step uses');
   assert.match(JSON.stringify(d.steps), /\{\{USER\}\}/);
   const tests = testsWithData(doc);
   assert.equal(tests.length, 1);

@@ -17,7 +17,8 @@ const RESERVED = /^(?:HEADER_.*|PROXY_URL|BASE_URL|BROWSER_.*|REPEAT_NUMBER|IDEN
 // a number or a list, a column in a condition by a value or a comparison of values, a row wrong on
 // purpose: the test stays one test per row. null where it does; else
 // { key, title, tags, from, retries, expectedToFail, steps, data: { columns: [{ name, column }], rows: [{ id, label, values }] } }.
-const ROW_LABEL = (row, i) => String(row.name ?? row.title ?? row.case ?? row.id ?? `Row ${i + 1}`).replace(/\s+/g, ' ').trim().slice(0, 200) || `Row ${i + 1}`;
+// What a person sees of a row: its name in the code, else the first value a step uses, else its id.
+const ROW_LABEL = (row, i, values = {}) => String(row.name ?? row.title ?? row.case ?? Object.values(values)[0] ?? row.id ?? `Row ${i + 1}`).replace(/\s+/g, ' ').trim().slice(0, 200) || `Row ${i + 1}`;
 const asColumn = (k) => { let n = String(k).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, ''); if (/^[0-9]/.test(n)) n = `COL_${n}`; return n; };
 const PUT_NAME = /\{\{\s*([A-Z][A-Z0-9_]*)\s*\}\}/g;
 function putRow(v, values) {
@@ -67,7 +68,7 @@ export function asDataTest(doc, t, settingNames = new Set()) {
     try { mine = expand(t.steps, whole, row, 0, [], newCounter()); } catch { return null; }
     if (stable(putRow(steps, values)) !== stable(mine)) return null;
     // What the person sees of a row: its name in the code, else its place.
-    let label = ROW_LABEL(row, i);
+    let label = ROW_LABEL(row, i, values);
     if (labels.has(label)) label = `Row ${i + 1}`;
     if (labels.has(label)) return null;
     labels.add(label);
