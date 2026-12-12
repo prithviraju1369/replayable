@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import { testsOf, isCheck, countChecks, countConditional, locatorWords, locatorCode, newCounter, spend, stable, SECRET_FIELD, sentAsForm, termsOf, runMakesUp, madeUpName, VALUE_CONDITIONS } from './format.js';
 import { written, toCss } from './written.js';
+import { testsWithData } from './dataRows.js';
 import { rewriteNetworkAnchors } from '../../services/networkAnchors.js';
 import { markOf } from '../expectedFailure.js';
 import { MAY_BE_ERROR_PAGE, mayBeErrorPage } from '../failWhen.js';
@@ -189,7 +190,10 @@ const lost = (why) => Object.assign(new Error(why), { lost: true });
 // ── One test's steps ─────────────────────────────────────────────────────────
 
 // The neutral steps of a test (written out) → { rows, lost: [{ what, where, why, check }] }.
-export function compileSteps(steps, { habits, settings = {}, counter = newCounter() }) {
+// `asNames`: settings that stay {{NAME}} in the steps, for the environment of the import to give at
+// run time (services/codeImportService.js); their values are still written in where the import has to
+// know the number now: a comparison of values, a condition by a value.
+export function compileSteps(steps, { habits, settings = {}, asNames = null, counter = newCounter() }) {
   const out = [];
   const gone = [];
   // Until the test's first page: a storage step waits for it (runner engine/browserSteps.js openWithKept).
@@ -198,22 +202,22 @@ export function compileSteps(steps, { habits, settings = {}, counter = newCounte
   // A plain setting with a value is written into the step: an address becomes the address
   // people see, and an environment's BASE_URL still moves it (lib/variables.js rewriteBaseUrl).
   // A secret, or one nobody has given a value for, stays {{NAME}}.
-  const put = (v) => {
+  const put = (v, whole = false) => {
     if (typeof v === 'string') {
       if (!v.includes('{{')) return v;
       // Spent like what a parameter writes into a step (format.js): a text has a longest length,
       // and so has all that is written of a file.
       let size = v.length;
       return spend(counter, v.replace(NAME_IN, (all, name, at) => {
-        if (!has(settings, name) || settings[name] == null) return all;
+        if (!has(settings, name) || settings[name] == null || (!whole && asNames && asNames.has(name))) return all;
         const value = String(settings[name]);
         if ((size += value.length) > 1e6) throw new Error('a text in it is too long once its settings are written in');
         // "https://shop.test/" + "/cart": one slash where the two meet.
         return value.endsWith('/') && v[at + all.length] === '/' && /^https?:\/\//.test(value) ? value.slice(0, -1) : value;
       }));
     }
-    if (Array.isArray(v)) return v.map(put);
-    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x)]));
+    if (Array.isArray(v)) return v.map(x => put(x, whole));
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x, whole)]));
     return v;
   };
   const sourceOf = (s) => (s.src == null ? [] : [].concat(s.src).slice(0, 6));
@@ -479,7 +483,7 @@ export function compileSteps(steps, { habits, settings = {}, counter = newCounte
   const walk = (list, depth) => {
     for (const raw of list) {
       const { steps: inside, pieces, ...own } = raw;
-      const s = put(own);
+      const s = put(own, has(own, 'ifValue') || own.check === 'remembered');
       if (Array.isArray(inside)) {
         if (depth >= 3) { for (const x of flat(inside)) drop(x, 'it is inside more than three conditions'); continue; }
         // The value keeps its name ({{MADE_STATUS}}): the run fills it in, no setting is written into it.
@@ -614,16 +618,19 @@ function sharedTitle(piece, all) {
  *         the code expects to fail has every step written out, each with the known fault (`marked`).
  * shared: [{ key, title, rows, checks, needs, usedBy }]
  */
-export function compileFile(doc, { settings = {}, share = true } = {}) {
+//   asNames    settings left as {{NAME}} for an environment to give (compileSteps)
+//   rowsAsData a test the code runs once per row becomes one test and its rows (`data`), where that is
+//              provably the same (format.js asDataTest)
+export function compileFile(doc, { settings = {}, share = true, asNames = null, rowsAsData = false } = {}) {
   const habits = habitsOf(doc.source?.framework, { habits: habitsIn(doc) });
   // (A setting named like a value a run makes up is still the person's to give.)
   const declared = { settings: (doc.settings || []).map(s => s && s.name).filter(n => typeof n === 'string') };
   const counter = newCounter();
-  const tests = testsOf(doc).map((t) => {
-    const { rows, lost: gone } = compileSteps(t.steps, { habits, settings, counter });
+  const tests = (rowsAsData ? testsWithData(doc) : testsOf(doc)).map((t) => {
+    const { rows, lost: gone } = compileSteps(t.steps, { habits, settings, asNames, counter });
     // (How often a failed run is tried again, and what the page doing wrong by itself fails, are the
     // test's, not its steps': in no fingerprint.)
-    return { key: t.key, title: t.title, tags: t.tags.map(x => x.replace(/^@/, '')).filter(Boolean), from: t.from, retries: t.retries, failWhen: failWhenOf(habits, t.steps), expectedToFail: t.expectedToFail, rows, lost: gone, checks: countChecks(t.steps) - gone.filter(g => g.check).length, conditional: countConditional(t.steps) };
+    return { key: t.key, title: t.title, tags: t.tags.map(x => x.replace(/^@/, '')).filter(Boolean), from: t.from, retries: t.retries, failWhen: failWhenOf(habits, t.steps), expectedToFail: t.expectedToFail, rows, lost: gone, checks: countChecks(t.steps) - gone.filter(g => g.check).length, conditional: countConditional(t.steps), ...(t.data ? { data: t.data } : {}) };
   });
   // A test the code expects to fail runs none of the steps other tests share: its own carry the known
   // fault (below), and a shared test stays what the others run. Which steps are shared is decided over all

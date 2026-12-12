@@ -136,8 +136,10 @@ export interface CodeImportPreview {
   sites: string[];
   suggestedName: string | null;
   source: { framework: string | null; language: string | null; part: string | null };
-  tests: { key: string; title: string; tags: string[]; from: { file: string; test: string }[]; /** how many more times a failed run is tried, as the code says (null: the file says nothing) */ retries?: number | null; /** "Fail a step when the page…" before and after, where the upload changes it (only of tests whose steps it writes) */ failWhen?: { before: Partial<Record<'errorPage' | 'scriptError' | 'question', boolean>> | null; after: Partial<Record<'errorPage' | 'scriptError' | 'question', boolean>> | null }; steps: number; checks: number; conditional: number; /** checks it had when it was brought over before */ before: number | null; fewer: boolean; noChecks: boolean; lost: CodeLost[]; status: CodeTestStatus; id: string | null; uses: string[] }[];
+  tests: { key: string; title: string; tags: string[]; from: { file: string; test: string }[]; /** how many more times a failed run is tried, as the code says (null: the file says nothing) */ retries?: number | null; /** "Fail a step when the page…" before and after, where the upload changes it (only of tests whose steps it writes) */ failWhen?: { before: Partial<Record<'errorPage' | 'scriptError' | 'question', boolean>> | null; after: Partial<Record<'errorPage' | 'scriptError' | 'question', boolean>> | null }; steps: number; checks: number; conditional: number; /** checks it had when it was brought over before */ before: number | null; fewer: boolean; noChecks: boolean; lost: CodeLost[]; status: CodeTestStatus; id: string | null; uses: string[]; /** one test run once for each row of the code's data, its rows in a dataset of its own */ data?: { rows: number; columns: string[]; labels: string[] } }[];
   shared: { key: string; title: string; steps: number; usedBy: number; status: CodeTestStatus; id: string | null }[];
+  /** the environment the plain settings go into, the tests' default (existing: the import has it already) */
+  environment: { name: string; existing: boolean } | null;
   values: { name: string; secret: boolean; about: string | null; value: string | null; inFile: string | null; tests: number; stored: boolean }[];
   notConverted: CodeNotConverted[];
   account: CodeAccount | null;
@@ -151,15 +153,17 @@ export interface CodeImportPreview {
   saidShared: Record<string, CodeSaidStep[]>;
   gone: { id: string; title: string }[];
 }
-export interface CodeImportResult { project: { id: string; name: string }; added: { id: string; title: string; shared: boolean }[]; updated: { id: string; title: string; shared: boolean }[]; kept: { id: string; title: string; shared: boolean }[]; same: { id: string; title: string; shared: boolean }[]; gone: { id: string; title: string }[]; missing: { name: string; tests: number }[] }
+export interface CodeImportResult { project: { id: string; name: string }; added: { id: string; title: string; shared: boolean }[]; updated: { id: string; title: string; shared: boolean }[]; kept: { id: string; title: string; shared: boolean }[]; same: { id: string; title: string; shared: boolean }[]; gone: { id: string; title: string }[]; missing: { name: string; tests: number }[]; environment?: { id: string; name: string; created: boolean; added: string[]; changed: string[]; kept: string[] } | null; datasets?: { testId: string; title: string; id: string; name: string; created: boolean; rows: number }[] }
 export interface CodeImportStatus {
   project: { id: string; name: string };
   createdAt: string; updatedAt: string;
-  tests: { id: string; key: string; title: string; shared: boolean; usedBy: number | null; from: { file: string; test: string }[]; part: string | null; steps: number; unread: number; checks: number; lost: CodeLost[]; running: boolean; waiting: boolean; lastRun: { id: string; status: 'completed' | 'failed'; at: string | null; noChecks: boolean; outdated: boolean; /** it passed on a known fault */ knownFault?: import('./lib/knownFault').RunKnownFault } | null }[];
+  tests: { id: string; key: string; title: string; shared: boolean; usedBy: number | null; from: { file: string; test: string }[]; part: string | null; steps: number; unread: number; checks: number; lost: CodeLost[]; running: boolean; waiting: boolean; lastRun: { id: string; status: 'completed' | 'failed'; at: string | null; noChecks: boolean; outdated: boolean; /** it passed on a known fault */ knownFault?: import('./lib/knownFault').RunKnownFault } | null; /** its own dataset: it runs once per row */ dataset?: { id: string; name: string; rows: number } }[];
   parts: { name: string | null; at: string; framework: string | null; language: string | null; account: CodeAccount | null; notConverted: CodeNotConverted[]; gone: { id: string; title: string }[]; result: { added: number; updated: number; kept: number; same: number; shared: number; names: { updated: { id: string; title: string }[]; kept: { id: string; title: string }[] }; fewer?: { id: string; title: string; before: number; now: number }[] } | null; tests: number }[];
   values: { name: string; value: string | null }[];
   missing: { name: string; tests: number }[];
   names: string[];
+  /** the environment of the import: its plain settings, the tests' default */
+  environment?: { id: string; name: string } | null;
 }
 
 export interface LineageEntry {

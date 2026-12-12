@@ -142,6 +142,7 @@ export function ProjectFromCode() {
                   <span className="min-w-0 flex-1 basis-64">
                     <Link to={`/tests/${t.id}`} className="font-medium text-ink hover:text-brand-700 break-words">{t.title}</Link>
                     {t.from[0] && <span className="block text-xs text-subtle font-mono break-all">{t.from[0].file}</span>}
+                    {t.dataset && <span className="block text-xs text-muted">Runs once for each row of <Link to={`/datasets?id=${t.dataset.id}`} className="underline">{t.dataset.name}</Link> ({count(t.dataset.rows, 'row')})</span>}
                   </span>
                   <span className="text-xs text-muted tabular-nums whitespace-nowrap">{count(t.checks, 'check')}</span>
                   {t.lastRun && !t.running ? <Link to={`/runs/${t.lastRun.id}/results`} className="hover:underline text-xs whitespace-nowrap"><Badge tone={SHOWN[s].tone} title={s === 'nothing' ? NOTHING_CHECKED_WHY : s === 'knownFault' ? knownFaultWhy({ known_fault: t.lastRun.knownFault }) : undefined}>{SHOWN[s].label}</Badge>{s !== 'changed' && <span className="text-subtle"> <DateTime value={t.lastRun.at} /></span>}</Link> : <Badge tone={SHOWN[s].tone}>{SHOWN[s].label}</Badge>}
@@ -157,7 +158,8 @@ export function ProjectFromCode() {
       {!viewOnly && (asked.length > 0 || data.names.length > 0) && (
         <Section title="Values your tests use" description="Passwords and other secret values, kept encrypted. A value is used by every test of this project that came from code." actions={!changing && data.names.length > 0 ? <Button variant="secondary" size="sm" onClick={() => setChanging(true)}>Change a value</Button> : undefined}>
           <div className="space-y-3">
-            {data.values.length > 0 && <p className="text-sm text-muted break-words">Written into the steps: {data.values.map(v => `${v.name} ${v.value ?? ''}`).join(' · ')}. Change {data.values.length === 1 ? 'it' : 'them'} when you upload the file again.</p>}
+            {data.environment ? <p className="text-sm text-muted break-words">The other values are in the environment <Link to={`/environments?id=${data.environment.id}`} className="underline">{data.environment.name}</Link>, the default of these tests: change them there.{data.values.some(v => v.name === 'BASE_URL') ? ' The address of your site is also written into the steps, so that they show it; the environment\'s address is the one a run goes to.' : ''}</p>
+              : data.values.length > 0 && <p className="text-sm text-muted break-words">Written into the steps: {data.values.map(v => `${v.name} ${v.value ?? ''}`).join(' · ')}. Change {data.values.length === 1 ? 'it' : 'them'} when you upload the file again.</p>}
             {asked.filter(n => n !== 'BASE_URL').map(n => (
               <div key={n} className="grid gap-x-3 gap-y-1 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-center">
                 <label htmlFor={`value-${n}`} className="font-mono text-[13px] break-all">{n}</label>

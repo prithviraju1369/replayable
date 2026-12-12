@@ -123,6 +123,10 @@ export function FromCode() {
       // Shared steps are part of the tests that use them: the tests are what is counted.
       const own = (list: { shared?: boolean }[]) => list.filter(t => !t.shared).length;
       const parts = [own(result.added) ? `${count(own(result.added), 'test')} added` : '', own(result.updated) ? `${count(own(result.updated), 'test')} updated` : '', own(result.kept) ? `${own(result.kept)} left as you changed ${own(result.kept) === 1 ? 'it' : 'them'}` : ''].filter(Boolean);
+      // Where the values went.
+      if (result.environment?.created) parts.push(`values in the new environment “${result.environment.name}”`);
+      const madeSets = (result.datasets || []).filter(d => d.created).length;
+      if (madeSets) parts.push(`rows in ${count(madeSets, 'new dataset')}`);
       toast.success(parts.length ? parts.join(', ') : 'Uploaded: nothing has changed');
       navigate(`/projects/${result.project.id}/from-code`);
     } catch (err: any) { setError(err.message || 'The tests could not be brought over'); setBusy(null); }
@@ -297,6 +301,9 @@ export function FromCode() {
                 </div>
               )}
 
+              {preview.tests.some(t => t.data) && (
+                <p className="text-muted" data-testid="per-row">{(() => { const d = preview.tests.filter(t => t.data); return <>{d.length === 1 ? `“${d[0].title}” runs` : `${d.length} tests run`} once for each row of the code's data ({d.length === 1 ? count(d[0].data!.rows, 'row') : count(d.reduce((n, t) => n + t.data!.rows, 0), 'row')} in all). The rows go into {d.length === 1 ? 'a dataset' : 'datasets'} of {d.length === 1 ? 'its' : 'their'} own, where you can change them or add more.</>; })()}</p>
+              )}
               {preview.shared.length > 0 && (
                 <label className="flex gap-2.5 items-start">
                   <input type="checkbox" checked={share} onChange={e => setShare(e.target.checked)} className="mt-0.5 rounded border-line-strong text-brand-600 focus:ring-brand-300" />
@@ -309,6 +316,7 @@ export function FromCode() {
                   <div>
                     <p className="font-medium">Values your tests use</p>
                     <p className="text-muted">Passwords are not in the file. They are kept encrypted, like one typed while recording; you can also enter them later.</p>
+                    {preview.environment && asks.some(v => !v.secret) && <p className="text-muted break-words" data-testid="values-environment">The other values go into the environment “{preview.environment.name}”{preview.environment.existing ? '' : ', made for these tests'}. It is their default: change a value there, or run them in another environment.</p>}
                     {preview.sites.length > 0 && asks.some(v => v.secret) && <p className="text-muted break-words">These tests open {preview.sites.slice(0, 6).join(', ')}{preview.sites.length > 6 ? ` and ${preview.sites.length - 6} more` : ''}. Enter a password only when you know {preview.sites.length === 1 ? 'that site' : 'those sites'}.</p>}
                   </div>
                   {asks.map(v => (

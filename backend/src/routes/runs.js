@@ -96,6 +96,20 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     // (lib/includedTests.js; a step that cannot be put in place refuses the run, 422).
     const { actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId);
     if (actions.length === 0) return res.status(400).json({ ok: false, error: 'Session has no actions' });
+    // A test with a dataset of its own (a test from code the code runs once per row) runs once per
+    // row, wherever it is started: one row alone would test less than the code does.
+    if (session.default_dataset_id) {
+      if (req.body?.execution === 'browser') return res.status(400).json({ ok: false, code: 'BROWSER_NOT_SUPPORTED', error: 'This test runs once for each row of its dataset, several runs at the same time, which one browser window cannot do. Run it on a computer with the desktop app or in the cloud.' });
+      const { runDataset } = await import('../services/datasetRunService.js');
+      try {
+        const result = await runDataset({ sessionId: session.id, datasetId: session.default_dataset_id, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'manual', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
+        if (result.queuedForOfflineWorker) res.set('X-QA-Queued-For', 'offline-worker');
+        return res.status(201).json({ ok: true, run: result.runs[0], runs: result.runs, matrixId: result.matrixId, perRow: true, datasetId: result.datasetId });
+      } catch (err) {
+        if (err.body) return res.status(err.status).json(err.body);
+        throw err;
+      }
+    }
 
     const project = await projectService.getProjectById(session.project_id);
     const figmaConfig = projectService.figmaConfigFor(project);

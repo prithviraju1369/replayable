@@ -202,7 +202,8 @@ export function RunResults() {
         ...(environmentId ? { environmentId } : {}),
         ...(grid?.id ? { grid: { browsers: [grid.id] } } : {}),
       });
-      navigate(`/runs/${data.run.id}/results`);
+      // A test with a dataset of its own runs once per row: the page of all its rows.
+      navigate(data.matrixId ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
     } catch (err: any) {
       toast.error(err.message || 'Could not start the run', { duration: 8000 });
     } finally {

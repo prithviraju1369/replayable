@@ -165,7 +165,7 @@ export function csvToRows(text, columns, { hasHeader = undefined } = {}) {
 
 const DATASET_COLUMNS = `d.id, d.name, d.created_at, d.columns,
   (SELECT COUNT(*) FROM dataset_rows WHERE dataset_id = d.id)::integer AS row_count,
-  (SELECT COUNT(*) FROM sessions s JOIN dataset_rows r ON r.id = s.dataset_row_id WHERE r.dataset_id = d.id)::integer AS test_count,
+  (SELECT COUNT(DISTINCT s.id) FROM sessions s LEFT JOIN dataset_rows r ON r.id = s.dataset_row_id WHERE r.dataset_id = d.id OR s.default_dataset_id = d.id)::integer AS test_count,
   (SELECT COUNT(*) FROM runs ru JOIN dataset_rows r ON r.id = ru.dataset_row_id WHERE r.dataset_id = d.id)::integer AS run_count`;
 const presentDataset = (d) => (d ? { ...d, columns: columnsOf(d) } : null);
 

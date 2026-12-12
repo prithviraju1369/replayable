@@ -15,6 +15,7 @@ import { capStatus } from '../middleware/entitlements.js';
 import { refuseOverLimit } from './projectService.js';
 import { buildActionsInsert } from './actionColumns.js';
 import * as sessionSecrets from './sessionSecrets.js';
+import * as places from './codeImportPlaces.js';
 import { problemsOf, LIMITS, withoutAccount, testsOf, countChecks, passwordsOf, sentOnPurpose, typedOnPurpose } from '../lib/codeImport/format.js';
 import { KIT } from '../lib/codeImport/account.js';
 import { compileFile, stepsFingerprint, namesOf, fingerprint } from '../lib/codeImport/compile.js';
@@ -94,6 +95,12 @@ export function readFile(text) {
 
 // The values written into the steps: what the person entered on the page, else the file's own.
 // A secret is never written into a step, and neither is a name nobody has a value for.
+// The plain settings the tests read from the environment of the import ({{NAME}} in their steps):
+// all but BASE_URL, which stays written in, so that the steps show the address, and which the
+// environment's BASE_URL moves at run time all the same (lib/variables.js rewriteBaseUrl).
+export const fromEnvironment = (doc) => new Set(doc.settings.filter(s => s.secret !== true && s.name !== 'BASE_URL').map(s => s.name));
+const compileOptions = (doc, settings, share) => ({ settings, share, asNames: fromEnvironment(doc), rowsAsData: true });
+
 export function settingsFor(doc, values = {}) {
   const settings = {};
   for (const s of doc.settings) {
@@ -108,13 +115,13 @@ export function settingsFor(doc, values = {}) {
 const testRow = `s.id, s.title, s.code_key AS key, s.code`;
 async function importOf(projectId, client = null) {
   const q = client ? client.query.bind(client) : query;
-  const { rows: [row] } = await q('SELECT id, org_id, project_id, created_at, updated_at, source, parts, settings FROM code_imports WHERE project_id = $1', [projectId]);
+  const { rows: [row] } = await q('SELECT id, org_id, project_id, created_at, updated_at, source, parts, settings, environment_id FROM code_imports WHERE project_id = $1', [projectId]);
   return row || null;
 }
 // The project's tests that came from code, by their key in the file, with what their steps are now.
 async function storedTests(importId, client = null) {
   const q = client ? client.query.bind(client) : query;
-  const { rows } = await q(`SELECT ${testRow}, s.secrets_encrypted, s.created_by, s.retries, s.fail_when FROM sessions s WHERE s.code_import_id = $1 AND s.code_key IS NOT NULL`, [importId]);
+  const { rows } = await q(`SELECT ${testRow}, s.secrets_encrypted, s.created_by, s.retries, s.fail_when, s.default_dataset_id FROM sessions s WHERE s.code_import_id = $1 AND s.code_key IS NOT NULL`, [importId]);
   const { rows: steps } = rows.length ? await q(
     `SELECT session_id, action_type, url, value, input_type, warn_only, only_if_shown, typed, code, known_fault,
             locator_value_1, locator_value_2, locator_value_3, locator_value_4, locator_value_5, locator_value_6, locator_value_7
@@ -122,7 +129,7 @@ async function storedTests(importId, client = null) {
   const byTest = new Map();
   for (const s of steps) { if (!byTest.has(s.session_id)) byTest.set(s.session_id, []); byTest.get(s.session_id).push(s); }
   const runs = (id) => (byTest.get(id) || []).filter(x => x.action_type === 'run-test').map((x) => { try { return JSON.parse(x.value)?.sessionId; } catch { return null; } });
-  const list = rows.map(r => ({ id: r.id, key: r.key, title: r.title, code: r.code || {}, sites: sitesOf(byTest.get(r.id), (id) => byTest.get(id) || []), runs: runs(r.id), secrets: Object.keys(r.secrets_encrypted || {}), createdBy: r.created_by || null, retries: Number.isInteger(r.retries) ? r.retries : 0, failWhen: keptFailWhen(r.fail_when), edited: stepsFingerprint(byTest.get(r.id) || []) !== r.code?.hash }));
+  const list = rows.map(r => ({ id: r.id, key: r.key, title: r.title, code: r.code || {}, sites: sitesOf(byTest.get(r.id), (id) => byTest.get(id) || []), runs: runs(r.id), secrets: Object.keys(r.secrets_encrypted || {}), createdBy: r.created_by || null, retries: Number.isInteger(r.retries) ? r.retries : 0, failWhen: keptFailWhen(r.fail_when), datasetId: r.default_dataset_id || null, edited: stepsFingerprint(byTest.get(r.id) || []) !== r.code?.hash }));
   withUsers(list, t => list.filter(u => u.runs.includes(t.id)).map(u => u.key));
   return new Map(list.map(t => [t.key, t]));
 }
@@ -257,7 +264,7 @@ export async function preview({ file, orgId, projectId = null, values = {}, shar
   // Other code's tests are not these: nothing here is an update of them.
   const other = same ? null : otherCode(was, doc);
   const stored = was && !other ? await storedTests(was.id) : new Map();
-  const compiled = compiledFrom(doc, { settings: settingsFor(doc, { ...(other ? {} : usedBefore(doc, was)), ...values }), share });
+  const compiled = compiledFrom(doc, compileOptions(doc, settingsFor(doc, { ...(other ? {} : usedBefore(doc, was)), ...values }), share));
   const plan = planOf(compiled, stored);
   const taken = takenIds(plan, PART(doc));
   if (taken.length) return { ok: false, problems: taken.slice(0, LIMITS.problems), total: taken.length };
@@ -273,9 +280,10 @@ export async function preview({ file, orgId, projectId = null, values = {}, shar
     project: project ? { id: project.id, name: project.name, before: !!was } : null, known, otherCode: other,
     suggestedName: clip(doc.project || '', 100) || (doc.source?.framework ? `Tests from ${clip(doc.source.framework, 40).replace(/^./, c => c.toUpperCase())}` : null),
     source: { framework: clip(doc.source?.framework, 60) || null, language: clip(doc.source?.language, 60) || null, part: part || null },
-    tests: plan.filter(t => !t.shared).map(t => ({ key: t.key, title: t.title, tags: t.tags, from: t.from, retries: retriesAfter(t), ...failWhenPlan(t), steps: t.rows.length, checks: t.checks, conditional: t.conditional || 0, before: t.before, fewer: t.fewer, noChecks: t.checks === 0, lost: lostOf(t), status: t.status, id: t.was?.id || null, uses: t.uses.map(k => compiled.shared.find(s => s.key === k).title) })),
+    tests: plan.filter(t => !t.shared).map(t => ({ key: t.key, title: t.title, tags: t.tags, from: t.from, retries: retriesAfter(t), ...failWhenPlan(t), steps: t.rows.length, checks: t.checks, conditional: t.conditional || 0, before: t.before, fewer: t.fewer, noChecks: t.checks === 0, lost: lostOf(t), status: t.status, id: t.was?.id || null, uses: t.uses.map(k => compiled.shared.find(s => s.key === k).title), ...(t.data ? { data: { rows: t.data.rows.length, columns: t.data.columns.map(c => c.name), labels: t.data.rows.slice(0, 50).map(r => r.label) } } : {}) })),
     shared: plan.filter(t => t.shared).map(t => ({ key: t.key, title: t.title, steps: t.rows.length, usedBy: t.usedBy.length, status: t.status, id: t.was?.id || null })),
     values: valuesOf(doc, compiled, plan, stored, other ? {} : was?.settings),
+    environment: fromEnvironment(doc).size || doc.settings.some(s => s.name === 'BASE_URL' && s.secret !== true) ? await places.environmentName(query, { orgId, environmentId: other ? null : was?.environment_id, projectName: project?.name || clip(doc.project || '', 100) || null }) : null,
     sites: [...new Set(plan.flatMap(t => [...t.sites]))].slice(0, 50),
     notConverted: leftOut(doc), account: accountOf(doc), notes: notesOf(doc), wrongOnPurpose: wrong,
     said: Object.fromEntries(compiled.tests.slice(0, 300).map(t => [t.key, t.rows.slice(0, 200).map(forReading)])),
@@ -341,7 +349,7 @@ export async function bringOver({ file, orgId, userId = null, projectId = null, 
     const cap = !project && enforceLimits ? await capStatus(orgId, 'projects') : null;
     const before = project ? await importOf(project.id) : null;
     const settings = settingsFor(doc, { ...usedBefore(doc, before), ...values });
-    const compiled = compiledFrom(doc, { settings, share });
+    const compiled = compiledFrom(doc, compileOptions(doc, settings, share));
     const replaceSet = new Set(Array.isArray(replace) ? replace.map(String) : []);
     const entered = Object.fromEntries(Object.entries(values || {}).filter(([n, v]) => v != null && String(v) !== '' && doc.settings.some(s => s.name === n)));
     return await withTransaction(async (client) => {
@@ -367,6 +375,8 @@ export async function bringOver({ file, orgId, userId = null, projectId = null, 
       const now = new Date().toISOString();
       const changedShared = new Set();
       const written = [];
+      // What the environment and the datasets give is not entered on a test.
+      const plainSettings = fromEnvironment(doc);
       // Shared tests first, so that a step naming one has its id.
       for (const t of plan) {
         const rows = placed(t.shared ? compiled.shared.find(s => s.key === t.key).rows : compiled.tests.find(x => x.key === t.key).rows, (k) => ids.get(k), titleOf);
@@ -425,7 +435,7 @@ export async function bringOver({ file, orgId, userId = null, projectId = null, 
           }
         }
         (takeIt ? (was ? done.updated : done.added) : was.code.hash === hash ? done.same : done.kept).push({ id, key: t.key, title: t.title, shared: t.shared });
-written.push({ id, key: t.key, needs: namesOf(rows, { settings: doc.settings.map(s => s.name) }).needs });
+written.push({ id, key: t.key, title: t.title, shared: t.shared, took: takeIt, data: t.data || null, was, needs: namesOf(rows, { settings: doc.settings.map(s => s.name) }).needs.filter(n => !plainSettings.has(n) && !(t.data?.columns || []).some(c => c.name === n)) });
       }
       // The values, when everything stands where it will: what is stored stays with steps that go
       // only where they went when it was entered, and is taken over only by such steps.
@@ -435,6 +445,30 @@ written.push({ id, key: t.key, needs: namesOf(rows, { settings: doc.settings.map
       const goesOn = (a, b) => within(new Set([...a].filter(x => !typed.has(x))), b) || [...a].every(x => typed.has(x));
       for (const [key, t] of after) { const before = stored.get(key); if (before && !goesOn(t.sites, before.sites)) for (const n of before.secrets) await sessionSecrets.removeSecret(t.id, n, client); }
       for (const w of written) await enterValues(client, w.id, w.needs, entered, (n) => givesIt({ ...after.get(w.key), was: { id: w.id } }, n, stored, origin), userId);
+      // The plain settings into the environment of the import, the default of its tests (one a
+      // person chose stays theirs).
+      let environment = null;
+      const plain = Object.fromEntries(doc.settings.filter(s => s.secret !== true && Object.prototype.hasOwnProperty.call(settings, s.name)).map(s => [s.name, settings[s.name]]));
+      if (Object.keys(plain).length) {
+        const env = await places.environmentOf(client, { orgId, importId: imp.id, environmentId: imp.environment_id, projectName: into.name });
+        const put = await places.putSettings(client, env.id, plain, imp.settings || {}, userId);
+        await client.query('UPDATE sessions SET default_environment_id = $2 WHERE code_import_id = $1 AND default_environment_id IS NULL', [imp.id, env.id]);
+        environment = { id: env.id, name: env.name, created: env.created, ...put };
+      }
+      // The rows of a test the code runs once per row into its dataset, its default one.
+      const datasets = [];
+      for (const w of written) {
+        if (w.shared) continue;
+        const had = w.was?.code?.data || null;
+        if (w.data) {
+          const ds = await places.putRows(client, { orgId, datasetId: w.was?.datasetId || had?.dataset || null, title: w.title, data: w.data, before: had?.rows || [] });
+          await client.query(`UPDATE sessions SET default_dataset_id = $2, code = jsonb_set(code, '{data}', $3::jsonb) WHERE id = $1`, [w.id, ds.id, JSON.stringify({ dataset: ds.id, rows: w.data.rows.map(r => ({ label: r.label, values: r.values })) })]);
+          datasets.push({ testId: w.id, title: clip(w.title, 200), id: ds.id, name: ds.name, created: ds.created, rows: ds.rows });
+        } else if (had && w.took) {
+          // The code runs it once now: its dataset is no longer its default (the dataset stays).
+          await client.query(`UPDATE sessions SET default_dataset_id = NULL WHERE id = $1 AND default_dataset_id = $2`, [w.id, had.dataset]);
+        }
+      }
       const settingsKept = { ...imp.settings };
       // One that has become a secret since is not kept in clear.
       for (const s of doc.settings) if (s.secret === true) delete settingsKept[s.name];
@@ -446,7 +480,7 @@ written.push({ id, key: t.key, needs: namesOf(rows, { settings: doc.settings.map
       const gone = goneTests(imp, part, here, stored);
       if (gone.length) parts[part].gone = gone;
       await client.query('UPDATE code_imports SET updated_at = NOW(), source = $2, parts = $3, settings = $4 WHERE id = $1', [imp.id, JSON.stringify(doc.source || {}), JSON.stringify(parts), JSON.stringify(settingsKept)]);
-      return { project: { id: into.id, name: into.name }, ...done, gone, missing: await missingValues(client, imp.id) };
+      return { project: { id: into.id, name: into.name }, ...done, gone, environment, datasets, missing: await missingValues(client, imp.id) };
     });
   } finally { working.delete(lock); }
 }
@@ -482,8 +516,12 @@ async function missingValues(client, importId) {
   const { rows: steps } = rows.length ? await q(`SELECT session_id, action_type, url, value, code FROM actions WHERE session_id = ANY($1::uuid[]) AND (url LIKE '%{{%' OR value LIKE '%{{%' OR code::text LIKE '%{{%' OR action_type IN ('remember', 'api-call', 'assert-network-request', 'db-query')) ORDER BY session_id, sequence`, [rows.map(r => r.id)]) : { rows: [] };
   const byTest = new Map();
   for (const s of steps) { if (!byTest.has(s.session_id)) byTest.set(s.session_id, []); byTest.get(s.session_id).push(s); }
+  // What the environment of the import and a test's dataset give, they give.
+  const { rows: [imp] } = await q('SELECT environment_id FROM code_imports WHERE id = $1', [importId]);
+  const fromEnv = await places.environmentKeys(q, imp?.environment_id);
+  const columns = await places.datasetColumns(q, rows.map(r => r.id));
   const missing = new Map();
-  for (const t of rows) for (const n of namesOf(byTest.get(t.id) || []).needs) if (!(n in (t.secrets_encrypted || {})) && !placeholder.has(n)) missing.set(n, (missing.get(n) || 0) + 1);
+  for (const t of rows) for (const n of namesOf(byTest.get(t.id) || []).needs) if (!(n in (t.secrets_encrypted || {})) && !placeholder.has(n) && !fromEnv.has(n) && !columns.get(t.id)?.has(n)) missing.set(n, (missing.get(n) || 0) + 1);
   return [...missing].map(([name, tests]) => ({ name, tests })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -495,20 +533,36 @@ export async function setValues({ orgId, projectId, userId = null, values = {} }
   const given = Object.entries(isObject(values) ? values : {}).filter(([n, v]) => /^[A-Z][A-Z0-9_]{0,63}$/.test(n) && typeof v === 'string' && v !== '' && v.length <= 4000);
   if (!given.length) throw refuse(400, 'BAD_INPUT', 'Enter at least one value');
   for (const [n] of given) if (isEnvironmentOnlyKey(n)) throw refuse(400, 'BAD_INPUT', `${n} is given by an environment, not by a test`);
+  // A plain setting of the file is the environment's: it is changed there, for every test.
+  const plainNames = new Set(Object.keys(imp.settings || {}));
+  const toEnvironment = given.filter(([n]) => plainNames.has(n));
+  const toTests = given.filter(([n]) => !plainNames.has(n));
   return withTransaction(async (client) => {
+    if (toEnvironment.length) {
+      const env = await places.environmentOf(client, { orgId, importId: imp.id, environmentId: imp.environment_id, projectName: project.name });
+      for (const [n, v] of toEnvironment) {
+        await client.query(`INSERT INTO environment_variables (environment_id, key, value_plain, is_secret, updated_at, updated_by) VALUES ($1, $2, $3, FALSE, NOW(), $4)
+          ON CONFLICT (environment_id, key) DO UPDATE SET value_plain = CASE WHEN environment_variables.is_secret THEN environment_variables.value_plain ELSE EXCLUDED.value_plain END, updated_at = NOW(), updated_by = EXCLUDED.updated_by`, [env.id, n, v, userId]);
+      }
+      await client.query('UPDATE sessions SET default_environment_id = $2 WHERE code_import_id = $1 AND default_environment_id IS NULL', [imp.id, env.id]);
+      // What the page shows as the value in use, and what the next upload compares with.
+      const kept = { ...(imp.settings || {}) };
+      for (const [n, v] of toEnvironment) kept[n] = { ...(kept[n] || {}), used: v };
+      await client.query('UPDATE code_imports SET settings = $2 WHERE id = $1', [imp.id, JSON.stringify(kept)]);
+    }
     const { rows } = await client.query('SELECT id FROM sessions WHERE code_import_id = $1', [imp.id]);
     let tests = 0;
-    for (const { id } of rows) {
+    for (const { id } of toTests.length ? rows : []) {
       const { rows: steps } = await client.query('SELECT action_type, url, value, code FROM actions WHERE session_id = $1 ORDER BY sequence', [id]);
       // (A value given for a name a run would make up is the person's: it is kept and wins.)
-      const { needs } = namesOf(steps, { settings: given.map(([n]) => n) });
-      const mine = given.filter(([n]) => needs.includes(n));
+      const { needs } = namesOf(steps, { settings: toTests.map(([n]) => n) });
+      const mine = toTests.filter(([n]) => needs.includes(n));
       if (!mine.length) continue;
       for (const [n, v] of mine) await sessionSecrets.setSecret(id, n, v, client);
       await sessionSecrets.keepRecorder(id, userId, client);
       tests++;
     }
-    return { tests, names: given.map(([n]) => n), missing: await missingValues(client, imp.id), project: { id: project.id, name: project.name } };
+    return { tests, names: given.map(([n]) => n), environment: toEnvironment.map(([n]) => n), missing: await missingValues(client, imp.id), project: { id: project.id, name: project.name } };
   });
 }
 
@@ -524,7 +578,7 @@ export async function status({ orgId, projectId }) {
   const imp = project && await importOf(project.id);
   if (!imp) return null;
   const { rows: tests } = await query(
-    `SELECT s.id, s.title, s.code_key AS key, s.code, COUNT(a.id)::int AS steps,
+    `SELECT s.id, s.title, s.code_key AS key, s.code, s.default_dataset_id, (SELECT d.name FROM datasets d WHERE d.id = s.default_dataset_id) AS dataset_name, (SELECT COUNT(*)::int FROM dataset_rows dr WHERE dr.dataset_id = s.default_dataset_id) AS dataset_rows, COUNT(a.id)::int AS steps,
             COUNT(a.id) FILTER (WHERE a.code ? 'locator' AND COALESCE(a.code->>'always', '') <> 'true' AND NOT (a.code ? 'learned'))::int AS unread
        FROM sessions s LEFT JOIN actions a ON a.session_id = s.id
       WHERE s.code_import_id = $1 GROUP BY s.id ORDER BY s.created_at DESC, s.title`, [imp.id]);
@@ -537,11 +591,17 @@ export async function status({ orgId, projectId }) {
     project: { id: project.id, name: project.name }, createdAt: imp.created_at, updatedAt: imp.updated_at,
     tests: tests.map((t) => {
       const run = runOf.get(t.id);
-      return { id: t.id, key: t.key, title: t.title, shared: t.code?.shared === true, usedBy: t.code?.usedBy ?? null, from: t.code?.from || [], part: t.code?.part || null, steps: t.steps, unread: t.unread, checks: checks.get(t.id) || 0, lost: t.code?.lost || [], running: running.has(t.id), waiting: running.get(t.id) === false, lastRun: run ? { id: run.id, status: run.status, at: run.at, noChecks: empty.has(run.id), outdated: old.has(run.id), ...(faults.has(run.id) ? { knownFault: faults.get(run.id) } : {}) } : null };
+      return { id: t.id, key: t.key, title: t.title, ...(t.default_dataset_id ? { dataset: { id: t.default_dataset_id, name: t.dataset_name, rows: t.dataset_rows } } : {}), shared: t.code?.shared === true, usedBy: t.code?.usedBy ?? null, from: t.code?.from || [], part: t.code?.part || null, steps: t.steps, unread: t.unread, checks: checks.get(t.id) || 0, lost: t.code?.lost || [], running: running.has(t.id), waiting: running.get(t.id) === false, lastRun: run ? { id: run.id, status: run.status, at: run.at, noChecks: empty.has(run.id), outdated: old.has(run.id), ...(faults.has(run.id) ? { knownFault: faults.get(run.id) } : {}) } : null };
     }),
     parts: Object.entries(imp.parts || {}).map(([name, p]) => ({ name: name || null, at: p.at, framework: p.framework, language: p.language, account: p.account, notConverted: p.notConverted || [], gone: p.gone || [], result: p.result || null, tests: (p.keys || []).filter(k => !isShared(k)).length })),
     values: Object.entries(imp.settings || {}).map(([name, v]) => ({ name, value: v.used })), missing: await missingValues(null, imp.id), names: await storedNames(imp.id),
+    environment: await environmentNow(orgId, imp.environment_id),
   };
+}
+async function environmentNow(orgId, id) {
+  if (!id) return null;
+  const { rows: [env] } = await query('SELECT id, name FROM environments WHERE id = $1 AND org_id = $2', [id, orgId]);
+  return env || null;
 }
 async function storedNames(importId) {
   const { rows } = await query('SELECT DISTINCT k AS name FROM sessions s, jsonb_object_keys(s.secrets_encrypted) k WHERE s.code_import_id = $1 ORDER BY k', [importId]);

@@ -738,7 +738,8 @@ export function Environments() {
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // `?id=`: a link straight to one (the From code tab of a project links to its own).
+  const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('id'));
   const [newEnvName, setNewEnvName] = useState('');
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -747,7 +748,7 @@ export function Environments() {
 
   useEffect(() => {
     listEnvironments()
-      .then(d => { setEnvironments(d.environments); setCanManage(d.canManage === true); if (d.environments.length === 1) setSelectedId(d.environments[0].id); })
+      .then(d => { setEnvironments(d.environments); setCanManage(d.canManage === true); if (d.environments.length === 1) setSelectedId(d.environments[0].id); else setSelectedId(id => (id && d.environments.some((x: { id: string }) => x.id === id) ? id : null)); })
       .catch(err => failed(err, 'Could not load the environments'))
       .finally(() => setLoading(false));
   }, []);

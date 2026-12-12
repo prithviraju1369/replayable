@@ -10,6 +10,10 @@ import * as notificationService from './notificationService.js';
 import * as environmentService from './environmentService.js';
 import * as runService from './runService.js';
 import { prepareRun } from './runVariables.js';
+import * as datasetService from './datasetService.js';
+
+// At most this many rows of a test's own dataset in one batch (as a run once per row: datasetRunService).
+const MAX_ROWS_PER_RUN = 200;
 import { stoppedWords } from '../lib/batchJiraBugs.js';
 import { checkStepSql } from '../lib/runCounts.js';
 import { batchVerdict } from '../lib/batchWords.js';
@@ -169,7 +173,8 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   const { rows: candidates } = await query(
     `SELECT s.id, s.project_id, s.title, p.name AS project_name,
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
-            (SELECT e.id FROM environments e WHERE e.id = s.default_environment_id AND e.org_id = p.org_id) AS own_environment_id
+            (SELECT e.id FROM environments e WHERE e.id = s.default_environment_id AND e.org_id = p.org_id) AS own_environment_id,
+            (SELECT d.id FROM datasets d WHERE d.id = s.default_dataset_id AND d.org_id = p.org_id) AS own_dataset_id
      FROM sessions s
      JOIN projects p ON p.id = s.project_id
      WHERE s.status = 'completed'
@@ -214,9 +219,15 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   const runsToQueue = [];
   const browserTargets = batchRunTargets(engines);
   for (const { session, environmentId } of toRun) {
-    for (const target of browserTargets) {
-      const run = await runService.createRun(session.id, 'batch', environmentId, batch.id, device, null, { ...(target ? { grid: target.grid } : {}), recordedSize });
-      runsToQueue.push({ run, session, environmentId, engine: target?.engine || null });
+    // A test with a dataset of its own runs once per row (as a single run of it does): each row
+    // is a run of the batch, labelled with the row.
+    const rows = session.own_dataset_id ? (await datasetService.rowsForRun(session.own_dataset_id)).slice(0, MAX_ROWS_PER_RUN) : [null];
+    for (const row of rows.length ? rows : [null]) {
+      for (const target of browserTargets) {
+        const run = await runService.createRun(session.id, 'batch', environmentId, batch.id, device, null, { ...(target ? { grid: target.grid } : {}), recordedSize });
+        if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.identifier).slice(0, 200)]);
+        runsToQueue.push({ run, session, environmentId, engine: target?.engine || null, datasetRowId: row?.id || null });
+      }
     }
   }
 
@@ -224,7 +235,7 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
     let i = 0;
     while (i < runsToQueue.length) {
       const wave = runsToQueue.slice(i, i + CONCURRENCY_LIMIT);
-      await Promise.all(wave.map(({ run, session, environmentId, engine }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer })));
+      await Promise.all(wave.map(({ run, session, environmentId, engine, datasetRowId }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer, datasetRowId })));
       i += CONCURRENCY_LIMIT;
     }
   })();
@@ -241,7 +252,7 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
   if (!from) throw refuse(404, 'NOT_FOUND', 'Batch not found');
   if (from.status === 'running') throw refuse(409, 'BATCH_RUNNING', 'This batch is still running. Wait until it has finished.');
   const { rows: failed } = await query(
-    `SELECT r.session_id, r.environment_id, r.device_profile, r.viewport, r.grid, s.title, s.status, s.project_id, p.name AS project_name,
+    `SELECT r.session_id, r.environment_id, r.device_profile, r.viewport, r.grid, r.dataset_row_id, r.label, s.title, s.status, s.project_id, p.name AS project_name,
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
             e.id AS environment_exists
        FROM runs r JOIN sessions s ON s.id = r.session_id JOIN projects p ON p.id = s.project_id LEFT JOIN environments e ON e.id = r.environment_id
@@ -263,11 +274,13 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
   const runs = [];
   for (const f of again) {
     const run = await runService.createRun(f.session_id, 'batch', f.environment_id, batch.id, f.device_profile, null, { grid: f.grid, recordedSize: !!f.viewport });
-    runs.push({ run, session: { id: f.session_id, project_id: f.project_id }, environmentId: f.environment_id, engine: f.engine });
+    // A row of a test's dataset is run again as that row.
+    if (f.dataset_row_id) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, f.dataset_row_id, f.label]);
+    runs.push({ run, session: { id: f.session_id, project_id: f.project_id }, environmentId: f.environment_id, engine: f.engine, datasetRowId: f.dataset_row_id || null });
   }
   (async () => {
     for (let i = 0; i < runs.length; i += CONCURRENCY_LIMIT) {
-      await Promise.all(runs.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, requestedBy, fromComputer })));
+      await Promise.all(runs.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, requestedBy, fromComputer, datasetRowId: r.datasetRowId })));
     }
   })().catch(err => console.error('Batch rerun failed:', err.message));
   return { batchId: batch.id, started: runs.length, skipped: left.map(l => ({ sessionId: l.session_id, reason: l.reason })) };
@@ -282,7 +295,7 @@ export function batchSkipReason(session, environment, environmentName, { asRecor
   return null;
 }
 
-async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null } = {}) {
+async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null } = {}) {
   try {
     // With the steps of the tests it uses in their places (lib/includedTests.js); a step
     // that cannot be put in place fails this run with the reason.
@@ -297,7 +310,7 @@ async function runOneBatchedSession(batchId, run, session, environmentId, orgId 
     // HEADER_* / PROXY_URL out of the steps and refuses a variable nothing defines.
     // `variables` = the environment's own only: headers, proxy and browser settings never
     // come from a dataset row or a recorded secret.
-    const { environmentVariables: variables, stepVariables, actions: runActions, made } = await prepareRun({ environmentId, sessionId: session.id, actions, includedSessionIds });
+    const { environmentVariables: variables, stepVariables, actions: runActions, made } = await prepareRun({ environmentId, sessionId: session.id, actions, includedSessionIds, datasetRowId: datasetRowId || run.dataset_row_id || null });
     // The run exists before its values do: what it made up is written on it now, before it is
     // sent out (its page says "Made new for this run").
     await runService.keepMade(run.id, made);

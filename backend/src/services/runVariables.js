@@ -179,6 +179,24 @@ export async function resolveRunLayers({ environmentId = null, sessionId, action
     const secret = new Set(detailed.secretKeys || []);
     environmentKeys = Object.keys(detailed.variables).map(key => ({ key, secret: secret.has(key) }));
   }
+  // A test brought over from code reads the file's settings from the environment of its import
+  // (services/codeImportService.js). Run in another environment (a batch on "Staging"), the names
+  // that one does not have still come from there; never a key that decides where or how a run goes
+  // (BASE_URL, headers, the proxy, browser settings): those are the chosen environment's alone.
+  if (sessionId) {
+    const { rows: [own] } = await deps.query(
+      `SELECT ci.environment_id FROM sessions s JOIN code_imports ci ON ci.id = s.code_import_id
+        WHERE s.id = $1 AND ci.environment_id IS NOT NULL AND ci.environment_id IS DISTINCT FROM $2::uuid`, [sessionId, environmentId || null]).catch(() => ({ rows: [] }));
+    if (own?.environment_id) {
+      let theirs = null;
+      try { theirs = await deps.resolveEnvironment(own.environment_id); } catch { theirs = null; }
+      const below = withoutEnvironmentOnly(theirs?.variables || {});
+      const secret = new Set(theirs?.secretKeys || []);
+      const added = Object.keys(below).filter(k => !Object.prototype.hasOwnProperty.call(variables, k) && !(theirs?.undecryptable || []).includes(k));
+      variables = { ...Object.fromEntries(added.map(k => [k, below[k]])), ...variables };
+      environmentKeys = [...(environmentKeys || []), ...added.map(key => ({ key, secret: secret.has(key) }))];
+    }
+  }
   variables = { ...recordedOnly, ...variables };
   let datasetRowId = runRowId;
   if (!datasetRowId) {

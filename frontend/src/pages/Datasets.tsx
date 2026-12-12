@@ -428,7 +428,8 @@ export function Datasets() {
   usePageTitle('Datasets');
   const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // `?id=`: a link straight to one (the From code tab of a project links to its own).
+  const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('id'));
   const [newName, setNewName] = useState('');
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -436,7 +437,7 @@ export function Datasets() {
 
   useEffect(() => {
     listDatasets()
-      .then(d => { setDatasets(d.datasets); if (d.datasets.length === 1) setSelectedId(d.datasets[0].id); })
+      .then(d => { setDatasets(d.datasets); if (d.datasets.length === 1) setSelectedId(d.datasets[0].id); else setSelectedId(id => (id && d.datasets.some((x: { id: string }) => x.id === id) ? id : null)); })
       .catch(err => failed(err, 'Could not load the datasets'))
       .finally(() => setLoading(false));
   }, []);

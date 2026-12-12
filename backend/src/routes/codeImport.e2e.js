@@ -84,7 +84,9 @@ test('what an upload would do is shown before anything is stored', async () => {
   assert.deepEqual(p.tests.map(t => [t.title, t.status, t.steps, t.checks, t.noChecks, t.lost.length]), [['Adding puts it in the cart', 'new', 3, 1, false, 0], ['Removing empties it', 'new', 3, 1, false, 0], ['An odd one', 'new', 1, 0, true, 1]]);
   assert.deepEqual(p.tests[2].lost[0], { what: 'call', src: ['odd.spec.ts:4'], why: 'an API step cannot send OPTIONS', check: true });
   assert.deepEqual(p.shared.map(s => [s.title, s.steps, s.usedBy, s.status]), [['Sign in', 4, 2, 'new']]);
-  assert.deepEqual(p.values.map(v => [v.name, v.secret, v.value, v.tests, v.stored]), [['BASE_URL', false, 'https://shop.example.com/', 0, false], ['USERNAME', false, 'maya', 0, false], ['PASSWORD', true, null, 2, false]]);
+  assert.deepEqual(p.values.map(v => [v.name, v.secret, v.value, v.tests, v.stored]), [['BASE_URL', false, 'https://shop.example.com/', 0, false], ['USERNAME', false, 'maya', 2, false], ['PASSWORD', true, null, 2, false]]);
+  // The plain settings will be in an environment named after the project.
+  assert.deepEqual(p.environment, { name: 'Shop from code', existing: false });
   assert.deepEqual(p.notConverted[0], { file: 'visual.spec.ts', test: 'looks', line: null, what: 'toMatchSnapshot of a canvas', why: 'there is no such check' });
   assert.deepEqual([p.account.tests, p.account.converted, p.account.leftOut, p.account.missingTests, p.account.current, p.room?.left ?? null], [4, 3, 1, 0, false, null]);
   const d = FILE(); d.account.of = fingerprint(withoutAccount(d));
@@ -108,8 +110,14 @@ test('the tests are stored: steps, the shared test, the values, what was left ou
   assert.deepEqual(JSON.parse(add[0].value), { sessionId: ids.shared, title: 'Sign in' });
   assert.deepEqual([add[1].code.locator, add[1].code.src, add[1].locator_value_1], [L('#add'), ['cart.spec.ts:9'], null]);
   const signIn = await steps(owner, ids.shared);
-  assert.deepEqual(signIn.map(a => a.url || a.value), ['https://shop.example.com/login', 'ravi', '{{PASSWORD}}', null]);
+  // The address is written in; the other plain setting is the environment's, the tests' default.
+  assert.deepEqual(signIn.map(a => a.url || a.value), ['https://shop.example.com/login', '{{USERNAME}}', '{{PASSWORD}}', null]);
   assert.equal(signIn[0].value, 'fresh');
+  assert.equal(result.environment.name, 'Shop'); assert.deepEqual(result.environment.added.sort(), ['BASE_URL', 'USERNAME']);
+  const { rows: vars } = await query('SELECT key, value_plain, is_secret FROM environment_variables WHERE environment_id = $1 ORDER BY key', [result.environment.id]);
+  assert.deepEqual(vars.map(v => [v.key, v.value_plain, v.is_secret]), [['BASE_URL', 'https://shop.example.com/', false], ['USERNAME', 'ravi', false]]);
+  const { rows: defaults } = await query('SELECT DISTINCT default_environment_id FROM sessions WHERE code_import_id IS NOT NULL AND project_id = $1', [project.id]);
+  assert.deepEqual(defaults.map(d => d.default_environment_id), [result.environment.id]);
   // The value is on the one test whose steps use it, encrypted, and is the uploader's.
   const held = await secretsOf(ids.shared);
   assert.deepEqual(Object.keys(held.secrets_encrypted), ['PASSWORD']); assert.ok(!JSON.stringify(held).includes('hunter2')); assert.equal(held.created_by, owner.userId);
@@ -133,7 +141,8 @@ test('the same file again changes nothing; a value changed on the page stays', a
   assert.deepEqual(p.values.map(v => [v.name, v.value, v.stored]), [['BASE_URL', 'https://shop.example.com/', false], ['USERNAME', 'ravi', false], ['PASSWORD', null, true]]);
   const r = await bring(owner, FILE(), { projectId: project.id });
   assert.deepEqual([r.data.result.added.length, r.data.result.updated.length, r.data.result.same.length], [0, 0, 4]);
-  assert.deepEqual((await steps(owner, ids.shared)).map(a => a.url || a.value)[1], 'ravi');
+  assert.deepEqual((await steps(owner, ids.shared)).map(a => a.url || a.value)[1], '{{USERNAME}}');
+  assert.equal(r.data.result.environment.added.length + r.data.result.environment.changed.length, 0);
 });
 
 const changed = () => { const d = FILE(); d.tests[0].steps.push({ check: 'title', is: 'Cart', src: 'cart.spec.ts:11' }); d.tests[1].steps[1].click = L('#remove-all'); return d; };

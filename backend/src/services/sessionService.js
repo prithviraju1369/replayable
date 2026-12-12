@@ -133,7 +133,7 @@ export function toSessionListRow(r) {
 export async function getSessionById(id) {
   const result = await query(
     `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.completed_at,
-            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code,
+            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code, s.default_dataset_id,
             COUNT(a.id)::integer as action_count
      FROM sessions s
      LEFT JOIN actions a ON a.session_id = s.id
