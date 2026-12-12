@@ -149,3 +149,14 @@ test('a member uploads: the environment only gains names it lacks, never an addr
   const refused = await api(`/projects/${project.id}/code-import/values`, { method: 'PUT', token: member.token, body: { values: { SHOP_LANG: 'it' } } });
   assert.deepEqual([refused.status, refused.data.code], [403, 'ROLE_REQUIRED']);
 });
+
+test('a member\'s first upload makes the environment without the address; no secret row value is kept on a test', async () => {
+  const member = await person('member2', owner, 'member');
+  const r = await bring(member, FILE({ project: 'Member shop' }), { projectName: 'Member shop' });
+  assert.equal(r.status, 201, r.text);
+  const { rows: vars } = await query('SELECT key FROM environment_variables WHERE environment_id = $1 ORDER BY key', [r.data.result.environment.id]);
+  assert.deepEqual(vars.map(v => v.key), ['SHOP_USER']);
+  assert.deepEqual(r.data.result.environment.kept, ['BASE_URL']);
+  const { rowsToKeep } = await import('../services/codeImportPlaces.js');
+  assert.deepEqual(rowsToKeep({ rows: [{ label: 'a', values: { ITEM: 'x', PIN: '1234', PASSWORD: 'p' } }] }), [{ label: 'a', values: { ITEM: 'x' } }]);
+});

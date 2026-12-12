@@ -463,7 +463,7 @@ written.push({ id, key: t.key, title: t.title, shared: t.shared, took: takeIt, d
         const had = w.was?.code?.data || null;
         if (w.data) {
           const ds = await places.putRows(client, { orgId, datasetId: w.was?.datasetId || had?.dataset || null, title: w.title, data: w.data, before: had?.rows || [] });
-          await client.query(`UPDATE sessions SET default_dataset_id = $2, code = jsonb_set(code, '{data}', $3::jsonb) WHERE id = $1`, [w.id, ds.id, JSON.stringify({ dataset: ds.id, rows: w.data.rows.map(r => ({ label: r.label, values: r.values })) })]);
+          await client.query(`UPDATE sessions SET default_dataset_id = $2, code = jsonb_set(code, '{data}', $3::jsonb) WHERE id = $1`, [w.id, ds.id, JSON.stringify({ dataset: ds.id, rows: places.rowsToKeep(w.data) })]);
           datasets.push({ testId: w.id, title: clip(w.title, 200), id: ds.id, name: ds.name, created: ds.created, rows: ds.rows });
         } else if (had && w.took) {
           // The code runs it once now: its dataset is no longer its default (the dataset stays).

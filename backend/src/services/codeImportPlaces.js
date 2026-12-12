@@ -52,7 +52,8 @@ export async function environmentName(q, { orgId, environmentId, projectName }) 
  * Only an owner or admin changes an environment (routes/environments.js). For anybody else
  * (`mayManage` false) an upload only fills in, in an environment it has just made or the
  * import's own, names it does not have yet, never one that decides where or how a run goes
- * (BASE_URL, headers, …) in one that was there before, and changes no value.
+ * (BASE_URL, headers, …), and changes no value. (The steps have the address written in: a test
+ * goes where it went, and an owner or admin may add BASE_URL to the environment.)
  * → { added: [names], changed: [names], kept: [names] }
  */
 export async function putSettings(client, environmentId, values, before = {}, userId = null, { mayManage = false, created = false } = {}) {
@@ -60,7 +61,7 @@ export async function putSettings(client, environmentId, values, before = {}, us
   for (const [key, value] of Object.entries(values)) {
     if (value == null) continue;
     const { rows: [have] } = await client.query('SELECT value_plain, is_secret FROM environment_variables WHERE environment_id = $1 AND key = $2', [environmentId, key]);
-    if (!mayManage && (have ? have.is_secret || have.value_plain !== String(value) : !created && isEnvironmentOnlyKey(key))) { out.kept.push(key); continue; }
+    if (!mayManage && (have ? have.is_secret || have.value_plain !== String(value) : isEnvironmentOnlyKey(key))) { out.kept.push(key); continue; }
     if (!have) {
       await client.query(`INSERT INTO environment_variables (environment_id, key, value_plain, is_secret, updated_at, updated_by) VALUES ($1, $2, $3, FALSE, NOW(), $4)`, [environmentId, key, String(value), userId]);
       out.added.push(key);
@@ -125,6 +126,10 @@ export async function putRows(client, { orgId, datasetId, title, data, before = 
   if (gone.length) await client.query('DELETE FROM dataset_rows WHERE dataset_id = $1 AND identifier = ANY($2::text[])', [ds.id, gone]);
   return { id: ds.id, name: ds.name, created, rows: data.rows.length };
 }
+
+/** What is kept on a test of the rows the upload wrote, to see later what a person changed: a value
+ * of a secret column is not kept (it is compared by nobody: a secret value cannot be read back). */
+export const rowsToKeep = (data) => data.rows.map(r => ({ label: r.label, values: Object.fromEntries(Object.entries(r.values).filter(([n]) => !columnFor(n).secret)) }));
 
 /** The columns of the datasets of these tests: session id → Set of names. */
 export async function datasetColumns(q, sessionIds) {
