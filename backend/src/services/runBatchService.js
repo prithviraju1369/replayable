@@ -1,4 +1,6 @@
 import { testsOfStory } from './traceabilityService.js';
+import * as jobService from './jobService.js';
+import * as runOrder from './runOrderService.js';
 import { actionsForRun } from './includedTestsService.js';
 import { query } from '../db/connection.js';
 import { headersFromVariables, proxyFromVariables, browserSettingsFromVariables } from '../lib/requestHeaders.js';
@@ -219,24 +221,50 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   // created after another sibling's catch-path check would let the batch roll up early.
   const runsToQueue = [];
   const browserTargets = batchRunTargets(engines);
+  // Helpers (services/runOrderService.js): a test that starts with a helper waits for the helper's
+  // own run, made once per helper, environment and browser, and started before the others. Not on
+  // BrowserStack (nothing is handed on there): those runs do the helper's steps themselves.
+  const helperOf = new Map();
+  for (const { session } of toRun) {
+    const h = session.action_count > 1 ? await runOrder.leadingHelper(session.id) : null;
+    if (h) helperOf.set(session.id, h);
+  }
+  const helperRuns = new Map();
+  const helperQueue = [];
+  const helperIds = new Set([...helperOf.values()].map(h => h.id));
   for (const { session, environmentId } of toRun) {
+    // A helper picked by the selection itself runs as the helper's run of the tests that use it.
+    if (helperIds.has(session.id)) continue;
     // A test with a dataset of its own runs once per row (as a single run of it does): each row
     // is a run of the batch, labelled with the row.
     const rows = session.own_dataset_id ? (await datasetService.rowsForRun(session.own_dataset_id)).slice(0, MAX_ROWS_PER_RUN) : [null];
     for (const row of rows.length ? rows : [null]) {
       for (const target of browserTargets) {
+        const helper = !target?.grid ? helperOf.get(session.id) : null;
+        let order = null;
+        if (helper) {
+          const key = `${helper.id}|${environmentId || ''}|${target?.engine || ''}`;
+          if (!helperRuns.has(key)) {
+            const hr = await runService.createRun(helper.id, 'batch', environmentId, batch.id, device, null, { ...(target ? { grid: target.grid } : {}), recordedSize });
+            helperRuns.set(key, hr);
+            helperQueue.push({ run: hr, session: { id: helper.id, project_id: session.project_id }, environmentId, engine: target?.engine || null, datasetRowId: null, order: { handOn: true } });
+          }
+          order = { waitFor: helperRuns.get(key).id };
+        }
         const run = await runService.createRun(session.id, 'batch', environmentId, batch.id, device, null, { ...(target ? { grid: target.grid } : {}), recordedSize });
         if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.identifier).slice(0, 200)]);
-        runsToQueue.push({ run, session, environmentId, engine: target?.engine || null, datasetRowId: row?.id || null });
+        runsToQueue.push({ run, session, environmentId, engine: target?.engine || null, datasetRowId: row?.id || null, order, withoutStep: order ? helper.stepId : null });
       }
     }
   }
 
+  // The helpers' runs go out first; the runs that wait for them are made waiting.
+  runsToQueue.unshift(...helperQueue);
   (async () => {
     let i = 0;
     while (i < runsToQueue.length) {
       const wave = runsToQueue.slice(i, i + CONCURRENCY_LIMIT);
-      await Promise.all(wave.map(({ run, session, environmentId, engine, datasetRowId }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer, datasetRowId })));
+      await Promise.all(wave.map(({ run, session, environmentId, engine, datasetRowId, order, withoutStep }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer, datasetRowId, order, withoutStep })));
       i += CONCURRENCY_LIMIT;
     }
   })();
@@ -296,11 +324,13 @@ export function batchSkipReason(session, environment, environmentName, { asRecor
   return null;
 }
 
-async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null } = {}) {
+// Also a run outside a batch (`batchId` null): a helper's own run started with the test that
+// uses it (routes/runs.js). `order` and `withoutStep`: services/runOrderService.js.
+export async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null, order = null, withoutStep = null, execution = 'auto' } = {}) {
   try {
     // With the steps of the tests it uses in their places (lib/includedTests.js); a step
     // that cannot be put in place fails this run with the reason.
-    const { actions, includedSessionIds, stepsHash } = await actionsForRun(session.id);
+    const { actions, includedSessionIds, stepsHash } = await actionsForRun(session.id, { withoutStep });
     await runService.keepStepsHash(run.id, stepsHash);
     if (actions.length === 0) throw new Error('Session has no steps');
     const project = await projectService.getProjectById(session.project_id);
@@ -316,10 +346,11 @@ async function runOneBatchedSession(batchId, run, session, environmentId, orgId 
     // sent out (its page says "Made new for this run").
     await runService.keepMade(run.id, made);
 
-    await runService.dispatchRun(run, runActions, figmaConfig, null, stepVariables, { orgId, engine, execution: 'auto', requestedBy, fromComputer, requestHeaders: { ...(await projectService.getRequestHeaders(session.project_id)), ...headersFromVariables(variables) }, proxy: proxyFromVariables(variables), browserSettings: browserSettingsFromVariables(variables) });
+    await runService.dispatchRun(run, runActions, figmaConfig, null, stepVariables, { orgId, engine, execution, requestedBy, fromComputer, requestHeaders: { ...(await projectService.getRequestHeaders(session.project_id)), ...headersFromVariables(variables) }, proxy: proxyFromVariables(variables), browserSettings: browserSettingsFromVariables(variables), order });
   } catch (err) {
-    await query(`UPDATE runs SET status = 'failed', completed_at = NOW(), failure_reason = COALESCE(failure_reason, $2) WHERE id = $1`, [run.id, String(err.message || err).slice(0, 1000)]);
-    await maybeCompleteBatch(batchId);
+    // Through the one way a run that never ran ends: what waits for it is skipped, its batch rolled up.
+    await jobService.failRunIfUnfinished(run.id, String(err.message || err).slice(0, 1000));
+    if (batchId) await maybeCompleteBatch(batchId);
   }
 }
 
@@ -327,7 +358,8 @@ export async function maybeCompleteBatch(batchId) {
   const { rows } = await query(`SELECT status FROM runs WHERE batch_id = $1`, [batchId]);
   if (rows.length === 0 || rows.some(r => r.status === 'queued' || r.status === 'running')) return;
 
-  const overall = rows.some(r => r.status === 'failed') ? 'failed' : 'completed';
+  // A skipped run (what it starts from did not pass) fails the batch too (owner 2026-12-12).
+  const overall = rows.some(r => r.status === 'failed' || r.status === 'skipped') ? 'failed' : 'completed';
   const { rowCount } = await query(
     `UPDATE run_batches SET status = $2, completed_at = NOW() WHERE id = $1 AND status = 'running'`,
     [batchId, overall]
@@ -468,6 +500,7 @@ export async function addBatchCounts(batches) {
   const { rows } = await query(
     `SELECT x.batch_id, COUNT(*)::int AS run_count,
             COUNT(*) FILTER (WHERE x.status = 'failed')::int AS failed_count,
+            COUNT(*) FILTER (WHERE x.status = 'skipped')::int AS skipped_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND x.fault)::int AS known_issue_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks = 0)::int AS unchecked_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks > 0)::int AS passed_count
@@ -478,9 +511,9 @@ export async function addBatchCounts(batches) {
       GROUP BY x.batch_id`, [ids]);
   const of = new Map(rows.map(r => [r.batch_id, r]));
   for (const b of batches) {
-    const c = of.get(b.id) || { run_count: 0, failed_count: 0, known_issue_count: 0, unchecked_count: 0, passed_count: 0 };
-    Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
-    b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count }).line;
+    const c = of.get(b.id) || { run_count: 0, failed_count: 0, skipped_count: 0, known_issue_count: 0, unchecked_count: 0, passed_count: 0 };
+    Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, skipped_count: c.skipped_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
+    b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count, skipped: c.skipped_count }).line;
   }
   return batches;
 }

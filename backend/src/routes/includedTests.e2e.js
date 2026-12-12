@@ -234,7 +234,7 @@ test('a helper test: marked, listed with how many tests use it, and back to a te
   assert.equal(back.data.session.is_helper, false);
 });
 
-test('a batch of all tests leaves a helper out: it runs inside the tests that use it', async () => {
+test('a batch of all tests runs a helper once, as the run its tests wait for, not as a test of its own', async () => {
   const W = await workspace('helperbatch');
   const login = await newTest(W, 'Log in', [step(1, 'navigate')]);
   await newTest(W, 'Buys', [use(1, login, 'Log in'), step(2, 'click', { locatorType: 'css', locatorValues: ['#buy'] })]);
@@ -242,6 +242,9 @@ test('a batch of all tests leaves a helper out: it runs inside the tests that us
   await api('/environments', { method: 'POST', token: W.token, body: { name: 'Shop' } });
   const b = await api('/runs/batch', { method: 'POST', token: W.token, body: { all: true, projectIds: [W.projectId], environmentName: 'Shop', execution: 'local' } });
   assert.equal(b.status, 201, b.text);
-  const { rows } = await query('SELECT s.title FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1', [b.data.batchId || b.data.batch?.id]);
-  assert.deepEqual(rows.map(r => r.title), ['Buys']);
+  const { rows } = await query('SELECT s.title, r.hand_on, r.handover_from IS NOT NULL AS waits FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1 ORDER BY s.title', [b.data.batchId || b.data.batch?.id]);
+  assert.deepEqual(rows.map(r => r.title), ['Buys', 'Log in']);
+  await new Promise(r => setTimeout(r, 1500));
+  const { rows: after } = await query('SELECT s.title, r.hand_on, r.handover_from IS NOT NULL AS waits FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1 ORDER BY s.title', [b.data.batchId || b.data.batch?.id]);
+  assert.deepEqual(after.map(r => [r.title, r.hand_on, r.waits]), [['Buys', false, true], ['Log in', true, false]]);
 });

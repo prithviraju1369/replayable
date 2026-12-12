@@ -106,7 +106,7 @@ export function BatchReport() {
   const faultCount = runs.filter(r => r.status === 'completed' && r.known_fault).length;
   // A test passed when its run completed with its checks holding: not one that checked nothing, not one that passed over a known issue.
   const passedCount = runs.filter(r => r.status === 'completed' && !ranButCheckedNothing(r) && !r.known_fault).length;
-  const finishedCount = runs.filter(r => r.status === 'completed' || r.status === 'failed').length;
+  const finishedCount = runs.filter(r => r.status === 'completed' || r.status === 'failed' || r.status === 'skipped').length;
   const nothingRan = batch.status !== 'running' && runs.length === 0;
   // From the first run that started to the last that ended.
   const starts = runs.map(r => (r.started_at ? Date.parse(r.started_at) : NaN)).filter(Number.isFinite), ends = runs.map(r => (r.completed_at ? Date.parse(r.completed_at) : NaN)).filter(Number.isFinite);

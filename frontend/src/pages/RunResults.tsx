@@ -81,6 +81,8 @@ export function RunResults() {
   const queued = queuedSaying(desktopStatus ? desktopStatus.worker : null);
   const [results, setResults] = useState<RunResult[]>([]);
   const [runStatus, setRunStatus] = useState<string>('queued');
+  // The run it waits for and starts from (a helper's run: backend services/runOrderService.js).
+  const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string } | null>(null);
   const [device, setDevice] = useState<string | null>(null);
   const [execution, setExecution] = useState<string | null>(null);
   const [technical, chooseTechnical] = useTechnicalDetails();
@@ -145,6 +147,7 @@ export function RunResults() {
         if (runData.run.project_id) setProject(old => (old?.id === runData.run.project_id ? old : { id: runData.run.project_id, name: runData.run.project_name || 'Project' }));
         setExpectedSteps(runData.run.expected_steps ?? null);
         setFailureReason(runData.run.failure_reason || null);
+        setStartsFrom(runData.run.starts_from && typeof runData.run.starts_from === 'object' ? runData.run.starts_from : null);
         setRerouted(runData.run.rerouted || null);
         setRetried(Array.isArray(runData.run.retried) && runData.run.retried.length ? runData.run.retried : null);
         setStartedAt(runData.run.started_at || null);
@@ -154,7 +157,7 @@ export function RunResults() {
         setRowLabel(runData.run.label || null);
         setMade(runData.run.made && typeof runData.run.made === 'object' ? runData.run.made : null);
         setResults(resultsData.results);
-        if (runData.run.status === 'completed' || runData.run.status === 'failed') {
+        if (runData.run.status === 'completed' || runData.run.status === 'failed' || runData.run.status === 'skipped') {
           if (intervalRef.current) clearInterval(intervalRef.current);
         }
       } catch (err: any) {
@@ -448,6 +451,17 @@ export function RunResults() {
             </ul>
             <p className="mt-2">If this is your own site, ask its security team for a bypass header (add it under <Link to="/environments" className="underline">Environments → the environment → Advanced → Request headers</Link>) or to allow the address below. Or run it in your own browser with the Replayable Recorder.</p>
             {execution === 'hosted' ? <CloudAddressNote /> : workerAddress ? <CloudAddressNote own={workerAddress} /> : null}
+          </Callout>
+        )}
+        {/* A run that starts from another (a helper's run): waits for it, was skipped because of it, or started from it. */}
+        {startsFrom && (
+          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”` : `Started from “${startsFrom.title}”`}>
+            <p data-testid="starts-from">
+              {runStatus === 'skipped' ? (failureReason || `“${startsFrom.title}” did not pass, and this test starts from it.`)
+                : runStatus === 'queued' ? <>This test starts where the helper “{startsFrom.title}” leaves off: signed in, with the values it remembered. It runs once that helper has passed.</>
+                : <>It began where the helper “{startsFrom.title}” left off: signed in, with the values it remembered.</>}
+              {' '}<Link to={`/runs/${startsFrom.id}`} className="underline">Open the helper's run</Link>
+            </p>
           </Callout>
         )}
         {/* The verdict already says why a run that did not start or stopped early failed;

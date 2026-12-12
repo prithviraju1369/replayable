@@ -1,4 +1,5 @@
 import { codeForReader, cleanLearned, kindOfSelector } from '../lib/codeImport/stepCode.js';
+import { withHandoverApp, settleAfter } from './runOrderService.js';
 import { sanitizeFrameChain } from '../lib/frameChain.js';
 import { pageAddress } from '../lib/pageAddress.js';
 import { query } from '../db/connection.js';
@@ -97,7 +98,9 @@ export function scopeVariables(actions, variables = {}) {
 // is the first choice and, for a site on their own machine, the only one (lib/runRoute.js).
 // `fromComputer`: the name of their computer the run was started on, when it was started
 // inside the desktop app (jobService.enqueue).
-export async function dispatchRun(run, actions, figmaConfig, basicAuth, variables = {}, { orgId = null, execution = 'auto', requestHeaders = null, proxy = null, grid = null, browserSettings = null, engine = null, stepDelayMs = 0, requestedBy = null, fromComputer = null } = {}) {
+// `order` (services/runOrderService.js): { handOn: the run keeps what the next one starts from;
+// waitFor: the run id this run waits for and starts from }.
+export async function dispatchRun(run, actions, figmaConfig, basicAuth, variables = {}, { orgId = null, execution = 'auto', requestHeaders = null, proxy = null, grid = null, browserSettings = null, engine = null, stepDelayMs = 0, requestedBy = null, fromComputer = null, order = null } = {}) {
   requestedBy = UUID.test(String(requestedBy || '')) ? requestedBy : null;
   // Read before the variables are narrowed and the steps leave: the addresses the test visits.
   const scope = testScope(substituteVariables(actions, variables));
@@ -127,6 +130,10 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
   // What the steps need, and the test's own "Fail a step when the page…" (above): the same rule as
   // GET /run-route, so that the test page says where it runs and the run goes there.
   const minApp = neededAppFor(substituteVariables(actions, variables), { filled: true, failWhen });
+  // A run that hands on or starts from another needs an app that does (services/runOrderService.js).
+  const ordered = !!(order && (order.handOn || order.waitFor));
+  const appNeeded = ordered ? withHandoverApp(minApp) : minApp;
+  if (ordered) await query('UPDATE runs SET hand_on = $2, handover_from = $3 WHERE id = $1', [run.id, order.handOn === true, order.waitFor || null]);
   const { kindRequired, ownOnly } = route;
   const payload = {
     runId: run.id,
@@ -142,14 +149,17 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
     ...(browserSettings ? { browserSettings } : {}),
     ...(grid ? { grid } : {}),
     ...(engine && engine !== 'chromium' ? { engine } : {}),
-    ...(minApp ? { minApp } : {}),
+    ...(appNeeded ? { minApp: appNeeded } : {}),
     ...(failWhen ? { failWhen } : {}),
     // Replay speed: a pause after each step, only in a job that nothing but the
     // organization's own computers can take (lib/stepDelay.js).
     ...(jobStepDelay(stepDelayMs, { kindRequired, grid }) ? { stepDelayMs: jobStepDelay(stepDelayMs, { kindRequired, grid }) } : {}),
     callbackUrl: process.env.CALLBACK_URL || `http://localhost:${config.port}`,
   };
-  return jobService.enqueue({ orgId: resolvedOrgId, runId: run.id, payload, kindRequired, requestedBy, ownOnly, fromComputer });
+  const job = await jobService.enqueue({ orgId: resolvedOrgId, runId: run.id, payload, kindRequired, requestedBy, ownOnly, fromComputer, waiting: !!order?.waitFor });
+  // The run it waits for may have ended already.
+  if (order?.waitFor) await settleAfter(order.waitFor);
+  return job;
 }
 
 export async function queueRunToRunner(run, actions, figmaConfig, basicAuth, variables = {}, requestHeaders = null, proxy = null, browserSettings = null, failWhen = null) {
@@ -288,6 +298,13 @@ export async function updateRunStatus(id, requestedStatus, { grid = null, failur
     const onDisk = runScreenshotBytesOnDisk(run.id);
     if (onDisk > 0) usageService.keepForRun(run.id, { screenshotBytesAtLeast: onDisk }).catch(err => console.error('storage record failed:', err.message));
     offloadRunScreenshots(run.id).catch(err => console.error('screenshot offload failed:', err.message));
+  }
+  // What waited for this run is queued or skipped (services/runOrderService.js), before its batch
+  // is rolled up; and the handover this run started from goes when nothing else needs it.
+  if (run && final) {
+    const order = await import('./runOrderService.js');
+    await order.settleAfter(run.id).catch(err => console.error('[order] settle failed:', err.message));
+    await order.afterDependentEnded(run.id).catch(() => {});
   }
   if (run && run.batch_id && final) {
     await runBatchService.maybeCompleteBatch(run.batch_id);
@@ -704,6 +721,8 @@ export async function getRunById(id) {
             r.made,
             -- the tries that failed before the one the run ends with (lib/runRetry.js)
             r.retried,
+            -- the run it waits for and starts from (services/runOrderService.js): { id, title, status }
+            (SELECT json_build_object('id', src.id, 'title', ss.title, 'status', src.status, 'sessionId', src.session_id) FROM runs src JOIN sessions ss ON ss.id = src.session_id WHERE src.id = r.handover_from) AS starts_from,
             -- where it was: the environment's name, and the data row it was started with
             (SELECT e.name FROM environments e WHERE e.id = r.environment_id) AS environment_name, r.label,
             -- the test's name and how its steps did, as the lists of runs give them: what a

@@ -1,4 +1,5 @@
 import { browserRefusal, recorderOf } from '../lib/codeImport/stepCode.js';
+import * as runOrder from '../services/runOrderService.js';
 import * as handoverService from '../services/handoverService.js';
 import { markRuns } from '../services/codeChecks.js';
 import { withFailureLines } from '../services/runWordsService.js';
@@ -95,7 +96,15 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
 
     // The test's own steps, with the steps of the tests it uses in their places
     // (lib/includedTests.js; a step that cannot be put in place refuses the run, 422).
-    const { actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId);
+    // A test that starts with a helper (services/runOrderService.js), run by a computer or the
+    // cloud on one browser: the helper runs first, as a run of its own, and this run waits for it
+    // and starts from what it hands on, without that first step. In the person's own browser, on
+    // several browsers or a dataset's rows, the helper's steps run inside the test as before.
+    const plainRun = req.body?.execution !== 'browser' && !req.body?.grid && !(Array.isArray(req.body?.engines) && req.body.engines.length) && !session.default_dataset_id;
+    let helper = plainRun ? await runOrder.leadingHelper(session.id) : null;
+    let { actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId, { withoutStep: helper?.stepId || null });
+    // A test that is nothing but its helper is the helper's steps, run as they are.
+    if (helper && actions.length === 0) { helper = null; ({ actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId)); }
     if (actions.length === 0) return res.status(400).json({ ok: false, error: 'Session has no actions' });
     // A test with a dataset of its own (a test from code the code runs once per row) runs once per
     // row, wherever it is started: one row alone would test less than the code does.
@@ -241,7 +250,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     const requestHeaders = { ...(await projectService.getRequestHeaders(project.id)), ...headersFromVariables(variables) };
     const proxy = proxyFromVariables(variables);
     const browserSettings = browserSettingsFromVariables(variables);
-    const dispatch = (r, t) => {
+    const dispatch = (r, t, order = null) => {
       const target = t?.target || null;
       const grid = target ? gridJobPayload(target, {
         ...gridCreds,
@@ -249,12 +258,18 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
         buildName: environmentId ? `${project.name} · ${variables.ENV_NAME || 'environment'}` : project.name,
         projectName: project.name,
       }) : null;
-      return runService.dispatchRun(r, runActions, figmaConfig, basicAuth, stepVars, { orgId: req.orgId, execution: target && gridOnHosted ? 'hosted' : execution, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), requestHeaders, proxy, grid, browserSettings, engine: t?.engine?.id || null, stepDelayMs }).catch(async (err) => {
+      return runService.dispatchRun(r, runActions, figmaConfig, basicAuth, stepVars, { orgId: req.orgId, execution: target && gridOnHosted ? 'hosted' : execution, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), requestHeaders, proxy, grid, browserSettings, engine: t?.engine?.id || null, stepDelayMs, order }).catch(async (err) => {
         console.error('Failed to queue run:', err.message);
         await runService.failRun(r.id, `The run could not be queued: ${err.message}`);
       });
     };
-    dispatch(run, targets[0]);
+    let helperRun = null;
+    if (helper) {
+      helperRun = await runService.createRun(helper.id, req.body.triggeredBy, environmentId, null, device.id, null, { recordedSize: noDeviceAsked, startedBy: requesterOf(req.auth) });
+      await runBatchService.runOneBatchedSession(null, helperRun, { id: helper.id, project_id: session.project_id }, environmentId, req.orgId, { execution, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), order: { handOn: true } });
+      helperRun = await runService.getRunById(helperRun.id).catch(() => helperRun);
+    }
+    dispatch(run, targets[0], helperRun ? { waitFor: helperRun.id } : null);
 
     // The other browsers of a matrix: one more run each, same session, environment and device.
     const runs = [run];
@@ -264,7 +279,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
       dispatch(r, t);
     }
 
-    res.status(201).json({ ok: true, run, ...(matrixId ? { runs, matrixId } : {}) });
+    res.status(201).json({ ok: true, run, ...(matrixId ? { runs, matrixId } : {}), ...(helperRun ? { helperRun: { id: helperRun.id, status: helperRun.status, sessionId: helper.id, title: helper.title } } : {}) });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message });
   }

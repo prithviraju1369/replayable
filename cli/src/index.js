@@ -117,6 +117,7 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
       stepResult: async (rid, r) => { results.push(r); console.log(`  ${r.status.padEnd(7)} step ${r.sequence}${r.errorMessage ? ' — ' + r.errorMessage : ''}`); await reporter.stepResult(rid, r); },
       runStatus: async (rid, status, extra) => { const answer = await reporter.runStatus(rid, status, extra); if (status === 'failed' && answer && answer.retrying === true) retrying = true; return answer; },
       networkLog: reporter.networkLog,
+      handover: reporter.handover,
     };
     const hb = startJobHeartbeat(jobApi, job, { heartbeatMs: 30000 });
     try {

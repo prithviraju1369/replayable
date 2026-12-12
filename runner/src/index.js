@@ -66,7 +66,7 @@ if (backendUrl && process.env.RUNNER_KEY) {
         try {
           const reporter = settings.evidence === 'upload'
             ? makeUploadReporter({ api, jobId: job.id, dir: process.env.SCREENSHOTS_DIR, storage: 'runner', removeLocal: true, tries: 3 })
-            : { stepResult: api.stepResult, runStatus: api.runStatus, networkLog: api.networkLog };
+            : { stepResult: api.stepResult, runStatus: api.runStatus, networkLog: api.networkLog, handover: api.handover };
           // The cloud never pauses between steps (replay speed is for a person's own computer).
           return await executeJob({ ...job.payload, callbackUrl: job.payload.callbackUrl || backendUrl }, { reporter, signal, allowStepDelay: false, looks: looksFor(api, job) });
         } finally {

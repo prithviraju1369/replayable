@@ -99,7 +99,7 @@ function RunRow({ r, last, onDelete }: { r: Run; last: boolean; /** offered for 
           <Link to={`/runs/${r.id}/report`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Report"><FileText className="w-3.5 h-3.5" /> Report</Link>
           {r.batch_id && <Link to={`/batches/${r.batch_id}`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Part of a batch"><Layers3 className="w-3.5 h-3.5" /> Batch</Link>}
           {r.matrix_id && <Link to={`/runs/matrix/${r.matrix_id}`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Compare browsers"><Columns3 className="w-3.5 h-3.5" /> Compare</Link>}
-          {onDelete && (r.status === 'completed' || r.status === 'failed') && <IconButton size="sm" tone="danger" label="Delete this run" onClick={() => onDelete(r)}><Trash2 /></IconButton>}
+          {onDelete && (r.status === 'completed' || r.status === 'failed' || r.status === 'skipped') && <IconButton size="sm" tone="danger" label="Delete this run" onClick={() => onDelete(r)}><Trash2 /></IconButton>}
         </div>
       </div>
     </li>

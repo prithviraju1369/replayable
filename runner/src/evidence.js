@@ -74,6 +74,8 @@ export function makeUploadReporter({ api, jobId, dir, storage = 'cloud', removeL
     // The run's network log goes to the server with the results, whatever the evidence
     // mode: it is text like the results, and the run page's Network tab reads it there.
     networkLog(runId, networkLog) { return api.networkLog(runId, networkLog); },
+    // What the next run starts from (engine/handover.js): straight to the server.
+    handover(runId, handover) { return api.handover(runId, handover); },
   };
 }
 

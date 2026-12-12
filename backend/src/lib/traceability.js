@@ -47,6 +47,8 @@ const NOT_JUDGED = /^Variable \{\{\w+\}\} is not defined for this run/;
 export function outcomeOf(run) {
   if (!run || !run.status) return 'notRun';
   if (run.outdated) return 'notRun';
+  // Skipped: what it starts from did not pass (services/runOrderService.js). It was not run.
+  if (run.status === 'skipped') return 'notRun';
   if (run.status !== 'completed' && run.status !== 'failed') return 'running';
   // A site that refused the visit was not tested, also where the step that met it only warns.
   if (run.blocked) return 'blocked';

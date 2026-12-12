@@ -84,12 +84,12 @@ test('a run asked to hand on keeps its handover encrypted; the run that names it
   assert.deepEqual([put.data.values, put.data.cookies, put.data.origins], [1, 1, 1]);
   const { rows: [kept] } = await query('SELECT data_encrypted FROM run_handovers WHERE run_id = $1', [first.runId]);
   assert.ok(!kept.data_encrypted.includes('secret-cookie-42'), 'kept encrypted');
+  // The run that starts from it (a handover nobody waits for is removed when its run ends).
+  const next = await startAndLease(A, buys);
+  await query('UPDATE runs SET handover_from = $2 WHERE id = $1', [next.runId, first.runId]);
   await pass(A, first.runId, fence, job);
   // The run page and the API never give it back.
   assert.ok(!(await api(`/runs/${first.runId}`, { token: A.token })).text.includes('secret-cookie-42'));
-
-  const next = await startAndLease(A, buys);
-  await query('UPDATE runs SET handover_from = $2 WHERE id = $1', [next.runId, first.runId]);
   const got = await next.lease();
   assert.deepEqual(got.job.payload.handover.values, { ORDER_ID: 'ORD-7' });
   assert.equal(got.job.payload.handover.cookies[0].value, 'secret-cookie-42');
@@ -117,12 +117,19 @@ test('a run not asked to hand on cannot send one; a failed run hands nothing on;
   await query("UPDATE runs SET status = 'failed' WHERE id = $1", [after.runId]);
 
   // A run of another workspace that names a run of this one gets nothing.
+  const kept = await startAndLease(A, signIn);
+  await query('UPDATE runs SET hand_on = TRUE WHERE id = $1', [kept.runId]);
+  const k = await kept.lease();
+  await api(`/runs/${kept.runId}/handover`, { method: 'PUT', token: A.key, headers: k.fence, body: { handover } });
+  const ours = await startAndLease(A, buys);
+  await query('UPDATE runs SET handover_from = $2 WHERE id = $1', [ours.runId, kept.runId]);
+  await pass(A, kept.runId, k.fence, k.job);
   const B = await workspace('beta');
   const bTest = await newTest(B, 'Other', [step(1, 'navigate')]);
-  const { rows: [source] } = await query("SELECT run_id FROM run_handovers h JOIN runs r ON r.id = h.run_id WHERE r.status = 'completed' AND h.org_id = (SELECT org_id FROM projects WHERE id = $1) LIMIT 1", [A.projectId]);
   const theirs = await startAndLease(B, bTest);
-  await query('UPDATE runs SET handover_from = $2 WHERE id = $1', [theirs.runId, source.run_id]);
+  await query('UPDATE runs SET handover_from = $2 WHERE id = $1', [theirs.runId, kept.runId]);
   assert.equal((await theirs.lease()).job.payload.handover, undefined);
+  assert.ok((await ours.lease()).job.payload.handover, 'while the run of the same workspace gets it');
 });
 
 test('a handover too big or of the wrong shape is refused; expired ones are removed', async () => {

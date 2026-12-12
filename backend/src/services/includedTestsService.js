@@ -12,16 +12,18 @@ import { unrollBlocks } from '../lib/stepBlocks.js';
 // test that cannot be run in its place.
 // Then the test's blocks are unrolled (lib/stepBlocks.js: repeats, "only if", "repeat
 // while"), so what a run is made of is always one flat list.
-export async function actionsForRun(sessionId) {
+// `withoutStep`: the id of the test's first step when that step's helper runs as a run of its own
+// before this one (services/runOrderService.js): left out here.
+export async function actionsForRun(sessionId, { withoutStep = null } = {}) {
   // Before the steps are read: a change in between makes a result that does not count, never
   // one that counts for steps it did not do.
   const { rows: [of] } = await query('SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1', [sessionId]);
   const stepsHash = of ? (await stepHashes(query, of.org_id, [sessionId])).get(sessionId) : null;
-  const withOthers = await withUsedTests(sessionId);
+  const withOthers = await withUsedTests(sessionId, withoutStep);
   return { actions: unrollBlocks(withOthers.actions).actions, includedSessionIds: withOthers.includedSessionIds, stepsHash };
 }
-async function withUsedTests(sessionId) {
-  const actions = await sessionService.getActionsBySession(sessionId);
+async function withUsedTests(sessionId, withoutStep = null) {
+  const actions = (await sessionService.getActionsBySession(sessionId)).filter(a => !withoutStep || a.id !== withoutStep);
   if (!usesOtherTests(actions)) return { actions, includedSessionIds: [] };
   // Only a test of the same organization: another organization's is one that does not exist.
   const { rows } = await query('SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1', [sessionId]);

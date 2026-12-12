@@ -326,14 +326,15 @@ export async function hasComputerOnlineFor(orgId, { requestedBy = null, ownOnly 
 //                     so a run started at a computer runs there, not on another computer
 //                     or in the cloud a second later. `fromComputer` is then
 //                     { name, state: 'starting' } (lib/runRoute.js startedOn).
-export async function enqueue({ orgId, runId, payload, kindRequired = 'any', requestedBy = null, ownOnly = false, fromComputer = null }) {
+// `waiting`: the run waits for another (services/runOrderService.js): nothing takes the job until it is queued.
+export async function enqueue({ orgId, runId, payload, kindRequired = 'any', requestedBy = null, ownOnly = false, fromComputer = null, waiting = false }) {
   if (!['any', 'local', 'hosted'].includes(kindRequired)) throw new Error('kindRequired must be any, local or hosted');
   const started = fromComputerOf(fromComputer);
   const from = started?.name || '';
   // A BrowserStack run needs no browser of the computer's own: only a built-in engine counts.
   const hold = fromHoldSeconds({ from: started, requestedBy, kindRequired, engines: payload?.engine && !payload?.grid ? [payload.engine] : [] });
   const { rows } = await query(
-    `INSERT INTO jobs (org_id, run_id, kind_required, payload, requested_by, own_only, retries, from_worker_id, from_computer, from_hold_until)
+    `INSERT INTO jobs (org_id, run_id, kind_required, payload, requested_by, own_only, retries, from_worker_id, from_computer, from_hold_until, status)
      VALUES ($1, $2, $3, $4, (SELECT id FROM users WHERE id = $5), $6,
              -- how many more times the TEST asks a failed run to be tried (lib/runRetry.js)
              COALESCE((SELECT s.retries FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $2), 0),
@@ -342,9 +343,10 @@ export async function enqueue({ orgId, runId, payload, kindRequired = 'any', req
              CASE WHEN $8::int > 0 AND $7 <> '' AND EXISTS (SELECT 1 FROM users WHERE id = $5)
                        AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.org_id = $1 AND lower(w.name) = lower($7)
                                          AND (w.user_id IS NULL OR w.user_id = $5) AND ${ONLINE('w')})
-                  THEN NOW() + make_interval(secs => $8::int) END)
+                  THEN NOW() + make_interval(secs => $8::int) END,
+             $9)
      RETURNING ${JOB_COLS}`,
-    [orgId, runId, kindRequired, JSON.stringify(payload), requestedBy, ownOnly === true && !!requestedBy, from, hold]
+    [orgId, runId, kindRequired, JSON.stringify(payload), requestedBy, ownOnly === true && !!requestedBy, from, hold, waiting ? 'waiting' : 'queued']
   );
   return rows[0];
 }
@@ -514,7 +516,9 @@ export async function failRunIfUnfinished(runId, reason) {
   // A job still waiting for a worker has no run to execute any more (the run was failed
   // here: it could not be queued properly, or was given up on): it ends with it, so no
   // worker picks up a dead run and its payload is not left in the queue.
-  if (run) await query(`UPDATE jobs SET status = 'failed', error = COALESCE(error, 'The run was ended before a worker took it'), completed_at = NOW() WHERE run_id = $1 AND status = 'queued'`, [runId]);
+  if (run) await query(`UPDATE jobs SET status = 'failed', error = COALESCE(error, 'The run was ended before a worker took it'), completed_at = NOW() WHERE run_id = $1 AND status IN ('queued','waiting')`, [runId]);
+  // What waited for this run is skipped (services/runOrderService.js), before its batch is rolled up.
+  if (run) { const order = await import('./runOrderService.js'); await order.settleAfter(runId).catch(err => console.error('[order] settle failed:', err.message)); await order.afterDependentEnded(runId).catch(() => {}); }
   await scrubSafely(scrubFinishedJobsOfRun(runId));
   if (!run) return null;
   // The cloud's time is counted however the run ends: a run given up on here (a lost
@@ -636,6 +640,7 @@ export async function reapExpiredLeases() {
       failed++;
     }
   }
+  await import('./runOrderService.js').then(m => m.settleWaiting()).catch(err => console.error('[jobs] waiting runs:', err.message));
   const expired2 = await expireStaleQueuedJobs().catch(err => { console.error('[jobs] queued-job expiry failed:', err.message); return 0; });
   await pruneHostedWorkers().catch(err => console.error('[jobs] hosted worker pruning failed:', err.message));
   return { requeued, failed, expired: expired2 };

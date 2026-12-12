@@ -254,7 +254,7 @@ export interface Run {
   id: string;
   session_id: string;
   session_title?: string;
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'skipped';
   triggered_by: string | null;
   batch_id: string | null;
   device_profile?: string;
