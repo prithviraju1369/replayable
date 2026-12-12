@@ -11,6 +11,7 @@
 //
 // Runs daily from the backend process and on demand via `npm run sweep -w @replayable/backend`.
 import { query } from '../db/connection.js';
+import { removeExpiredHandovers } from './handoverService.js';
 import { capabilities } from '../lib/capabilities.js';
 import { deleteRunScreenshots, deleteObjects } from './storageService.js';
 import { sweepOrg as sweepAuditLog } from './auditService.js';
@@ -31,6 +32,8 @@ export function periodsFor(plan) {
 }
 
 export async function sweepRetention({ dryRun = false, log = console } = {}) {
+  // What one run handed to the next (services/handoverService.js) is kept a day at most.
+  if (!dryRun) await removeExpiredHandovers().catch(err => log.error?.('[retention] handovers:', err.message));
   const { rows: orgs } = await query('SELECT id, name FROM organizations');
   const plan = capabilities();
   const summary = [];

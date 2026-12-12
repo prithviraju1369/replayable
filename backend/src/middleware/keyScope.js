@@ -12,8 +12,8 @@ import { canonicalPath } from './scope.js';
 const ID = '[^/]+';
 const WORKER_ALLOWED = [
   ['*', new RegExp('^/workers(/|$)')],
-  // A worker sends a run's network log and never reads one back.
-  ['PUT', new RegExp(`^/runs/${ID}/(results|status|network-log)$`)],
+  // A worker sends a run's network log, and what the next run starts from, and never reads either back.
+  ['PUT', new RegExp(`^/runs/${ID}/(results|status|network-log|handover)$`)],
   // The accepted look of a step of the run it is doing, and the picture it took
   // (services/lookService.js; the route fences both by the job's attempt).
   ['GET', new RegExp(`^/runs/${ID}/looks/${ID}$`)],

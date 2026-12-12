@@ -1,4 +1,5 @@
 import { browserRefusal, recorderOf } from '../lib/codeImport/stepCode.js';
+import * as handoverService from '../services/handoverService.js';
 import { markRuns } from '../services/codeChecks.js';
 import { withFailureLines } from '../services/runWordsService.js';
 import { neededAppFor, tooOldFor } from '../lib/stepVersions.js';
@@ -539,6 +540,17 @@ router.post('/runs/:id/looks-of/:sequence/accept', async (req, res) => {
     const accepted = await lookService.acceptLook(req.params.id, req.params.sequence, req.auth.userId);
     await audit.record(req, { action: 'look.accepted', target: { type: 'run', id: req.params.id }, details: { sequence: Number(req.params.sequence), device: accepted.device, engine: accepted.engine, platform: accepted.platform, headed: accepted.headed } }).catch(() => {});
     res.json({ ok: true, accepted });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message }); }
+});
+
+// What the next run starts from (services/handoverService.js): sent once by the worker doing
+// the run, before it says the run passed. Only that worker (fenced), only for a run asked to
+// hand on. Never read back through the API.
+router.put('/runs/:id/handover', async (req, res) => {
+  try {
+    if (await refuseWithoutJob(req, res)) return;
+    const saved = await handoverService.saveHandover(req.params.id, req.body?.handover);
+    res.json({ ok: true, ...saved });
   } catch (err) { res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message }); }
 });
 

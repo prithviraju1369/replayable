@@ -70,6 +70,8 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
       call('POST', `/workers/jobs/${jobId}/screenshots/${filename}`, buffer, { ...fence, 'Content-Type': contentType }),
     stepResult: (runId, result) => callWithRetry('PUT', `/runs/${runId}/results`, { result }, fence),
     runStatus: (runId, status, extra = null) => callWithRetry('PUT', `/runs/${runId}/status`, { status, ...(extra || {}) }, fence),
+    // What the next run starts from (engine/handover.js): sent once, before the run says it passed.
+    handover: (runId, handover) => callWithRetry('PUT', `/runs/${runId}/handover`, { handover }, fence),
     // Evidence, sent once at the end of a run; the engine goes on without it if it fails.
     networkLog: (runId, log) => call('PUT', `/runs/${runId}/network-log`, { log }, fence),
     // "Looks the same as last time": the accepted picture of a step of this run (a PNG, or

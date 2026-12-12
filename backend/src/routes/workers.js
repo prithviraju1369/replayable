@@ -15,6 +15,8 @@
 //   PUT  /workers/:id { shared }      (its person, an owner or an admin) whether it takes teammates' runs
 // Job calls carry X-Job-Id / X-Job-Attempt (the attempt the lease handed out); a job that
 // has moved on answers 409 { code: 'STALE_ATTEMPT' } and the worker must stop.
+import * as handoverService from '../services/handoverService.js';
+import { query } from '../db/connection.js';
 import { Router } from 'express';
 import express from 'express';
 import * as jobs from '../services/jobService.js';
@@ -147,6 +149,17 @@ router.post('/:id/lease', requireWorkerCredential, async (req, res) => {
     if (runId && !/^[0-9a-f-]{36}$/i.test(String(runId))) return res.status(400).json({ ok: false, error: 'runId must be a run id' });
     const job = await jobs.leaseNext(worker, { runId });
     if (!job) return res.status(204).end();
+    // Helpers and batch order (services/handoverService.js): a run that the next one starts
+    // from is told to hand on; a run that starts from another gets that run's handover, here,
+    // in the answer only (never stored in the job).
+    {
+      const { rows: [r] } = await query('SELECT hand_on, handover_from FROM runs WHERE id = $1', [job.run_id]);
+      if (r?.hand_on) job.payload = { ...job.payload, handOn: true };
+      if (r?.handover_from) {
+        const handover = await handoverService.handoverFor(job.run_id);
+        if (handover) job.payload = { ...job.payload, handover };
+      }
+    }
     // Where this run's screenshots go (lib/evidence.js): online by default where the server
     // has online screenshots, while the organization can keep another picture; always
     // online for a run whose asker is not at this computer (a teammate's run, or the same

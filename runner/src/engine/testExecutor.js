@@ -28,6 +28,7 @@ import { failWhenOf, createPageLoads, createWatch } from './pageWentWrong.js';
 import { handleStorageSnapshot, assertCookie, assertStorage, handleSwitchTab, handleCloseTab } from './agentHandlers.js';
 import { substituteVariables, unresolvedVariable, unresolvedVariableMessage } from './variables.js';
 import { runHeaders, sitesOfActions, attachRunHeaders } from './requestHeaderScope.js';
+import { takeHandover, startFrom } from './handover.js';
 import { createDialogManager, dialogLookahead, acceptsDialogs } from './dialogs.js';
 import { fromCode, waitOf } from './codeLocator.js';
 import { createDownloadLog, readDownload } from './downloads.js';
@@ -474,6 +475,10 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   // Values the run itself picks up on the way (`remember` steps, a network check's
   // `remember`): put into the steps that follow, at the moment each one starts.
   const remembered = {};
+  // What the run before this one handed on (handover.js): its remembered values are this
+  // run's from the first step, as if this run had remembered them itself.
+  const handedValues = job.handover ? startFrom(job.handover, new Set()).values : {};
+  Object.assign(remembered, handedValues);
   // Every value ever remembered (a name may be remembered twice), and the parts of the
   // recorded addresses, both for what is shown of where a step ended (pageAddress.js).
   const everRemembered = new Set();
@@ -574,6 +579,14 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     if (grid && Object.keys(ownHeaders).length) contextOptions.extraHTTPHeaders = { ...ownHeaders };
     if (basicAuth?.username && basicAuth?.password) {
       contextOptions.httpCredentials = { username: basicAuth.username, password: basicAuth.password };
+    }
+    // The sign-in state the run before this one handed on: its cookies and stored values,
+    // for this test's own sites only. Not into a BrowserStack session (part 2 covers this
+    // runner's own browsers).
+    const handedState = job.handover && !grid ? startFrom(job.handover, ownSites).storageState : null;
+    if (handedState) {
+      contextOptions.storageState = handedState;
+      console.log(`[run ${runId}] starts from the run before it: ${handedState.cookies.length} cookie(s), stored values of ${handedState.origins.length} site address(es)`);
     }
     const context = await browser.newContext(contextOptions);
     // What the site may do without asking (the environment's BROWSER_ALLOW). What this
@@ -945,6 +958,20 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     throwIfAborted();
     if (gridPage && !sessionEnded && hung == null) await setGridSessionStatus(gridPage, hasFailure ? 'failed' : 'passed', hasFailure ? 'A step failed; see the Replayable run for details' : 'All steps passed').catch(() => {});
     await sendNetworkLog();
+    // A run that the next one starts from hands on its remembered values and sign-in state,
+    // before it says it passed (so the next run never starts without them). A failed run
+    // hands on nothing: what comes after it is skipped.
+    if (job.handOn && !hasFailure && !grid && !sessionEnded && hung == null && typeof report.handover === 'function') {
+      try {
+        const state = await context.storageState();
+        await report.handover(runId, takeHandover({ state, remembered, sites: ownSites }));
+      } catch (err) {
+        if (isStale(err)) throw err;
+        hasFailure = true;
+        await report.runStatus(runId, 'failed', { failureReason: `The run passed, but what the next test starts from could not be kept: ${String(err?.message || err).split('\n')[0].slice(0, 200)}` });
+        return Object.defineProperty({ failed: true }, 'page', { value: page, enumerable: false });
+      }
+    }
     await report.runStatus(runId, hasFailure ? 'failed' : 'completed');
     // `page` rides along unlisted: callers that compare the answer see what they always did.
     return Object.defineProperty({ failed: hasFailure }, 'page', { value: page, enumerable: false });
