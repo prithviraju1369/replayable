@@ -232,3 +232,23 @@ test('executeImportBundle: Review Focus — a dataset row\'s nested extraData ro
   );
   assert.deepEqual(importedRow.extra_data, nested);
 });
+
+test('a helper test stays a helper through export and import; other tests carry no mark', async () => {
+  const proj = await query(`INSERT INTO projects (name) VALUES ('zzz-export-helper-project') RETURNING id`);
+  cleanupProjectIds.push(proj.rows[0].id);
+  for (const [title, helper] of [['Sign in', true], ['Buys', false]]) {
+    const s = await query(`INSERT INTO sessions (project_id, title, status, is_helper) VALUES ($1, $2, 'completed', $3) RETURNING id`, [proj.rows[0].id, title, helper]);
+    await query(`INSERT INTO actions (session_id, sequence, action_type, url) VALUES ($1, 1, 'navigate', 'https://x.com')`, [s.rows[0].id]);
+  }
+  const bundle = await buildExportBundle({ projectIds: [proj.rows[0].id] });
+  const sessions = bundle.projects[0].sessions;
+  assert.equal(sessions.find(s => s.title === 'Sign in').helper, true);
+  assert.equal('helper' in sessions.find(s => s.title === 'Buys'), false);
+  bundle.projects[0].name = 'zzz-export-helper-copy';
+  // Only `true` makes a helper: anything else a file says is not one.
+  bundle.projects[0].sessions.find(s => s.title === 'Buys').helper = 'yes';
+  const result = await executeImportBundle(bundle);
+  cleanupProjectIds.push(...result.createdProjects.map(p => p.id));
+  const { rows } = await query('SELECT title, is_helper FROM sessions WHERE project_id = $1 ORDER BY title', [result.createdProjects[0].id]);
+  assert.deepEqual(rows.map(r => [r.title, r.is_helper]), [['Buys', false], ['Sign in', true]]);
+});

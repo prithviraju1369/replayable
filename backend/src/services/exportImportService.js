@@ -66,6 +66,8 @@ export function mapSessionToExport(sessionRow, actionRows) {
     ...(keptFailWhen(sessionRow.fail_when) ? { failWhen: keptFailWhen(sessionRow.fail_when) } : {}),
     // How many times a failed run is tried again (lib/runRetry.js), when it is: 1 to 3.
     ...(retriesOf(sessionRow.retries) ? { retries: retriesOf(sessionRow.retries) } : {}),
+    // A helper test (helpers and batch order, 2026-12-12): other tests start from it. Only when it is one.
+    ...(sessionRow.is_helper ? { helper: true } : {}),
     // The screen size the test was recorded at ({ width, height }), when it is known: the copy made by an
     // import runs on the same screen (review 2026-12-07, N5).
     ...(sanitizeViewport(sessionRow.viewport) ? { viewport: sanitizeViewport(sessionRow.viewport) } : {}),
@@ -165,9 +167,11 @@ function validateBundleShape(bundle) {
 }
 
 // A test's own fields as the database takes them, and its steps in order (stepShape.js).
-function cleanSession({ failWhen, retries, viewport, ...session }) {
+function cleanSession({ failWhen, retries, viewport, helper, ...session }) {
   return {
     ...session,
+    // A helper only when the file says `true`; no key at all otherwise.
+    ...(helper === true ? { helper: true } : {}),
     // "Fail a step when the page…": only its ticked boxes, and no key at all when none is.
     ...(keptFailWhen(failWhen) ? { failWhen: keptFailWhen(failWhen) } : {}),
     // Tried again 1 to 3 times, and no key at all for none or for anything else a file may say.
@@ -337,7 +341,7 @@ async function fetchSessionExport(sessionRow) {
 }
 
 const SESSION_EXPORT_COLUMNS = `
-  s.id, s.title, s.tags, s.meta, s.test_case_key, s.fail_when, s.retries, s.viewport, ARRAY(SELECT jsonb_object_keys(COALESCE(s.secrets_encrypted, '{}'::jsonb)) ORDER BY 1) AS secret_names, e.name AS default_environment_name,
+  s.id, s.title, s.tags, s.meta, s.test_case_key, s.fail_when, s.retries, s.viewport, s.is_helper, ARRAY(SELECT jsonb_object_keys(COALESCE(s.secrets_encrypted, '{}'::jsonb)) ORDER BY 1) AS secret_names, e.name AS default_environment_name,
   dr.identifier AS dataset_row_identifier, d.name AS dataset_name
 `;
 
@@ -598,9 +602,9 @@ async function importBundle(bundle, orgId, { mayManageEnvironments = true, accep
           ? datasetRowIdByKey[`${session.resolvedDatasetRowRef.datasetFinalName}::${session.resolvedDatasetRowRef.identifier}`] || null
           : null;
         const { rows: [created] } = await client.query(
-          `INSERT INTO sessions (project_id, title, status, tags, meta, default_environment_id, dataset_row_id, test_case_key, fail_when, retries, viewport)
-           VALUES ($1, $2, 'completed', $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-          [project.id, session.title, session.tags || [], JSON.stringify({ ...(session.meta || {}), ...(secretNamesOf(session).length ? { secretsToEnter: secretNamesOf(session) } : {}) }), defaultEnvironmentId, datasetRowId, session.testCase ?? null, keptFailWhen(session.failWhen) ? JSON.stringify(keptFailWhen(session.failWhen)) : null, retriesOf(session.retries) || 0, sanitizeViewport(session.viewport) ? JSON.stringify(sanitizeViewport(session.viewport)) : null]
+          `INSERT INTO sessions (project_id, title, status, tags, meta, default_environment_id, dataset_row_id, test_case_key, fail_when, retries, viewport, is_helper)
+           VALUES ($1, $2, 'completed', $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [project.id, session.title, session.tags || [], JSON.stringify({ ...(session.meta || {}), ...(secretNamesOf(session).length ? { secretsToEnter: secretNamesOf(session) } : {}) }), defaultEnvironmentId, datasetRowId, session.testCase ?? null, keptFailWhen(session.failWhen) ? JSON.stringify(keptFailWhen(session.failWhen)) : null, retriesOf(session.retries) || 0, sanitizeViewport(session.viewport) ? JSON.stringify(sanitizeViewport(session.viewport)) : null, session.helper === true]
         );
         if (session.sourceId) newIdOf.set(String(session.sourceId).toLowerCase(), created.id);
         createdTests.push({ id: created.id, session });
