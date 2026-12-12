@@ -9,6 +9,7 @@
 // the last upload wrote.
 import { applyRowValues } from './datasetService.js';
 import { SECRET_FIELD } from '../lib/codeImport/format.js';
+import { isEnvironmentOnlyKey } from '../lib/variables.js';
 
 const clip = (v, n) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).trim() : t; };
 
@@ -48,13 +49,18 @@ export async function environmentName(q, { orgId, environmentId, projectName }) 
  * The plain settings into the environment. `values`: name → the value the tests use now; `before`:
  * name → { used } of the last upload. A variable is added when it is not there, and changed when
  * it still holds what the last upload wrote; one a person changed, or made secret, stays.
+ * Only an owner or admin changes an environment (routes/environments.js). For anybody else
+ * (`mayManage` false) an upload only fills in, in an environment it has just made or the
+ * import's own, names it does not have yet, never one that decides where or how a run goes
+ * (BASE_URL, headers, …) in one that was there before, and changes no value.
  * → { added: [names], changed: [names], kept: [names] }
  */
-export async function putSettings(client, environmentId, values, before = {}, userId = null) {
+export async function putSettings(client, environmentId, values, before = {}, userId = null, { mayManage = false, created = false } = {}) {
   const out = { added: [], changed: [], kept: [] };
   for (const [key, value] of Object.entries(values)) {
     if (value == null) continue;
     const { rows: [have] } = await client.query('SELECT value_plain, is_secret FROM environment_variables WHERE environment_id = $1 AND key = $2', [environmentId, key]);
+    if (!mayManage && (have ? have.is_secret || have.value_plain !== String(value) : !created && isEnvironmentOnlyKey(key))) { out.kept.push(key); continue; }
     if (!have) {
       await client.query(`INSERT INTO environment_variables (environment_id, key, value_plain, is_secret, updated_at, updated_by) VALUES ($1, $2, $3, FALSE, NOW(), $4)`, [environmentId, key, String(value), userId]);
       out.added.push(key);

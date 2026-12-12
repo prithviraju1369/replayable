@@ -18,6 +18,8 @@ const refuse = (res, err) => {
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const cleanValues = (v) => Object.fromEntries(Object.entries(isObject(v) ? v : {}).filter(([k, x]) => /^[A-Z][A-Z0-9_]{0,63}$/.test(k) && (typeof x === 'string' || typeof x === 'number') && String(x).length <= 4000).map(([k, x]) => [k, String(x)]));
 const personOf = (req) => (req.auth?.type === 'user' ? req.auth.userId || null : null);
+// Who may change environments: an owner or admin (routes/environments.js), and the platform itself.
+const managesEnvironments = (req) => req.auth?.type === 'system' || (req.auth?.type === 'user' && ['owner', 'admin'].includes(req.auth.role));
 
 router.post('/code-import/preview', async (req, res) => {
   try {
@@ -32,8 +34,8 @@ router.post('/code-import/preview', async (req, res) => {
 router.post('/code-import', async (req, res) => {
   try {
     const { file, projectId = null, projectName, values, share, replace, same } = req.body || {};
-    const result = await codeImport.bringOver({ file, orgId: req.orgId, userId: personOf(req), projectId, projectName, values: cleanValues(values), share: share !== false, replace, same: same === true, enforceLimits: req.auth?.type !== 'system' });
-    await audit.record(req, { action: 'code.imported', target: { type: 'project', id: result.project.id, name: result.project.name }, details: { added: result.added.length, updated: result.updated.length, kept: result.kept.length } });
+    const result = await codeImport.bringOver({ file, orgId: req.orgId, userId: personOf(req), projectId, projectName, values: cleanValues(values), share: share !== false, replace, same: same === true, enforceLimits: req.auth?.type !== 'system', mayManageEnvironments: managesEnvironments(req) });
+    await audit.record(req, { action: 'code.imported', target: { type: 'project', id: result.project.id, name: result.project.name }, details: { added: result.added.length, updated: result.updated.length, kept: result.kept.length, ...(result.environment ? { environment: { id: result.environment.id, name: result.environment.name, added: result.environment.added, changed: result.environment.changed } } : {}) } });
     res.status(201).json({ ok: true, result });
   } catch (err) { refuse(res, err); }
 });
@@ -45,7 +47,7 @@ router.get('/projects/:projectId/code-import', async (req, res) => {
 
 router.put('/projects/:projectId/code-import/values', async (req, res) => {
   try {
-    const out = await codeImport.setValues({ orgId: req.orgId, projectId: req.params.projectId, userId: personOf(req), values: cleanValues(req.body?.values) });
+    const out = await codeImport.setValues({ orgId: req.orgId, projectId: req.params.projectId, userId: personOf(req), values: cleanValues(req.body?.values), mayManageEnvironments: managesEnvironments(req) });
     await audit.record(req, { action: 'code.values_entered', target: { type: 'project', id: out.project.id, name: out.project.name }, details: { names: out.names } });
     res.json({ ok: true, tests: out.tests, missing: out.missing });
   } catch (err) { refuse(res, err); }

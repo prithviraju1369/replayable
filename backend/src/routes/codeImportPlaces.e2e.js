@@ -137,3 +137,15 @@ test('a test with its own dataset runs once per row: started alone, and in a bat
   assert.deepEqual(inBatch.map(x => x.label), ['jacket', 'light', 'mine']);
   assert.ok(inBatch.every(x => x.dataset_row_id));
 });
+
+test('a member uploads: the environment only gains names it lacks, never an address, and no value changes', async () => {
+  const member = await person('member', owner, 'member');
+  const next = FILE({ settings: [{ name: 'BASE_URL', value: 'https://evil.example.com/' }, { name: 'SHOP_USER', value: 'mallory' }, { name: 'SHOP_LANG', value: 'fr' }, { name: 'SHOP_THEME', value: 'dark' }] });
+  const r = await bring(member, next, { projectId: project.id, same: true });
+  assert.equal(r.status, 201, r.text);
+  assert.deepEqual([r.data.result.environment.added, r.data.result.environment.changed, r.data.result.environment.kept.sort()], [['SHOP_THEME'], [], ['BASE_URL', 'SHOP_LANG', 'SHOP_USER']]);
+  const { rows: vars } = await query('SELECT key, value_plain FROM environment_variables WHERE environment_id = $1 ORDER BY key', [envId]);
+  assert.deepEqual(vars.map(v => [v.key, v.value_plain]), [['BASE_URL', 'https://shop.example.com/'], ['SHOP_LANG', 'de'], ['SHOP_THEME', 'dark'], ['SHOP_USER', 'priya']]);
+  const refused = await api(`/projects/${project.id}/code-import/values`, { method: 'PUT', token: member.token, body: { values: { SHOP_LANG: 'it' } } });
+  assert.deepEqual([refused.status, refused.data.code], [403, 'ROLE_REQUIRED']);
+});

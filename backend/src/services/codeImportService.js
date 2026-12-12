@@ -334,7 +334,8 @@ const working = new Set();     // projects (or organizations, for a new project)
  * Stores the file's tests. `replace`: keys of tests that were edited here by hand and are
  * to be replaced by the code's version all the same.
  */
-export async function bringOver({ file, orgId, userId = null, projectId = null, projectName = '', values = {}, share = true, replace = [], same = false, enforceLimits = true }) {
+// `mayManageEnvironments`: the uploader may change environments (an owner or admin): see places.putSettings.
+export async function bringOver({ file, orgId, userId = null, projectId = null, projectName = '', values = {}, share = true, replace = [], same = false, enforceLimits = true, mayManageEnvironments = false }) {
   const read = readFile(file);
   if (read.problems) throw refuse(422, 'FILE_HAS_PROBLEMS', 'This file cannot be read as it is.', { problems: read.problems, total: read.total });
   const { doc } = read;
@@ -451,7 +452,7 @@ written.push({ id, key: t.key, title: t.title, shared: t.shared, took: takeIt, d
       const plain = Object.fromEntries(doc.settings.filter(s => s.secret !== true && Object.prototype.hasOwnProperty.call(settings, s.name)).map(s => [s.name, settings[s.name]]));
       if (Object.keys(plain).length) {
         const env = await places.environmentOf(client, { orgId, importId: imp.id, environmentId: imp.environment_id, projectName: into.name });
-        const put = await places.putSettings(client, env.id, plain, imp.settings || {}, userId);
+        const put = await places.putSettings(client, env.id, plain, imp.settings || {}, userId, { mayManage: mayManageEnvironments, created: env.created });
         await client.query('UPDATE sessions SET default_environment_id = $2 WHERE code_import_id = $1 AND default_environment_id IS NULL', [imp.id, env.id]);
         environment = { id: env.id, name: env.name, created: env.created, ...put };
       }
@@ -526,7 +527,7 @@ async function missingValues(client, importId) {
 }
 
 /** Enter or replace values on every test of the project that came from code and uses them. */
-export async function setValues({ orgId, projectId, userId = null, values = {} }) {
+export async function setValues({ orgId, projectId, userId = null, values = {}, mayManageEnvironments = false }) {
   const project = await projectFor({ orgId, projectId });
   const imp = project && await importOf(project.id);
   if (!imp) throw refuse(404, 'NOT_FOUND', 'No tests of this project came from code');
@@ -537,6 +538,7 @@ export async function setValues({ orgId, projectId, userId = null, values = {} }
   const plainNames = new Set(Object.keys(imp.settings || {}));
   const toEnvironment = given.filter(([n]) => plainNames.has(n));
   const toTests = given.filter(([n]) => !plainNames.has(n));
+  if (toEnvironment.length && !mayManageEnvironments) throw refuse(403, 'ROLE_REQUIRED', `${toEnvironment.map(([n]) => n).join(', ')} ${toEnvironment.length === 1 ? 'is' : 'are'} kept in the environment of these tests, and only an owner or admin of the workspace can change environments. Ask one of them.`);
   return withTransaction(async (client) => {
     if (toEnvironment.length) {
       const env = await places.environmentOf(client, { orgId, importId: imp.id, environmentId: imp.environment_id, projectName: project.name });
