@@ -19,7 +19,7 @@ import type { Environment } from '../types';
 const BLOCK = new Set(['block-start', 'block-end', 'condition']);
 type Choice = 'once' | 'each';
 type Dataset = { id: string; name: string; row_count: number };
-type Pickable = { id: string; title: string; helper?: boolean };
+type Pickable = { id: string; title: string; helper?: boolean; project?: string };
 
 export function RunPlan() {
   const { planId = '' } = useParams();
@@ -167,7 +167,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   }
 
   // What can be ticked: the tests on their own, and for a plan of picked tests also the project's other tests.
-  const looseNow: Pickable[] = looseTests.filter(t => !t.gone).map(t => ({ id: t.id, title: t.title || 'A test', helper: !!t.helper }));
+  const looseNow: Pickable[] = looseTests.filter(t => !t.gone).map(t => ({ id: t.id, title: t.title || 'A test', helper: !!t.helper, project: projects.length > 1 ? t.project : undefined }));
   const fromProject: Pickable[] = plan.tag ? [] : (projectTests || []).filter(t => !used.has(t.id)).map(t => ({ id: t.id, title: t.title, helper: !!t.helper }));
   const projectChoice = !plan.tag && projects.length > 1 ? (
     <Field label="Show tests of the project" className="mb-2">
@@ -364,6 +364,7 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
 // A test of the plan. "Steps" opens its steps to tick: an unticked step is left out in this plan only.
 function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCount = 0, dataNote, ranBefore }: { test: SavedBatchTest; n?: number; first: boolean; leftOut: string[]; onToggle: (testId: string, stepId: string) => void; actions: ReactNode; copies?: ReactNode; copyCount?: number; dataNote?: string | null; /** Helpers chosen "once" that an earlier test of the group runs: helper id → that test's title. */ ranBefore?: Map<string, string> }) {
   const hasCopies = copyCount > 0;
+  const showProject = useApp().projects.length > 1;
   const [open, setOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(!!hasCopies);
   const [steps, setSteps] = useState<any[] | null>(null);
@@ -379,6 +380,7 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
             <span className="truncate">{title}</span>
+            {showProject && test.project && <span className="text-xs text-muted">{test.project}</span>}
             {test.helper && <Badge tone="neutral">Helper</Badge>}
             {leftOut.length > 0 && <Badge tone="warning">{leftOut.length} {leftOut.length === 1 ? 'step' : 'steps'} left out</Badge>}
           </div>
@@ -503,7 +505,7 @@ function TestPicker({ title, hint, tests, extra, empty, min = 1, confirmLabel, o
               <li key={t.id}>
                 <label className={cx('flex items-center gap-3 px-3 py-2 text-sm cursor-pointer', at >= 0 ? 'bg-brand-50' : 'hover:bg-raised')}>
                   <input type="checkbox" checked={at >= 0} onChange={() => toggle(t.id)} />
-                  <span className="flex-1 min-w-0 truncate text-ink">{t.title}</span>
+                  <span className="flex-1 min-w-0 truncate text-ink">{t.title}{t.project && <span className="text-xs text-muted"> · {t.project}</span>}</span>
                   {t.helper && <Badge tone="neutral">Helper</Badge>}
                   {at >= 0 && <span className="text-xs font-medium text-brand-700">{at + 1}{now.length > 1 ? ` of ${now.length}` : ''}</span>}
                 </label>
@@ -535,18 +537,22 @@ function Copies({ of, what, copies, datasets, environments, onChange }: { of: st
             const rows = c.rowIds ? c.rowIds.length : d?.row_count ?? 0;
             return (
               <li key={i} className="p-2.5 rounded-md border border-line bg-card text-xs" data-testid="run-plan-copy">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input defaultValue={c.name} key={c.name} aria-label={`Name of the copy ${c.name}`} className="h-7 text-xs max-w-[14rem]"
+                <div className="flex items-center gap-2">
+                  <Input defaultValue={c.name} key={c.name} aria-label={`Name of the copy ${c.name}`} className="h-7 text-xs max-w-[16rem]"
                     onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.name) onChange(copies.map((x, j) => (j === i ? { ...x, name: v } : x))); }} />
-                  <span className="text-muted">
-                    Dataset <span className="text-ink">{d?.name || 'a removed dataset'}</span> · runs {rows} {rows === 1 ? 'time' : 'times'} ({c.rowIds ? `${c.rowIds.length} of ${d?.row_count ?? '?'} rows` : 'every row'})
-                    {' · '}{c.environmentIds ? `only in ${c.environmentIds.map(id => environments.find(e => e.id === id)?.name || 'a removed environment').join(', ')}` : 'in every environment'}
-                  </span>
-                  <span className="ml-auto flex items-center gap-1">
+                  <span className="ml-auto flex items-center gap-1 shrink-0">
                     <Button size="sm" variant="secondary" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{open === i ? 'Done' : 'Choose rows and environments'}</Button>
                     <IconButton size="sm" tone="danger" label={`Remove the copy ${c.name}`} onClick={() => onChange(copies.filter((_, j) => j !== i))}><Trash2 /></IconButton>
                   </span>
                 </div>
+                {!d ? <p className="mt-1.5 text-warning-fg">Its dataset was removed: this copy does not run. Remove it, or add a new copy.</p>
+                  : rows === 0 ? <p className="mt-1.5 text-warning-fg">The dataset “{d.name}” has no rows yet, so this copy does not run. <Link to="/datasets" className="underline">Add rows to it</Link>.</p>
+                  : (
+                    <p className="mt-1.5 text-muted">
+                      Runs {rows} {rows === 1 ? 'time' : 'times'}: once for {c.rowIds ? `${c.rowIds.length} of the ${d.row_count} rows` : rows === 1 ? 'the one row' : `each of the ${rows} rows`} of the dataset <span className="text-ink">{d.name}</span>
+                      {c.environmentIds ? `, only in ${c.environmentIds.map(id => environments.find(e => e.id === id)?.name || 'a removed environment').join(', ')}` : ', in every environment'}.
+                    </p>
+                  )}
                 {open === i && <EntryEditor columns entry={{ ...c, rowCount: d?.row_count }} environments={environments} onChange={ne => onChange(copies.map((x, j) => (j === i ? { ...x, rowIds: ne.rowIds, environmentIds: ne.environmentIds } : x)))} />}
               </li>
             );
