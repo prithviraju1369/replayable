@@ -102,6 +102,29 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+// The test's data list (services/testDataService.js): datasets, each for some environments or all,
+// with all their rows or the ones chosen. PUT replaces it: { entries: [{ datasetId, rowIds, environmentIds }] }.
+router.get('/:id/data', async (req, res) => {
+  try {
+    const { listFor } = await import('../services/testDataService.js');
+    const entries = await listFor(req.params.id);
+    if (!entries) return res.status(404).json({ ok: false, error: 'Session not found' });
+    res.json({ ok: true, entries });
+  } catch (err) { res.status(500).json({ ok: false, error: err.message }); }
+});
+router.put('/:id/data', async (req, res) => {
+  try {
+    const { saveList } = await import('../services/testDataService.js');
+    const session = await sessionService.getSessionById(req.params.id);
+    if (!session) return res.status(404).json({ ok: false, error: 'Session not found' });
+    const entries = await saveList(req.orgId, session.id, req.body?.entries);
+    res.json({ ok: true, entries });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // The tests that run this one's steps: asked before it is deleted.
 router.get('/:id/used-by', async (req, res) => {
   try { res.json({ ok: true, tests: await testsUsing(req.params.id) }); } catch (err) { res.status(500).json({ ok: false, error: err.message }); }

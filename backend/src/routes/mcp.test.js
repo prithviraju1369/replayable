@@ -19,8 +19,8 @@ test('published operations: unique names, only reads and starting runs, examples
   // The only operations that change anything start a run or a batch.
   assert.deepEqual(MCP_OPERATIONS.filter((o) => o.method === 'POST').map((o) => o.tool).sort(), ['run_batch', 'run_test']);
   // What a program with an organization key may change besides, and no assistant can: the links of a test,
-  // and the workspace's dynamic placeholders (a ci key may read those).
-  assert.deepEqual(OPERATIONS.filter((o) => !o.tool).map((o) => o.id).sort(), ['addTestBug', 'createDynamicPlaceholder', 'deleteDynamicPlaceholder', 'listDynamicPlaceholders', 'previewDynamicPlaceholder', 'setTestLinks', 'updateDynamicPlaceholder', 'updateTestBug']);
+  // its data list, and the workspace's dynamic placeholders (a ci key may read those).
+  assert.deepEqual(OPERATIONS.filter((o) => !o.tool).map((o) => o.id).sort(), ['addTestBug', 'createDynamicPlaceholder', 'deleteDynamicPlaceholder', 'getTestData', 'listDynamicPlaceholders', 'previewDynamicPlaceholder', 'setTestData', 'setTestLinks', 'updateDynamicPlaceholder', 'updateTestBug']);
   for (const o of OPERATIONS.filter((x) => !x.tool && x.method !== 'GET')) { assert.deepEqual(o.keys, ['org'], o.id); assert.equal(keyMayCall('mcp', o.method, o.path.replace(/\{\w+\}/g, ID)), false, o.id); }
   for (const o of OPERATIONS.filter((x) => !x.tool && x.method === 'GET')) assert.deepEqual(o.keys, ['org', 'ci'], o.id);
 });
@@ -128,7 +128,7 @@ test('the OpenAPI document lists every operation and no undeclared body field', 
   for (const methods of Object.values(doc.paths)) for (const op of Object.values(methods)) { n += 1; assert.ok(op.operationId && op.responses); }
   assert.equal(n, OPERATIONS.length);
   const run = doc.paths['/sessions/{sessionId}/run'].post;
-  assert.deepEqual(Object.keys(run.requestBody.content['application/json'].schema.properties), ['execution', 'environmentId', 'device']);
+  assert.deepEqual(Object.keys(run.requestBody.content['application/json'].schema.properties), ['execution', 'environmentId', 'device', 'datasets']);
   assert.equal(doc.paths['/runs/batch'].post.requestBody.required, true);
 });
 

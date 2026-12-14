@@ -38,9 +38,12 @@ async function rerunTarget({ sessionId, matrixId, rowIds }) {
   return { matrixId: String(matrixId).toLowerCase(), datasetId: known.get(String(rowIds[0])) };
 }
 
-export async function runDataset({ sessionId, datasetId, rowIds = null, environmentId = undefined, execution = 'auto', device = null, triggeredBy = 'dataset', orgId = null, auth = null, matrixId: existingMatrixId = null, fromComputer = null }) {
+// `fromList`: the rows of the test's data list for this run (testDataService.rowsFor), in place of one
+// dataset's: [{ datasetId, datasetName, row }]. With rows of several datasets, a row's label names its dataset.
+export async function runDataset({ sessionId, datasetId, rowIds = null, environmentId = undefined, execution = 'auto', device = null, triggeredBy = 'dataset', orgId = null, auth = null, matrixId: existingMatrixId = null, fromComputer = null, fromList = null }) {
   const rerun = existingMatrixId != null ? await rerunTarget({ sessionId, matrixId: existingMatrixId, rowIds }) : null;
   if (rerun) datasetId = rerun.datasetId;
+  if (fromList?.length) datasetId = fromList[0].datasetId;
   if (!datasetId) throw refuse(400, { code: 'DATASET_REQUIRED', error: 'datasetId is required' });
   if (execution === 'browser') throw refuse(400, { code: 'BROWSER_NOT_SUPPORTED', error: 'A run once per row starts several runs at the same time, which one browser window cannot do. Choose your computer or the cloud.' });
   const requested = ['auto', 'local', 'hosted'].includes(execution) ? execution : 'auto';
@@ -55,7 +58,8 @@ export async function runDataset({ sessionId, datasetId, rowIds = null, environm
   catch (err) { if (err.status === 422) throw refuse(422, { code: err.code, error: err.message }); throw err; }
   if (actions.length === 0) throw refuse(400, { error: 'Session has no actions' });
 
-  const rows = await datasetService.rowsForRun(datasetId, rowIds);
+  const several = fromList?.length && new Set(fromList.map(x => x.datasetId)).size > 1;
+  const rows = fromList?.length ? fromList.map(x => ({ ...x.row, label: several ? `${x.datasetName} · ${x.row.identifier}` : x.row.identifier })) : await datasetService.rowsForRun(datasetId, rowIds);
   if (rows.length === 0) throw refuse(400, { code: 'NO_ROWS', error: 'This dataset has no rows to run.' });
   if (rows.length > MAX_ROWS_PER_RUN) throw refuse(400, { code: 'TOO_MANY_ROWS', error: `At most ${MAX_ROWS_PER_RUN} rows can be run at once (${rows.length} chosen). Pick some of the rows.` });
 
@@ -82,7 +86,7 @@ export async function runDataset({ sessionId, datasetId, rowIds = null, environm
   const runs = [];
   for (const item of prepared) {
     const run = await runService.createRun(sessionId, triggeredBy, envId, null, profile.id, null, { matrixId, expectedSteps: item.actions.length, stepsHash, recordedSize, made: item.made });
-    const label = String(item.row.identifier).slice(0, 200);
+    const label = String(item.row.label ?? item.row.identifier).slice(0, 200);
     await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, item.row.id, label]);
     runs.push({ ...run, dataset_row_id: item.row.id, label });
   }

@@ -16,6 +16,12 @@ import * as handoverService from './handoverService.js';
  * these runs (payload.minApp). */
 export const HANDOVER_APP = '1.1.43';
 export const withHandoverApp = (minApp) => (!minApp || olderThan(minApp, HANDOVER_APP) ? HANDOVER_APP : minApp);
+/** The first app that runs a run plan's group in one browser kept open (runner engine/groupSession.js). */
+export const GROUP_APP = '1.1.44';
+export const withGroupApp = (minApp) => (!minApp || olderThan(minApp, GROUP_APP) ? GROUP_APP : minApp);
+/** What the rest of a group says when the computer running it went away (owner 2026-12-14). */
+export const CANNOT_RUN_HERE = 'Skipped: the computer running this group cannot run this test (it needs a newer app, another browser, or a site only another computer reaches). Put it in a group of its own, or run the group on a computer that can run all its tests.';
+export const COMPUTER_GONE = 'Skipped: the computer running this group stopped responding. Use "Run this group again" on the batch.';
 
 /** The helper a test starts with: its first step runs the steps of a helper test of the same
  * project that can run. → { id, title, stepId } or null. */
@@ -40,11 +46,23 @@ const skipWords = (title, why) => why === 'no-handover'
  * Safe to call more than once, and for any run. */
 export async function settleAfter(sourceRunId) {
   const { rows: [src] } = await query(
-    `SELECT r.id, r.status, r.hand_on, s.title FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
+    `SELECT r.id, r.status, r.hand_on, r.group_key, r.worker_id, r.failure_reason, s.title FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
   if (!src || !['completed', 'failed', 'skipped'].includes(src.status)) return { queued: 0, skipped: 0 };
   const { rows: waiting } = await query(
-    `SELECT r.id, r.batch_id FROM runs r JOIN jobs j ON j.run_id = r.id AND j.status = 'waiting' WHERE r.handover_from = $1`, [sourceRunId]);
+    `SELECT r.id, r.batch_id, r.group_key FROM runs r JOIN jobs j ON j.run_id = r.id AND j.status = 'waiting' WHERE r.handover_from = $1`, [sourceRunId]);
   if (!waiting.length) { await forgetIfDone(sourceRunId); return { queued: 0, skipped: 0 }; }
+  // A test of a group goes on after the one before it whatever that one's verdict (owner 2026-12-14),
+  // on the same computer (pinned at lease). Only a group whose computer went away is skipped.
+  const grouped = waiting.filter(w => w.group_key && w.group_key === src.group_key);
+  if (grouped.length) {
+    if (src.status === 'skipped') {
+      const reason = src.failure_reason === COMPUTER_GONE ? COMPUTER_GONE : `Skipped: “${src.title || 'The test before it'}” in its group did not run.`;
+      for (const w of grouped) await skipRun(w.id, reason);
+    } else {
+      await query(`UPDATE jobs SET status = 'queued', created_at = NOW(), pinned_worker_id = COALESCE(pinned_worker_id, $2) WHERE status = 'waiting' AND run_id = ANY($1::uuid[])`, [grouped.map(w => w.id), src.worker_id || null]);
+    }
+    if (grouped.length === waiting.length) return src.status === 'skipped' ? { queued: 0, skipped: grouped.length } : { queued: grouped.length, skipped: 0 };
+  }
   const passed = src.status === 'completed' && (!src.hand_on || await handoverService.hasHandover(src.id));
   if (passed) {
     // Queued now: its time in the queue starts now (expireStaleQueuedJobs), not when it was made.

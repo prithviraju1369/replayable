@@ -14,17 +14,25 @@ import { unrollBlocks } from '../lib/stepBlocks.js';
 // while"), so what a run is made of is always one flat list.
 // `withoutStep`: the id of the test's first step when that step's helper runs as a run of its own
 // before this one (services/runOrderService.js): left out here.
-export async function actionsForRun(sessionId, { withoutStep = null } = {}) {
+// `leaveOut`: ids of the test's own steps a run plan leaves out (services/savedBatchService.js).
+export async function actionsForRun(sessionId, { withoutStep = null, leaveOut = null } = {}) {
   // Before the steps are read: a change in between makes a result that does not count, never
   // one that counts for steps it did not do.
   const { rows: [of] } = await query('SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1', [sessionId]);
   const stepsHash = of ? (await stepHashes(query, of.org_id, [sessionId])).get(sessionId) : null;
-  const withOthers = await withUsedTests(sessionId, withoutStep);
-  return { actions: unrollBlocks(withOthers.actions).actions, includedSessionIds: withOthers.includedSessionIds, stepsHash };
+  const withOthers = await withUsedTests(sessionId, withoutStep, leaveOut);
+  return { actions: unrollBlocks(withOthers.actions).actions, includedSessionIds: withOthers.includedSessionIds, stepsHash, leftOut: withOthers.leftOut };
 }
-async function withUsedTests(sessionId, withoutStep = null) {
-  const actions = (await sessionService.getActionsBySession(sessionId)).filter(a => !withoutStep || a.id !== withoutStep);
-  if (!usesOtherTests(actions)) return { actions, includedSessionIds: [] };
+async function withUsedTests(sessionId, withoutStep = null, leaveOut = null) {
+  const out = new Set(Array.isArray(leaveOut) ? leaveOut.map(String) : []);
+  const all = (await sessionService.getActionsBySession(sessionId)).filter(a => !withoutStep || a.id !== withoutStep);
+  // A step the plan leaves out is run as a step turned off (runner engine/turnedOff.js): reported
+  // skipped and counted apart on the run's page, never done. Blocks are never left out.
+  const isBlock = (a) => ['block-start', 'block-end', 'condition'].includes(a.action_type ?? a.actionType);
+  const leftOut = all.filter(a => out.has(String(a.id)) && !isBlock(a)).map(a => ({ id: a.id, sequence: a.sequence, type: a.action_type ?? a.actionType ?? null }));
+  const gone = new Set(leftOut.map(a => String(a.id)));
+  const actions = all.map(a => (gone.has(String(a.id)) ? { ...a, turned_off: true } : a));
+  if (!usesOtherTests(actions)) return { actions, includedSessionIds: [], leftOut };
   // Only a test of the same organization: another organization's is one that does not exist.
   const { rows } = await query('SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1', [sessionId]);
   const orgId = rows[0]?.org_id ?? null;
@@ -34,8 +42,8 @@ async function withUsedTests(sessionId, withoutStep = null) {
     if (!found.rows[0]) return null;
     return { id: found.rows[0].id, title: found.rows[0].title || '', actions: await sessionService.getActionsBySession(id) };
   };
-  const out = await expandIncludedTests(sessionId, actions, loadTest);
-  return { actions: out.actions, includedSessionIds: out.includedSessionIds };
+  const expanded = await expandIncludedTests(sessionId, actions, loadTest);
+  return { actions: expanded.actions, includedSessionIds: expanded.includedSessionIds, leftOut };
 }
 
 // The tests that use this one (a step of theirs runs its steps), for the test's own page

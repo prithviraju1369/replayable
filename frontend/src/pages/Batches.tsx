@@ -8,7 +8,7 @@ import { DateTime } from '../ui/format';
 import { jiraBugSpaces, jiraBugTypes, jiraPlans, jiraScopeLabel, useJira, type JiraPlans } from '../lib/jira';
 import { Button, StatusBadge, Page, PageHeader, Select, Field, Segmented, Callout, usePageTitle, Table, THead, TH, TR, TD, ListToolbar, Pager, usePaging } from '../ui';
 
-import { SavedBatches } from '../components/SavedBatches';
+import { RunPlans } from '../components/RunPlans';
 import { engineName, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
 type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed';
@@ -43,6 +43,7 @@ export function Batches() {
   const tagAsked = new URLSearchParams(window.location.search).get('tag') || '';
   const [matchBy, setMatchBy] = useState<MatchBy>(tagAsked ? 'tag' : 'all');
   const [tag, setTag] = useState(tagAsked);
+  const [openPlan, setOpenPlan] = useState<{ id: string } | null>(null);
   const [story, setStory] = useState('');
   // A Jira sprint or version ("sprint:5", "version:10001"), read as this person sees Jira.
   const jira = useJira();
@@ -208,7 +209,7 @@ export function Batches() {
   }
 
   function matchLabel(batch: RunBatchSummary) {
-    return `${batch.saved_batch_name ? `Saved batch: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'}${batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' (again)' : ' (the failed ones again)') : ''}`;
+    return `${batch.saved_batch_name ? (batch.tag ? `Tag: ${batch.tag} (run plan)` : `Run plan: ${batch.saved_batch_name}`) : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'}${batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' (again)' : ' (the failed ones again)') : ''}`;
   }
 
   const visibleBatches = useMemo(() => {
@@ -235,7 +236,7 @@ export function Batches() {
     <Page width="narrow">
       <PageHeader title="Batches" meta="Run several tests together and get one result for all of them." />
 
-      <SavedBatches environments={environments} />
+      <RunPlans environments={environments} tags={tags} openId={openPlan} />
 
       <section aria-label="New batch" data-testid="batch-form" className="mb-8 p-4 border border-line rounded-md bg-card">
         <h2 className="text-sm font-semibold text-ink">New batch</h2>
@@ -299,6 +300,13 @@ export function Batches() {
           </div>
         </div>
         {counted && !counted.reason && <p className="text-sm text-ink mb-4" data-testid="batch-count">{willRun(counted, enginePick.length)}</p>}
+        {matchBy === 'tag' && counted?.runPlan && (
+          <p className="text-xs text-muted -mt-3 mb-4" data-testid="batch-run-plan">
+            {extraEngines || enginePick.length > 1
+              ? <>This tag has a run plan, but in other or several browsers at once its groups and left-out steps are not used: every test runs on its own.</>
+              : <>Runs by the tag's run plan: {counted.runPlan.groups} {counted.runPlan.groups === 1 ? 'group' : 'groups'} in order, the other tests side by side, steps left out as set. <button type="button" className="underline" onClick={() => { setOpenPlan({ id: counted.runPlan!.id }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open the plan</button></>}
+          </p>
+        )}
         {counted?.reason && (
           <Callout tone="warning" className="mb-4"><span data-testid="batch-count">{counted.reason}</span>{counted.matched === 0 && matchBy === 'all' && <> <Link to="/projects" className="underline">Record a test first</Link>.</>}</Callout>
         )}

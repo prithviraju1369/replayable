@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import * as testData from './testDataService.js';
 import { testsOfStory } from './traceabilityService.js';
 import * as jobService from './jobService.js';
 import * as runOrder from './runOrderService.js';
@@ -134,7 +136,9 @@ export async function previewRunBatch({ tag = null, story = null, all = false, p
   if (counts.total === 0) reason = capital(noTestSentence({ tag, story, all, scoped: !!scopedProjectIds }));
   else if (counts.canRun === 0) reason = `${counts.total === 1 ? 'The test' : `None of the ${counts.total} tests`} can${counts.total === 1 ? 'not ' : ' '}run yet: ${cannotRunWords(counts)}.`;
   else if (environmentMissing) reason = 'That environment is no longer there. Choose another one.';
-  return { matched: counts.total, canRun: counts.canRun, noSteps: counts.noSteps, recording: counts.recording, environmentMissing, canStart: !reason, reason };
+  // A tag with a run plan runs by it (createRunBatch): the form says so and links to it.
+  const plan = tag ? await (await import('./savedBatchService.js')).forTag(orgId ?? (await query('SELECT default_org_id() AS id')).rows[0].id, tag) : null;
+  return { matched: counts.total, canRun: counts.canRun, noSteps: counts.noSteps, recording: counts.recording, environmentMissing, canStart: !reason, reason, ...(plan ? { runPlan: { id: plan.id, name: plan.name, groups: plan.tests.filter(l => l.length > 1).length } } : {}) };
 }
 
 // The environment is named (`environmentName`, matched without regard to case) or given by
@@ -161,6 +165,14 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   environmentName = asRecorded ? AS_RECORDED : environment ? environment.name : String(environmentName).trim();
 
   const scopedProjectIds = projectIds && projectIds.length > 0 ? projectIds : null;
+  // A tag with a run plan (services/savedBatchService.js) runs by its plan: its groups in order, its
+  // left-out steps left out, in the environment chosen here. Not when the batch runs in several
+  // browsers at once (a plan's order is one browser's): then every test runs side by side, as before.
+  if (tag && !story && !jiraScope && !all && !engines && (environment || asRecorded)) {
+    const resolvedOrg = orgId ?? (await query('SELECT default_org_id() AS id')).rows[0].id;
+    const plan = await (await import('./savedBatchService.js')).forTag(resolvedOrg, tag);
+    if (plan) return runSavedBatch(plan, orgId, { triggeredBy: triggeredBy || 'cli', requestedBy, fromComputer, device, recordedSize, github, aiAnalysis, jiraBugs, environment, projectIds: scopedProjectIds });
+  }
   // The tests of the story, read as the Traceability page reads it (lib/traceability.js storyKey).
   const ofStory = story ? await testsOfStory(orgId, story) : jiraScope ? jiraScope.testIds : [];
   const params = selectionParams({ tag, story, scopedProjectIds, orgId, ofStory, jiraScope, all });
@@ -237,7 +249,8 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
     if (helperIds.has(session.id)) continue;
     // A test with a dataset of its own runs once per row (as a single run of it does): each row
     // is a run of the batch, labelled with the row.
-    const rows = session.own_dataset_id ? (await datasetService.rowsForRun(session.own_dataset_id)).slice(0, MAX_ROWS_PER_RUN) : [null];
+    // Its data list for this environment (services/testDataService.js): one run per row.
+    const rows = (await testData.rowsFor(session.id, environmentId)).slice(0, MAX_ROWS_PER_RUN).map(x => x.row);
     for (const row of rows.length ? rows : [null]) {
       for (const target of browserTargets) {
         const helper = !target?.grid ? helperOf.get(session.id) : null;
@@ -272,8 +285,25 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName };
 }
 
+// "Run this group again" (run plans, part 5): one group of a plan batch, or one row of a copy of it, as a
+// new batch, in the same environment and projects; the group as the plan says it now. The first keeps its results.
+export async function rerunGroup(batchId, groupKey, orgId, { requestedBy = null, fromComputer = null } = {}) {
+  const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
+  const { rows: [from] } = await query('SELECT * FROM run_batches WHERE id = $1 AND org_id = COALESCE($2, default_org_id())', [batchId, orgId ?? null]);
+  if (!from) throw refuse(404, 'NOT_FOUND', 'Batch not found');
+  const { rows: [r] } = await query('SELECT group_ref FROM runs WHERE batch_id = $1 AND group_key = $2 AND group_ref IS NOT NULL LIMIT 1', [batchId, String(groupKey || '')]);
+  if (!from.saved_batch_id || !r) throw refuse(404, 'GROUP_NOT_FOUND', 'There is no such group in this batch.');
+  if ((await query("SELECT 1 FROM runs WHERE batch_id = $1 AND group_key = $2 AND status IN ('queued', 'running') LIMIT 1", [batchId, groupKey])).rows.length) throw refuse(409, 'GROUP_RUNNING', 'This group is still running. Wait until it has finished.');
+  const saved = await (await import('./savedBatchService.js')).get(from.org_id, from.saved_batch_id);
+  if (!saved) throw refuse(409, 'SAVED_BATCH_GONE', 'The run plan this came from was deleted.');
+  const env = from.environment_name && from.environment_name !== AS_RECORDED ? await environmentService.getEnvironmentByName(from.environment_name, from.org_id) : null;
+  if (from.environment_name && from.environment_name !== AS_RECORDED && !env) throw refuse(409, 'ENVIRONMENT_NOT_FOUND', `The environment “${from.environment_name}” this batch ran in no longer exists.`);
+  const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis, environment: env, projectIds: from.project_ids || null, only: r.group_ref });
+  return { batchId: again.batchId, started: again.queued.length, skipped: again.skipped };
+}
+
 // The failed runs of a finished batch, started again as a new batch. A run keeps what its
-// first one had: environment, screen size (its recorded size too) and browser. A run whose
+// first one had: environment, screen size (its recorded size too) and browser. A run
 // whose environment or test is gone is left out, and the batch says so.
 export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComputer = null } = {}) {
   const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
@@ -284,7 +314,10 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
   if (from.saved_batch_id) {
     const saved = await (await import('./savedBatchService.js')).get(from.org_id, from.saved_batch_id);
     if (!saved) throw refuse(409, 'SAVED_BATCH_GONE', 'The saved batch this came from was deleted.');
-    const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis });
+    // Again in the environment it ran in (a plan serves every environment), and the same projects.
+    const env = from.environment_name && from.environment_name !== AS_RECORDED ? await environmentService.getEnvironmentByName(from.environment_name, from.org_id) : null;
+    if (from.environment_name && from.environment_name !== AS_RECORDED && !env) throw refuse(409, 'ENVIRONMENT_NOT_FOUND', `The environment “${from.environment_name}” this batch ran in no longer exists.`);
+    const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis, environment: env, projectIds: from.project_ids || null });
     return { batchId: again.batchId, started: again.queued.length, skipped: again.skipped, whole: true };
   }
   const { rows: failed } = await query(
@@ -333,12 +366,17 @@ export function batchSkipReason(session, environment, environmentName, { asRecor
 
 // Also a run outside a batch (`batchId` null): a helper's own run started with the test that
 // uses it (routes/runs.js). `order` and `withoutStep`: services/runOrderService.js.
-export async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null, order = null, withoutStep = null, execution = 'auto' } = {}) {
+// `leaveOut`: ids of the test's own steps its run plan leaves out (run as turned off; kept on the run).
+// `leaveOutWhy`: { stepId: { helper, after, afterRun } } for a helper left out because its group ran it already.
+export async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null, order = null, withoutStep = null, leaveOut = null, leaveOutWhy = null, execution = 'auto' } = {}) {
   try {
     // With the steps of the tests it uses in their places (lib/includedTests.js); a step
     // that cannot be put in place fails this run with the reason.
-    const { actions, includedSessionIds, stepsHash } = await actionsForRun(session.id, { withoutStep });
-    await runService.keepStepsHash(run.id, stepsHash);
+    const { actions, includedSessionIds, stepsHash, leftOut } = await actionsForRun(session.id, { withoutStep, leaveOut });
+    // A run that left steps out did not run the test as it is: its hash says so, so it never counts
+    // as the test's own result (Traceability, the last result), only as this batch's.
+    await runService.keepStepsHash(run.id, leftOut?.length && stepsHash ? `plan-${createHash('md5').update(`${stepsHash}~${leftOut.map(a => a.id).sort().join(',')}`).digest('hex')}` : stepsHash);
+    if (leftOut?.length) await query('UPDATE runs SET left_out = $2 WHERE id = $1', [run.id, JSON.stringify(leftOut.map(({ id, sequence, type }) => ({ sequence, type, ...(leaveOutWhy?.[id] ? leaveOutWhy[id] : {}) })))]);
     if (actions.length === 0) throw new Error('Session has no steps');
     const project = await projectService.getProjectById(session.project_id);
     const figmaConfig = projectService.figmaConfigFor(project);
@@ -394,6 +432,8 @@ export async function getRunBatch(id) {
 
   const { rows: runs } = await query(
     `SELECT r.id, r.session_id, r.status, r.started_at, r.completed_at, r.expected_steps, r.failure_reason, r.grid, r.autobug AS jira_bug,
+            -- run plans: the row it ran with, its group (in order) and the steps the plan left out
+            r.label, r.group_key, r.group_pos, r.group_ref, r.left_out,
             -- the screen each run had (a batch "as recorded" runs each test at its own recorded size): said as "screen" below
             r.device_profile, r.viewport, r.execution,
             s.title AS session_title, p.name AS project_name,
@@ -534,13 +574,34 @@ export async function listRunBatches(orgId, limit = BATCH_PAGE_DEFAULT) {
 // remembered values); a test that fails skips the rest of its line (services/runOrderService.js).
 // Lines run side by side. A line that starts with a test that starts with a helper runs the helper
 // first, once for every line that needs it, as an ordinary batch does.
-export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requestedBy = null, fromComputer = null, device = DEFAULT_DEVICE, recordedSize = false, github = null, aiAnalysis = null, jiraBugs = null } = {}) {
+// Run plans (2026-12-14): a tag's plan runs the tag's tests as they are now (savedBatchService.linesNow);
+// `environment` given (the run's own choice: CI, the Batches page) is used instead of the plan's
+// own, so one plan serves every environment; `asRecorded` likewise. `projectIds`: only those
+// projects' tests. The plan's left-out steps are run as turned off.
+// The most runs one plan's batch starts, copies' rows included.
+const MAX_PLAN_RUNS = 1000;
+export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requestedBy = null, fromComputer = null, device = DEFAULT_DEVICE, recordedSize = false, github = null, aiAnalysis = null, jiraBugs = null, environment: chosen = undefined, projectIds = null, only = null } = {}) {
+  // `only` (part 5, "Run this group again"): { name, copy, rowId } = one group of the plan as it is now,
+  // found by its name, itself (copy null) or one row of one of its copies.
   const gh = sanitizeGithub(github);
-  const environment = saved.environment_id ? await environmentService.getEnvironmentById(saved.environment_id) : null;
+  const environment = chosen !== undefined ? chosen : saved.environment_id ? await environmentService.getEnvironmentById(saved.environment_id) : null;
   const asRecorded = !environment;
   const environmentName = environment ? environment.name : AS_RECORDED;
-  const ids = (saved.lines || []).flat();
-  if (!ids.length) throw Object.assign(new Error('This saved batch has no tests yet. Add tests to it first.'), { status: 400, code: 'EMPTY_BATCH' });
+  const savedBatchService = await import('./savedBatchService.js');
+  const { lines, names, helpers: groupHelpers, copies: lineCopies, notNow } = await savedBatchService.linesNow(orgId ?? (await query('SELECT default_org_id() AS id')).rows[0].id, saved, { projectIds });
+  if (only) {
+    const at = lines.findIndex((l, i) => (l.length > 1 || names[i]) && names[i] === only.name);
+    const copy = at >= 0 && only.copy ? (lineCopies[at] || []).find(c => c.name === only.copy) : null;
+    if (at < 0 || (only.copy && !copy) || (copy && only.rowId && copy.rowIds && !copy.rowIds.includes(only.rowId)))
+      throw Object.assign(new Error(`The group “${only.copy ? `${only.name}”, copy “${only.copy}` : only.name}” is no longer in the run plan.`), { status: 409, code: 'GROUP_GONE' });
+    lines.splice(0, lines.length, lines[at]); names.splice(0, names.length, names[at]);
+    groupHelpers.splice(0, groupHelpers.length, groupHelpers[at]);
+    lineCopies.splice(0, lineCopies.length, copy ? [{ ...copy, rowIds: only.rowId ? [only.rowId] : copy.rowIds, environmentIds: null, alone: true }] : []);
+  }
+  saved = { ...saved, lines };
+  const leftOutOf = (id) => (saved.left_out && Array.isArray(saved.left_out[id]) && saved.left_out[id].length ? saved.left_out[id] : null);
+  const ids = lines.flat();
+  if (!ids.length) throw Object.assign(new Error(saved.tag ? `No test has the tag "${saved.tag}" yet.` : 'This saved batch has no tests yet. Add tests to it first.'), { status: 400, code: 'EMPTY_BATCH' });
   const { rows: tests } = await query(
     `SELECT s.id, s.project_id, s.title, s.status, p.name AS project_name,
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
@@ -548,69 +609,115 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
             (SELECT d.id FROM datasets d WHERE d.id = s.default_dataset_id AND d.org_id = p.org_id) AS own_dataset_id
        FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1::uuid[]) AND p.org_id = COALESCE($2, default_org_id())`, [ids, orgId ?? null]);
   const byId = new Map(tests.map(t => [t.id, t]));
+  // Copies make more runs of the same tests (one group run per row): counted before anything starts.
+  let planned = ids.length;
+  // A test with a data list on its own, or last in its group, runs once per row of it too.
+  for (const [i, l] of lines.entries()) {
+    const grouped = l.length > 1 || !!names[i];
+    for (const [k, id] of l.entries()) {
+      if (grouped && k < l.length - 1) continue;
+      const t = byId.get(id);
+      if (t) planned += Math.max(0, Math.min((await testData.rowsFor(id, environment ? environment.id : t.own_environment_id || null)).length, MAX_ROWS_PER_RUN) - 1);
+    }
+  }
+  for (const [i, l] of lines.entries()) for (const c of (lineCopies[i] || []).filter(c => !c.environmentIds || (environment && c.environmentIds.includes(environment.id)))) planned += l.length * (c.rowIds ? c.rowIds.length : Number((await query('SELECT COUNT(*)::int AS n FROM dataset_rows WHERE dataset_id = $1', [c.datasetId])).rows[0].n));
+  if (planned > MAX_PLAN_RUNS) throw Object.assign(new Error(`This run plan would start ${planned} runs; one batch starts up to ${MAX_PLAN_RUNS}. Choose fewer rows for its copies or its tests’ data lists.`), { status: 400, code: 'TOO_MANY_RUNS' });
   const { rows: [batch] } = await query(
-    `INSERT INTO run_batches (environment_name, status, triggered_by, org_id, device_profile, github_repo, github_sha, github_ref, github_run_url, ai_analysis, jira_bugs, saved_batch_id, saved_batch_name)
-     VALUES ($1, 'running', $2, COALESCE($3, default_org_id()), $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-    [environmentName, triggeredBy || 'manual', orgId ?? null, device, gh?.repo || null, gh?.sha || null, gh?.ref || null, gh?.runUrl || null, aiAnalysis === true ? true : null, jiraBugs ? JSON.stringify(jiraBugs) : null, saved.id, saved.name]);
+    `INSERT INTO run_batches (environment_name, status, triggered_by, org_id, device_profile, github_repo, github_sha, github_ref, github_run_url, ai_analysis, jira_bugs, saved_batch_id, saved_batch_name, tag, project_ids)
+     VALUES ($1, 'running', $2, COALESCE($3, default_org_id()), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+    [environmentName, triggeredBy || 'manual', orgId ?? null, device, gh?.repo || null, gh?.sha || null, gh?.ref || null, gh?.runUrl || null, aiAnalysis === true ? true : null, jiraBugs ? JSON.stringify(jiraBugs) : null, saved.id, saved.name, saved.tag || null, projectIds && projectIds.length ? projectIds : null]);
   const skip = async (t, id, reason) => {
     // A removed test has no row to name in the batch's list of what did not run: said in the answer only.
     if (t) await query('INSERT INTO run_batch_skips (batch_id, session_id, session_title, project_name, reason) VALUES ($1, $2, $3, $4, $5)', [batch.id, t ? t.id : null, t ? t.title : 'A test that was removed', t ? t.project_name : null, reason]);
     return { sessionId: id, reason };
   };
-  const skipped = [], queued = [], helperQueue = [], runsToQueue = [];
-  const helperRuns = new Map();
-  for (const line of saved.lines || []) {
-    let before = null;
-    for (const [i, id] of line.entries()) {
-      const t = byId.get(id);
-      const reason = !t ? 'the test was removed' : t.status !== 'completed' ? 'the test is being recorded' : !(t.action_count > 0) ? 'session has no steps' : null;
-      if (reason) {
-        skipped.push(await skip(t, id, reason));
-        // What comes after it in its line would start without it.
-        for (const rest of line.slice(i + 1)) skipped.push(await skip(byId.get(rest), rest, `the test before it in its line (${t ? `“${t.title}”` : 'a removed test'}) could not run`));
-        break;
-      }
+  const skipped = [], queued = [], runsToQueue = [];
+  // The helpers each test runs (its "Run another test's steps" steps that name a helper test), in
+  // its order: [{ stepId, helperId, title }]. Read once per test.
+  const helpersOf = async (testId) => {
+    const { rows } = await query(
+      `SELECT a.id, a.value FROM actions a WHERE a.session_id = $1 AND a.action_type = 'run-test' ORDER BY a.sequence`, [testId]);
+    const named = rows.map(r => { try { return { stepId: r.id, helperId: JSON.parse(r.value || '{}')?.sessionId || null }; } catch { return null; } })
+      .filter(x => x && /^[0-9a-f-]{36}$/i.test(String(x.helperId)));
+    if (!named.length) return [];
+    const { rows: hs } = await query('SELECT s.id, s.title FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1::uuid[]) AND s.is_helper AND p.org_id = COALESCE($2, default_org_id())', [named.map(n => n.helperId), orgId ?? null]);
+    const title = new Map(hs.map(h => [h.id, h.title || 'Helper']));
+    return named.filter(n => title.has(n.helperId)).map(n => ({ ...n, title: title.get(n.helperId) }));
+  };
+  const isGroupLine = (line, i) => line.length > 1 || !!(names[i] || '');
+  // One run of a line: the line itself, or one row of one of its copies (part 4: a copy follows its
+  // original, only its name and data are its own). `inst` = { key, row, label } for a copy's row.
+  async function queueLine(runnable, lineIndex, grouped, inst = null) {
+    const key = inst ? inst.key : `${batch.id}:${lineIndex}`;
+    const choices = groupHelpers[lineIndex] || {};
+    const helperDone = new Map();          // helperId → { title, runId } of the test that ran it first
+    let before = null, pos = 0;
+    for (const [i, t] of runnable.entries()) {
       const environmentId = asRecorded ? t.own_environment_id || null : environment.id;
-      const last = i === line.length - 1;
-      let order = { handOn: !last, waitFor: before };
-      let withoutStep = null;
-      if (!before) {
-        const helper = t.action_count > 1 ? await runOrder.leadingHelper(t.id) : null;
-        if (helper) {
-          const key = `${helper.id}|${environmentId || ''}`;
-          if (!helperRuns.has(key)) {
-            const hr = await runService.createRun(helper.id, 'batch', environmentId, batch.id, device, null, { recordedSize });
-            helperRuns.set(key, hr);
-            helperQueue.push({ run: hr, session: { id: helper.id, project_id: t.project_id }, environmentId, order: { handOn: true } });
-          }
-          order = { handOn: !last, waitFor: helperRuns.get(key).id };
-          withoutStep = helper.stepId;
+      const lastTest = i === runnable.length - 1;
+      // Helpers chosen "once for this group": run where they first come, left out of later tests (said).
+      const leaveOut = [...(leftOutOf(t.id) || [])];
+      const why = {};
+      const pendingFirsts = [];
+      if (grouped) {
+        for (const h of await helpersOf(t.id)) {
+          const first = helperDone.get(h.helperId);
+          if (first && choices[h.helperId] === 'once') {
+            leaveOut.push(h.stepId);
+            why[h.stepId] = { helper: h.title, after: first.title, afterRun: first.runId };
+          } else if (!first) pendingFirsts.push(h);
         }
       }
-      // A test with a dataset of its own runs once per row; only the last of a line may have one
-      // (savedBatchService checks it when the batch is saved): its rows start from the same test.
-      const rows = t.own_dataset_id && last ? (await datasetService.rowsForRun(t.own_dataset_id)).slice(0, MAX_ROWS_PER_RUN) : [null];
-      let made = null;
-      for (const row of rows.length ? rows : [null]) {
+      // A copy's row is every test's row. Otherwise a test with a data list runs once per row; in a
+      // group only the last may have one (savedBatchService checks it): its rows run one after another.
+      const rows = inst ? [{ ...inst.row, label: inst.label }]
+        : !grouped || lastTest ? (await testData.rowsFor(t.id, environmentId)).slice(0, MAX_ROWS_PER_RUN).map(x => x.row) : [null];
+      const all = rows.length ? rows : [null];
+      for (const [ri, row] of all.entries()) {
         const run = await runService.createRun(t.id, 'batch', environmentId, batch.id, device, null, { recordedSize });
-        if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.identifier).slice(0, 200)]);
-        runsToQueue.push({ run, session: t, environmentId, datasetRowId: row?.id || null, order: order.handOn || order.waitFor ? order : null, withoutStep });
-        made ||= run;
+        if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.label ?? row.identifier).slice(0, 200)]);
+        if (grouped) await query('UPDATE runs SET group_ref = $2 WHERE id = $1', [run.id, JSON.stringify({ name: names[lineIndex] || null, copy: inst?.copy ?? null, rowId: inst ? inst.row.id : null })]);
+        const order = grouped ? { waitFor: before, group: { key, pos, last: lastTest && ri === all.length - 1 } } : null;
+        runsToQueue.push({ run, session: t, environmentId, datasetRowId: row?.id || null, order, leaveOut: leaveOut.length ? [...new Set(leaveOut)] : null, leaveOutWhy: why });
+        for (const h of pendingFirsts) if (!helperDone.has(h.helperId)) helperDone.set(h.helperId, { title: t.title, runId: run.id });
+        if (grouped) { before = run.id; pos++; }
       }
-      queued.push(t.id);
-      before = made.id;
     }
+  }
+  for (const [lineIndex, line] of lines.entries()) {
+    // A group (run plans, part 2): its tests run in its order on ONE computer, in one browser kept open
+    // between them; each goes on from where the one before it ended, whatever its verdict. A test
+    // that cannot run is said and passed by: the next goes on from the one before it.
+    // A test on its own runs as it is written, its helpers included (no run of its own for them).
+    const grouped = isGroupLine(line, lineIndex);
+    const runnable = [];
+    for (const id of line) {
+      const t = byId.get(id);
+      const reason = notNow.has(id) ? notNow.get(id) : !t ? 'the test was removed' : t.status !== 'completed' ? 'the test is being recorded' : !(t.action_count > 0) ? 'session has no steps' : null;
+      if (reason) { skipped.push(await skip(t, id, reason)); continue; }
+      runnable.push(t);
+    }
+    if (!runnable.length) continue;
+    if (!lineCopies[lineIndex]?.[0]?.alone) await queueLine(runnable, lineIndex, grouped);
+    // Its copies for this environment (none named = every one; as recorded, only those), once per row.
+    for (const [ci, copy] of (lineCopies[lineIndex] || []).entries()) {
+      if (copy.environmentIds && !(environment && copy.environmentIds.includes(environment.id))) continue;
+      const rows = (await testData.entryRows(copy)).slice(0, MAX_ROWS_PER_RUN);
+      for (const [ri, row] of rows.entries()) {
+        await queueLine(runnable, lineIndex, grouped, { key: `${batch.id}:${lineIndex}:c${ci}:r${ri}`, row, label: `${copy.name} · ${row.identifier}`, copy: copy.name });
+      }
+    }
+    queued.push(...runnable.map(t => t.id));
   }
   if (!runsToQueue.length) {
     const failureReason = 'None of the tests of this saved batch could run: ' + [...new Set(skipped.map(s => s.reason))].join('; ') + '.';
     await query(`UPDATE run_batches SET status = 'failed', completed_at = NOW(), failure_reason = $2 WHERE id = $1`, [batch.id, failureReason]);
     return { batchId: batch.id, queued: [], skipped, status: 'failed', failureReason, environmentName };
   }
-  runsToQueue.unshift(...helperQueue);
   (async () => {
     for (let i = 0; i < runsToQueue.length; i += CONCURRENCY_LIMIT) {
-      await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, withoutStep: r.withoutStep })));
+      await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, leaveOut: r.leaveOut || null, leaveOutWhy: r.leaveOutWhy || null })));
     }
   })().catch(err => console.error('Saved batch failed to start:', err.message));
-  return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName, savedBatch: { id: saved.id, name: saved.name } };
+  return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName, savedBatch: { id: saved.id, name: saved.name, ...(saved.tag ? { tag: saved.tag } : {}) } };
 }

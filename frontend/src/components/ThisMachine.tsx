@@ -118,7 +118,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   }
   async function runNow(sessionId: string, kind?: string) {
     if (kind === 'saved-batch') {
-      try { await runSavedBatch(sessionId); toast.success('The saved batch has started'); } catch (err: any) { toast.error(err.message || 'Could not start'); }
+      try { await runSavedBatch(sessionId); toast.success('The run plan has started'); } catch (err: any) { toast.error(err.message || 'Could not start'); }
       return;
     }
     const r = await d!.runNow(sessionId); if (!r.ok) toast.error(r.error || 'Could not start'); else toast.success('Run queued for this computer');

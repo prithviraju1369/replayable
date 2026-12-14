@@ -180,7 +180,7 @@ function parseFigmaUrl(url: string, selector: string) {
 export interface DeviceProfile { id: string; label: string; kind: 'desktop' | 'phone' | 'tablet'; viewport: { width: number; height: number }; playwright: string | null }
 export const fetchDevices = () => apiFetch<{ devices: DeviceProfile[]; default: string }>('/devices');
 export type EngineId = 'chromium' | 'firefox' | 'webkit';
-export const triggerRun = (sessionId: string, options?: { basicAuth?: { username: string; password: string }; environmentId?: string; execution?: 'auto' | 'local' | 'hosted'; device?: string; grid?: { browsers: string[] }; engines?: string[]; matrixId?: string; matrixIndex?: number; stepDelayMs?: number }) =>
+export const triggerRun = (sessionId: string, options?: { basicAuth?: { username: string; password: string }; environmentId?: string; execution?: 'auto' | 'local' | 'hosted'; device?: string; grid?: { browsers: string[] }; engines?: string[]; matrixId?: string; matrixIndex?: number; stepDelayMs?: number; /** Of the test's data list: only these datasets ([] = once, as written). */ datasets?: string[] }) =>
   apiFetch<{ run: any; runs?: any[]; matrixId?: string }>(`/sessions/${sessionId}/run`, { method: 'POST', body: JSON.stringify(startedHere(options || {})) });
 
 // Cross-browser runs on the organization's own BrowserStack account.
@@ -263,6 +263,11 @@ export const deleteEnvVariable = (environmentId: string, key: string) =>
   apiFetch(`/environments/${environmentId}/variables/${encodeURIComponent(key)}`, { method: 'DELETE' });
 
 export const fetchDatasets = () => apiFetch<{ datasets: any[] }>('/datasets');
+/** A test's data list: datasets, each for some environments (null = every one), with all rows (null) or the ones chosen. */
+export interface TestDataEntry { datasetId: string; datasetName?: string; rowCount?: number; rowIds: string[] | null; environmentIds: string[] | null; fromCode?: boolean }
+export const fetchTestData = (sessionId: string) => apiFetch<{ entries: TestDataEntry[] }>(`/sessions/${sessionId}/data`);
+export const saveTestData = (sessionId: string, entries: TestDataEntry[]) =>
+  apiFetch<{ entries: TestDataEntry[] }>(`/sessions/${sessionId}/data`, { method: 'PUT', body: JSON.stringify({ entries: entries.map(({ datasetId, rowIds, environmentIds }) => ({ datasetId, rowIds, environmentIds })) }) });
 export const createDataset = (name: string) =>
   apiFetch<{ dataset: any }>('/datasets', { method: 'POST', body: JSON.stringify({ name }) });
 export const deleteDataset = (id: string) => apiFetch(`/datasets/${id}`, { method: 'DELETE' });
@@ -365,7 +370,7 @@ export interface RunBatchSummary {
 }
 
 /** What "Start batch" would do (GET /runs/batch/preview): how many tests the selection names, how many can run, why the others cannot. */
-export interface RunBatchPreview { matched: number; canRun: number; noSteps: number; recording: number; environmentMissing: boolean; canStart: boolean; reason: string | null }
+export interface RunBatchPreview { matched: number; canRun: number; noSteps: number; recording: number; environmentMissing: boolean; canStart: boolean; reason: string | null; runPlan?: { id: string; name: string; groups: number } }
 export const previewRunBatch = ({ tag, story, all }: { tag?: string; story?: string; all?: boolean }, projectIds?: string[], environmentId?: string | null) => {
   const q = new URLSearchParams();
   if (tag) q.set('tag', tag); else if (story) q.set('story', story); else if (all) q.set('all', '1');
@@ -375,6 +380,11 @@ export const previewRunBatch = ({ tag, story, all }: { tag?: string; story?: str
 };
 
 export interface RunBatchRunRow {
+  /** Run plans: the row it ran with ("copy · row"), its group (`group_key`, in order by `group_pos`), which group of
+   * the plan (`group_ref`) and the steps the plan left out. */
+  label?: string | null; group_key?: string | null; group_pos?: number | null;
+  group_ref?: { name: string | null; copy: string | null; rowId: string | null } | null;
+  left_out?: { sequence: number; type: string; helper?: string; after?: string }[] | null;
   /** Its test came from code and checks nothing: never shown as passed. */
   no_checks?: boolean;
   /** It passed because the only steps that failed carry a known fault: never shown as passed. */
@@ -437,6 +447,8 @@ export const createRunBatch = (
 export const fetchRunBatch = (id: string) =>
   apiFetch<{ batch: RunBatchSummary; runs: RunBatchRunRow[]; skipped: RunBatchSkipRow[] }>(`/runs/batch/${id}`);
 
+export const rerunGroupOfBatch = (id: string, group: string) =>
+  apiFetch<{ batchId: string; started: number; skipped: { reason: string }[] }>(`/runs/batch/${id}/rerun-group`, { method: 'POST', body: JSON.stringify(startedHere({ group })) });
 export const rerunFailedOfBatch = (id: string) =>
   apiFetch<{ batchId: string; started: number; skipped: { reason: string }[] }>(`/runs/batch/${id}/rerun-failed`, { method: 'POST', body: JSON.stringify(startedHere({})) });
 
@@ -479,15 +491,21 @@ export const setBug = (sessionId: string, key: string, status: 'open' | 'closed'
 export const removeBug = (sessionId: string, key: string) => apiFetch<{ links: TestLinks }>(`/sessions/${sessionId}/bugs`, { method: 'DELETE', body: JSON.stringify({ key }) }).then(d => d.links);
 export const downloadJunit = (what: 'run' | 'batch', id: string) => apiDownload(`/runs/${what === 'batch' ? 'batch/' : ''}${id}/junit?format=xml`, `replayable-${what}-${id}.xml`);
 
-// Saved batches (helpers and batch order, part 4): a name, an environment, and tests in lines. The
-// tests of a line run one after another, each starting from the one before it; lines run side by side.
-export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean }
+// Run plans (saved batches, helpers and batch order part 4; run plans 2026-12-14): a name, an
+// environment, and tests in lines (groups). The tests of a group run one after another, each starting
+// from the one before it; groups run side by side. A plan is for a tag (`tag`: its tests are the tag's
+// tests; `loose` = those in no group) or for tests picked by hand. `left_out`: steps a test leaves out
+// in this plan only.
+export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean; untagged?: boolean; helpers?: { id: string; title: string }[]; /** It has a data list. */ data?: boolean }
 export interface SavedBatch {
-  id: string; name: string; environment_id: string | null; environment_name: string | null;
-  lines: string[][]; tests: SavedBatchTest[][];
+  id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null;
+  lines: string[][]; tests: SavedBatchTest[][]; group_names: string[]; group_helpers: Record<string, 'once' | 'each'>[]; group_copies: PlanCopy[][]; test_copies: Record<string, PlanCopy[]>; loose: SavedBatchTest[];
+  left_out: Record<string, string[]>;
   last_batch_id: string | null; last_status: string | null;
 }
-export type SavedBatchInput = { name: string; environmentId: string | null; lines: string[][] };
+export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]> };
+/** A copy of a group or a test in a run plan: the same tests and steps, run once per row of its own data. */
+export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null }
 export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
 export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
 export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });

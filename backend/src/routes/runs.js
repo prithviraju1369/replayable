@@ -1,5 +1,6 @@
 import { browserRefusal, recorderOf } from '../lib/codeImport/stepCode.js';
 import * as savedBatchService from '../services/savedBatchService.js';
+import * as environmentService from '../services/environmentService.js';
 import * as runOrder from '../services/runOrderService.js';
 import * as handoverService from '../services/handoverService.js';
 import { markRuns } from '../services/codeChecks.js';
@@ -101,7 +102,12 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     // cloud on one browser: the helper runs first, as a run of its own, and this run waits for it
     // and starts from what it hands on, without that first step. In the person's own browser, on
     // several browsers or a dataset's rows, the helper's steps run inside the test as before.
-    const plainRun = req.body?.execution !== 'browser' && !req.body?.grid && !(Array.isArray(req.body?.engines) && req.body.engines.length) && !session.default_dataset_id;
+    // The rows of the test's data list for the environment this run uses (services/testDataService.js);
+    // `datasets` narrows the run to some of the list's datasets, [] = once, as written.
+    const { rowsFor } = await import('../services/testDataService.js');
+    const narrow = Array.isArray(req.body?.datasets) ? req.body.datasets.map(String) : null;
+    const dataRows = (await rowsFor(session.id, chooseEnvironmentId(req.body?.environmentId, session.default_environment_id))).filter(x => !narrow || narrow.includes(x.datasetId)).slice(0, 200);
+    const plainRun = req.body?.execution !== 'browser' && !req.body?.grid && !(Array.isArray(req.body?.engines) && req.body.engines.length) && !dataRows.length;
     let helper = plainRun ? await runOrder.leadingHelper(session.id) : null;
     let { actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId, { withoutStep: helper?.stepId || null });
     // A test that is nothing but its helper is the helper's steps, run as they are.
@@ -109,11 +115,11 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     if (actions.length === 0) return res.status(400).json({ ok: false, error: 'Session has no actions' });
     // A test with a dataset of its own (a test from code the code runs once per row) runs once per
     // row, wherever it is started: one row alone would test less than the code does.
-    if (session.default_dataset_id) {
+    if (dataRows.length) {
       if (req.body?.execution === 'browser') return res.status(400).json({ ok: false, code: 'BROWSER_NOT_SUPPORTED', error: 'This test runs once for each row of its dataset, several runs at the same time, which one browser window cannot do. Run it on a computer with the desktop app or in the cloud.' });
       const { runDataset } = await import('../services/datasetRunService.js');
       try {
-        const result = await runDataset({ sessionId: session.id, datasetId: session.default_dataset_id, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'manual', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
+        const result = await runDataset({ sessionId: session.id, datasetId: dataRows[0].datasetId, fromList: dataRows, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'manual', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
         if (result.queuedForOfflineWorker) res.set('X-QA-Queued-For', 'offline-worker');
         return res.status(201).json({ ok: true, run: result.runs[0], runs: result.runs, matrixId: result.matrixId, perRow: true, datasetId: result.datasetId });
       } catch (err) {
@@ -350,7 +356,13 @@ router.post('/runs/batch', async (req, res) => {
       const saved = await savedBatchService.find(orgId, req.body.savedBatch);
       if (!saved) return res.status(404).json({ ok: false, code: 'SAVED_BATCH_NOT_FOUND', error: `There is no saved batch called “${String(req.body.savedBatch).slice(0, 120)}”.` });
       const jiraBugs = req.body.jiraBugs != null ? await askForJiraBugs(req.orgId, req.auth, req.body.jiraBugs) : null;
-      const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs });
+      // An environment named here is used instead of the plan's own (one plan serves every environment).
+      let environment;
+      if (req.body.environmentId || environmentName) {
+        environment = req.body.environmentId ? (/^[0-9a-f-]{36}$/i.test(String(req.body.environmentId)) ? await environmentService.getEnvironmentById(req.body.environmentId) : null) : await environmentService.getEnvironmentByName(String(environmentName).trim(), orgId);
+        if (!environment || (environment.org_id && environment.org_id !== orgId)) return res.status(404).json({ ok: false, code: 'ENVIRONMENT_NOT_FOUND', error: `There is no environment called “${String(environmentName || req.body.environmentId).slice(0, 120)}”.` });
+      } else if (req.body.asRecorded === true) environment = null;
+      const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs, environment });
       return res.status(201).json({ ok: true, ...result, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
     }
     // `engines`: every test of the batch once per built-in engine (Chromium, Firefox, WebKit).
@@ -381,7 +393,7 @@ router.post('/runs/batch', async (req, res) => {
     const status = err.status || (err.code === 'TAG_REQUIRED' || err.code === 'ENVIRONMENT_NAME_REQUIRED' || err.code === 'MATCH_AMBIGUOUS' ? 400 : 500);
     // Of Jira's errors only our own sentence and code are said (routes/jira.js publicError).
     if (/^JIRA_[A-Z_]+$/.test(err.code || '') && Number.isInteger(err.status)) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
-    res.status(status).json({ ok: false, error: err.message, ...(err.code === 'DEVICE_ENGINE' ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
+    res.status(status).json({ ok: false, error: err.message, ...(['DEVICE_ENGINE', 'TOO_MANY_RUNS', 'EMPTY_BATCH'].includes(err.code) ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
   }
 });
 
@@ -412,6 +424,16 @@ router.post('/runs/batch/:id/rerun-failed', async (req, res) => {
     const result = await runBatchService.rerunFailed(req.params.id, req.orgId, {
       requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body),
     });
+    res.status(201).json({ ok: true, ...result });
+  } catch (err) {
+    res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message });
+  }
+});
+
+// "Run this group again": one group of a run plan's batch (its `group_key`), as a new batch.
+router.post('/runs/batch/:id/rerun-group', async (req, res) => {
+  try {
+    const result = await runBatchService.rerunGroup(req.params.id, req.body?.group, req.orgId, { requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body) });
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message });

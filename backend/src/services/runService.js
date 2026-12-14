@@ -1,5 +1,5 @@
 import { codeForReader, cleanLearned, kindOfSelector } from '../lib/codeImport/stepCode.js';
-import { withHandoverApp, settleAfter } from './runOrderService.js';
+import { withHandoverApp, withGroupApp, settleAfter } from './runOrderService.js';
 import { sanitizeFrameChain } from '../lib/frameChain.js';
 import { pageAddress } from '../lib/pageAddress.js';
 import { query } from '../db/connection.js';
@@ -131,9 +131,12 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
   // GET /run-route, so that the test page says where it runs and the run goes there.
   const minApp = neededAppFor(substituteVariables(actions, variables), { filled: true, failWhen });
   // A run that hands on or starts from another needs an app that does (services/runOrderService.js).
-  const ordered = !!(order && (order.handOn || order.waitFor));
-  const appNeeded = ordered ? withHandoverApp(minApp) : minApp;
-  if (ordered) await query('UPDATE runs SET hand_on = $2, handover_from = $3 WHERE id = $1', [run.id, order.handOn === true, order.waitFor || null]);
+  // A test of a run plan's group (order.group = { key, pos, last }) runs on the computer that ran the
+  // group so far, in its browser (runner engine/groupSession.js): nothing is handed through here.
+  const group = order?.group && typeof order.group.key === 'string' ? order.group : null;
+  const ordered = !!(order && (order.handOn || order.waitFor || group));
+  const appNeeded = group ? withGroupApp(minApp) : ordered ? withHandoverApp(minApp) : minApp;
+  if (ordered) await query('UPDATE runs SET hand_on = $2, handover_from = $3, group_key = $4, group_pos = $5 WHERE id = $1', [run.id, !group && order.handOn === true, order.waitFor || null, group ? group.key : null, group ? group.pos : null]);
   const { kindRequired, ownOnly } = route;
   const payload = {
     runId: run.id,
@@ -150,6 +153,8 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
     ...(grid ? { grid } : {}),
     ...(engine && engine !== 'chromium' ? { engine } : {}),
     ...(appNeeded ? { minApp: appNeeded } : {}),
+    // A test of a run plan's group: goes on in the browser of the group's test before it (runner groupSession.js).
+    ...(group ? { keep: { key: group.key, pos: group.pos, last: !!group.last } } : {}),
     ...(failWhen ? { failWhen } : {}),
     // Replay speed: a pause after each step, only in a job that nothing but the
     // organization's own computers can take (lib/stepDelay.js).
@@ -721,6 +726,8 @@ export async function getRunById(id) {
             r.made,
             -- the tries that failed before the one the run ends with (lib/runRetry.js)
             r.retried,
+            -- steps its run plan left out (services/savedBatchService.js): [{ sequence, type }]; and the plan
+            r.left_out, r.group_key, r.group_pos, (SELECT json_build_object('name', b.saved_batch_name, 'tag', b.tag) FROM run_batches b WHERE b.id = r.batch_id AND b.saved_batch_id IS NOT NULL) AS run_plan,
             -- the run it waits for and starts from (services/runOrderService.js): { id, title, status }
             (SELECT json_build_object('id', src.id, 'title', ss.title, 'status', src.status, 'sessionId', src.session_id) FROM runs src JOIN sessions ss ON ss.id = src.session_id WHERE src.id = r.handover_from) AS starts_from,
             -- where it was: the environment's name, and the data row it was started with
@@ -751,6 +758,13 @@ export async function getRunById(id) {
   );
   const run = result.rows[0] || null;
   if (run) run.screen = screenOf(run);
+  // A helper its group ran already (run plans): whether that run passed, for the page's sentence.
+  const firsts = Array.isArray(run?.left_out) ? [...new Set(run.left_out.map(e => e.afterRun).filter(x => /^[0-9a-f-]{36}$/i.test(String(x || ''))))] : [];
+  if (firsts.length) {
+    const { rows } = await query('SELECT id, status FROM runs WHERE id = ANY($1::uuid[]) AND batch_id IS NOT DISTINCT FROM $2', [firsts, run.batch_id]);
+    const st = new Map(rows.map(r => [r.id, r.status]));
+    run.left_out = run.left_out.map(e => (e.afterRun ? { ...e, afterStatus: st.get(e.afterRun) || null } : e));
+  }
   return run;
 }
 

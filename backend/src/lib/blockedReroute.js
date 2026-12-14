@@ -27,6 +27,9 @@ export function rerouteBlocked({ job = null, worker = null, blocked = null, clou
   if (already) return { go: false, why: 'once' };
   if (job.kind_required !== 'any') return { go: false, why: 'not-for-the-cloud' };
   if (job.payload && job.payload.grid) return { go: false, why: 'browserstack' };
+  // A test of a run plan's group stays on the group's computer: its browser and the rest of the
+  // group are there (run plans, 2026-12-14). It ends as blocked; the group goes on.
+  if (job.payload && job.payload.keep) return { go: false, why: 'group' };
   if (!cloudAllowed) return { go: false, why: 'no-minutes' };
   return {
     go: true,

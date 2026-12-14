@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { batchBugWords, jiraScopeLabel, jiraUrl, useJira } from '../lib/jira';
 import { useParams, useNavigate, Link } from 'react-router';
-import { downloadJunit, fetchRunBatch, rerunFailedOfBatch } from '../lib/api';
+import { downloadJunit, fetchRunBatch, rerunFailedOfBatch, rerunGroupOfBatch } from '../lib/api';
 import type { RunBatchSummary, RunBatchRunRow, RunBatchSkipRow } from '../lib/api';
 import { groupByCause } from '../lib/runAi';
 import { FileCode2, RotateCw, Sparkles } from 'lucide-react';
@@ -86,6 +86,22 @@ export function BatchReport() {
     }
   }
 
+  // "Run this group again" (run plans): that group alone, as a new batch.
+  async function rerunGroup(key: string) {
+    if (!batchId || starting) return;
+    setStarting(true);
+    try {
+      const next = await rerunGroupOfBatch(batchId, key);
+      toast.success(`The group was started again: ${next.started} ${next.started === 1 ? 'test' : 'tests'}`);
+      setBatch(null); setRuns([]); setSkipped([]);
+      navigate(`/batches/${next.batchId}`);
+    } catch (err: any) {
+      toast.error(err.message || 'The group could not be started', { duration: 8000 });
+    } finally {
+      setStarting(false);
+    }
+  }
+
   if (error) return <div className="p-6 text-danger-fg">{error}</div>;
   if (!batch) return <div className="p-6 text-subtle">Loading…</div>;
 
@@ -118,7 +134,7 @@ export function BatchReport() {
     <div className="p-6 max-w-4xl mx-auto">
       <nav aria-label="Breadcrumb" className="text-sm mb-3"><Link to="/batches" className="text-brand-600 hover:underline">Batches</Link></nav>
       <h1 className="text-xl font-semibold text-ink mb-1">
-        Batch: {batch.saved_batch_name ? `Saved batch: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
+        Batch: {batch.saved_batch_name ? `Run plan: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
       </h1>
       {/* The screen the tests ran on, by its numbers (review 2026-12-07, N5/N6): one size when every run had it, "as recorded" when each test took its own. */}
       {batchScreen(runs, batch.device_profile) && <p className="text-xs text-muted mb-1" data-testid="batch-screen">{DEVICE_LABEL}: <span className="text-ink">{batchScreen(runs, batch.device_profile)}</span></p>}
@@ -146,7 +162,7 @@ export function BatchReport() {
         </div>
       )}
       {batch.status !== 'running' && failedCount > 0 && (
-        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'Its tests start from one another, so the whole saved batch runs again, as a new batch. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the saved batch again' : 'Run the failed ones again'}</Button></div>
+        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'The whole run plan runs again, as a new batch; to run one group, use “Run this group again” on it. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the plan again' : 'Run the failed ones again'}</Button></div>
       )}
 
       {batch.status !== 'running' && runs.length > 0 && (
@@ -217,6 +233,8 @@ export function BatchReport() {
         </>
       )}
 
+      <PlanGroups runs={runs} starting={starting} onRerun={rerunGroup} />
+
       <h2 className={runs.length ? 'text-sm font-semibold text-ink mb-2' : 'hidden'}>Tests in this batch ({runs.length})</h2>
       <div className={runs.length ? 'overflow-x-auto' : 'hidden'}>
       <table className="w-full text-sm mb-8 border-collapse">
@@ -286,5 +304,54 @@ export function BatchReport() {
         </>
       )}
     </div>
+  );
+}
+
+// The groups of a run plan's batch (run plans, part 5): each group's tests in their order, on one computer,
+// what the plan left out of each, why one did not run, and "Run this group again".
+function PlanGroups({ runs, starting, onRerun }: { runs: RunBatchRunRow[]; starting: boolean; onRerun: (key: string) => void }) {
+  const groups = new Map<string, RunBatchRunRow[]>();
+  for (const r of runs) if (r.group_key) groups.set(r.group_key, [...(groups.get(r.group_key) || []), r]);
+  if (!groups.size) return null;
+  return (
+    <section className="mb-6" aria-label="Groups" data-testid="batch-groups">
+      <h2 className="text-sm font-semibold text-ink mb-2">Groups ({groups.size})</h2>
+      <p className="text-xs text-muted mb-2">Each group ran its tests in order on one computer, in one browser.</p>
+      <div className="space-y-2">
+        {[...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, list]) => {
+          const ordered = [...list].sort((a, b) => (a.group_pos ?? 0) - (b.group_pos ?? 0));
+          const ref = ordered[0].group_ref;
+          const row = ref?.copy && ordered[0].label ? ordered[0].label : null;
+          const busy = ordered.some(r => r.status === 'queued' || r.status === 'running');
+          return (
+            <div key={key} className="p-3 border border-line rounded-md" data-testid="batch-group">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="font-medium text-ink">{ref?.name || 'Group'}</span>
+                {row && <span className="text-xs text-muted">· copy {row}</span>}
+                <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>
+                  <RotateCw className="w-3.5 h-3.5" aria-hidden /> Run this group again
+                </Button>
+              </div>
+              <ol className="text-sm space-y-0.5">
+                {ordered.map((r, i) => {
+                  const helpers = (r.left_out || []).filter(x => x.helper);
+                  const steps = (r.left_out || []).filter(x => !x.helper);
+                  return (
+                    <li key={r.id} className="flex flex-wrap gap-x-2">
+                      <span className="text-muted w-5 text-right">{i + 1}.</span>
+                      <Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">{r.session_title}</Link>
+                      <span className={shownRunStatus(r) === 'warned' ? 'text-warning-fg' : 'text-muted'} title={runWhy(r)}>{runLabel(r)}</span>
+                      {steps.length > 0 && <span className="text-xs text-muted">· {steps.length === 1 ? `step ${steps[0].sequence} left out` : `steps ${steps.map(x => x.sequence).join(', ')} left out`}</span>}
+                      {helpers.map(h => <span key={h.sequence} className="text-xs text-muted">· “{h.helper}” left out: it ran in “{h.after}”</span>)}
+                      {r.status === 'skipped' && r.failure_reason && <span className="block w-full ml-7 text-xs text-warning-fg">{r.failure_reason}</span>}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

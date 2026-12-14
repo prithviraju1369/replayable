@@ -1,4 +1,6 @@
 import { WhichOne } from '../components/fromCode/WhichOne';
+import { TestDataList } from '../components/TestDataList';
+import { fetchTestData, type TestDataEntry } from '../lib/api';
 import { useState, useEffect, useRef } from 'react';
 import { Crumbs, crumbsOf } from '../components/Crumbs';
 import { callRuleWords, ordinal } from '../lib/stepWords.js';
@@ -250,6 +252,12 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   // Replay speed: only for a run on the person's own computer or in this browser, never
   // for the cloud or BrowserStack (lib/runTargets.ts speedOptions).
   const [speed, setSpeed] = useState<RunSpeed>('normal');
+  // The test's data list (components/TestDataList): which datasets this run uses, unticked ones left out.
+  const [dataList, setDataList] = useState<TestDataEntry[]>([]);
+  const [dataOff, setDataOff] = useState<string[]>([]);
+  useEffect(() => { fetchTestData(sessionId).then(r => setDataList(r.entries)).catch(() => {}); }, [sessionId]);
+  const runEnvId = environmentId === NO_ENVIRONMENT ? null : environmentId || defaultEnvironmentId || null;
+  const dataForRun = dataList.filter(e => !e.environmentIds || (runEnvId && e.environmentIds.includes(runEnvId)));
   const speedContext = { extensionFeatures: extension ? extensionFeatures() : [], cloudBrowsers: pickedGrid.length > 0 || extraEngines };
   const speeds = ready ? speedOptions(execution, speedContext) : [];
   const speedWhyNot = ready ? speedHint(execution, speedContext) : null;
@@ -298,6 +306,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
     }
     // An id, or 'none' for "no environment" said on purpose (the backend then skips the test's default).
     if (environmentId) options.environmentId = environmentId;
+    if (execution !== 'browser' && dataOff.length && dataForRun.length) options.datasets = dataForRun.map(e => e.datasetId).filter(id => !dataOff.includes(id));
     // The platform chooses the place. Only a slowed-down run names one: a computer of the
     // organization's, the only place a run is slowed (backend lib/stepDelay.js).
     options.execution = execution === 'browser' ? 'browser' : execution === 'local' && stepDelayFor(chosenSpeed) > 0 ? 'local' : 'auto';
@@ -375,6 +384,18 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                   ))}
                 </Select>
               </div>
+              {dataForRun.length > 0 && execution !== 'browser' && (
+                <fieldset className="order-2 sm:col-span-2 text-xs" data-testid="run-data">
+                  <legend className={LABEL}>Data</legend>
+                  <p className="text-muted mb-1">It runs once for each row of the datasets ticked{dataForRun.every(e => dataOff.includes(e.datasetId)) ? '; with none ticked, once as written' : ''}.</p>
+                  {dataForRun.map(e => (
+                    <label key={e.datasetId} className="mr-4 inline-flex items-center gap-1">
+                      <input type="checkbox" checked={!dataOff.includes(e.datasetId)} onChange={ev => setDataOff(prev => ev.target.checked ? prev.filter(x => x !== e.datasetId) : [...prev, e.datasetId])} />
+                      {e.datasetName} · {e.rowIds ? e.rowIds.length : e.rowCount} {(e.rowIds ? e.rowIds.length : e.rowCount) === 1 ? 'row' : 'rows'}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               {/* Said only when it applies: the form stays short for the ordinary run. */}
               {environments.length > 0 && environmentId === NO_ENVIRONMENT && (
                 <p className="order-2 sm:order-3 sm:col-span-2 text-xs text-muted -mt-1.5">Steps use the addresses and values recorded with the test.</p>
@@ -2441,6 +2462,10 @@ export function SessionDetail() {
               </div>
             </SidePanel>
           )}
+
+          <SidePanel title="Data" icon={<Database className="w-3.5 h-3.5" aria-hidden />}>
+            <TestDataList sessionId={session.id} environments={projectEnvironments} readOnly={!editable} />
+          </SidePanel>
 
           {((session.secret_names?.length ?? 0) > 0 || ((session.meta as any)?.secretsToEnter?.length ?? 0) > 0) && (
             <SidePanel title="Recorded secrets" icon={<KeyRound className="w-3.5 h-3.5" aria-hidden />}>

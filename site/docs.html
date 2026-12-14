@@ -168,6 +168,8 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
             <tr><th scope="row"><a href="#list_batches">List batches</a></th><td><span class="method method-get">GET</span> <code>/runs/batch</code></td><td><code>list_batches</code></td></tr>
             <tr><th scope="row"><a href="#get_batch">A batch and its runs</a></th><td><span class="method method-get">GET</span> <code>/runs/batch/{batchId}</code></td><td><code>get_batch</code></td></tr>
             <tr><th scope="row"><a href="#get_traceability">Stories with their test cases, results and bugs</a></th><td><span class="method method-get">GET</span> <code>/traceability</code></td><td><code>get_traceability</code></td></tr>
+            <tr><th scope="row"><a href="#getTestData">Read a test's data list</a></th><td><span class="method method-get">GET</span> <code>/sessions/{sessionId}/data</code></td><td>API only</td></tr>
+            <tr><th scope="row"><a href="#setTestData">Set a test's data list</a></th><td><span class="method method-put">PUT</span> <code>/sessions/{sessionId}/data</code></td><td>API only</td></tr>
             <tr><th scope="row"><a href="#setTestLinks">Link a test to its test case and stories</a></th><td><span class="method method-put">PUT</span> <code>/sessions/{sessionId}/links</code></td><td>API only</td></tr>
             <tr><th scope="row"><a href="#addTestBug">Note a bug found with a test</a></th><td><span class="method method-post">POST</span> <code>/sessions/{sessionId}/bugs</code></td><td>API only</td></tr>
             <tr><th scope="row"><a href="#updateTestBug">Close or reopen a bug of a test</a></th><td><span class="method method-patch">PATCH</span> <code>/sessions/{sessionId}/bugs</code></td><td>API only</td></tr>
@@ -307,6 +309,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
             <tr><th scope="row"><code>execution</code></th><td>body</td><td><code>auto</code> | <code>local</code> | <code>hosted</code></td><td>Where to run. <code>auto</code> lets Replayable pick: a computer of the workspace that is online and free first, Replayable's browsers when none is. <code>local</code> keeps it on the workspace's computers and <code>hosted</code> on Replayable's browsers. Default <code>auto</code>.</td></tr>
             <tr><th scope="row"><code>environmentId</code></th><td>body</td><td>id</td><td>The environment whose variables the run uses. Default: the test's own default environment.</td></tr>
             <tr><th scope="row"><code>device</code></th><td>body</td><td>text</td><td>A device profile id from the list of devices, for phone and tablet sizes. Left out, the run takes the screen size the test was recorded at when it has one, else <code>desktop</code>. Default <code>desktop</code>.</td></tr>
+            <tr><th scope="row"><code>datasets</code></th><td>body</td><td>list of ids</td><td>A test with a data list runs once for each row of the datasets of its list that are for the run's environment (the answer then has <code>runs</code>, one per row, and <code>matrixId</code>). This narrows it to these datasets of the list; <code>[]</code> runs it once, as written.</td></tr>
           </tbody>
         </table></div>
         <pre class="spec">curl -X POST http://localhost:5001/api/sessions/{sessionId}/run \
@@ -512,11 +515,11 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>tag</code></th><td>body</td><td>text</td><td>Run the tests with this tag. Give one of <code>tag</code>, <code>story</code> and <code>all</code>, never two.</td></tr>
+            <tr><th scope="row"><code>tag</code></th><td>body</td><td>text</td><td>Run the tests with this tag. Give one of <code>tag</code>, <code>story</code> and <code>all</code>, never two. When the tag has a run plan (made on the Batches page), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here. In several browsers at once (<code>engines</code>) the plan is not used.</td></tr>
             <tr><th scope="row"><code>story</code></th><td>body</td><td>text</td><td>Run the tests linked to this story id.</td></tr>
             <tr><th scope="row"><code>all</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code> runs every completed test of <code>projectIds</code>, or of every project without them, instead of the tests with a tag or a story.</td></tr>
-            <tr><th scope="row"><code>savedBatch</code></th><td>body</td><td>text</td><td>The name (or id) of a saved batch, made on the Batches page. It runs its own tests in its own order and on its own environment: each test of a line starts where the one before it ended, and when one fails the rest of its line is skipped. Given alone, without <code>tag</code>, <code>story</code>, <code>all</code> or <code>environmentName</code>.</td></tr>
-            <tr><th scope="row"><code>environmentName</code></th><td>body</td><td>text</td><td>The name of the environment to run against, from the list of environments. Required unless <code>asRecorded</code> is <code>true</code> or a <code>savedBatch</code> is named.</td></tr>
+            <tr><th scope="row"><code>savedBatch</code></th><td>body</td><td>text</td><td>The name (or id) of a run plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on <code>environmentName</code> (or <code>environmentId</code>) when one is given. Given without <code>tag</code>, <code>story</code> or <code>all</code>.</td></tr>
+            <tr><th scope="row"><code>environmentName</code></th><td>body</td><td>text</td><td>The name of the environment to run against, from the list of environments. Required unless <code>asRecorded</code> is <code>true</code> or a <code>savedBatch</code> is named (then it is used instead of the plan's own).</td></tr>
             <tr><th scope="row"><code>asRecorded</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code>, sent without <code>environmentName</code>, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers <code>As recorded</code> as its <code>environment_name</code>.</td></tr>
             <tr><th scope="row"><code>projectIds</code></th><td>body</td><td>list of ids</td><td>Only tests of these projects. Default: every project.</td></tr>
             <tr><th scope="row"><code>device</code></th><td>body</td><td>text</td><td>A device profile id: every test of the batch runs as that device. Left out, each test runs at the screen size it was recorded at (&quot;as recorded&quot;), and a test that has no recorded size runs as <code>desktop</code>. Each run of the batch says the screen it had in <code>screen</code> (<code>{ width, height }</code>). Default <code>desktop</code>.</td></tr>
@@ -700,6 +703,64 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
     &quot;withoutTestCase&quot;: 0,
     &quot;openBugs&quot;: 1
   }
+}</pre></details>
+      </article>
+
+      <article class="op" id="getTestData">
+        <h3>Read a test's data list</h3>
+        <p class="op-line"><span class="method method-get">GET</span> <code>/sessions/{sessionId}/data</code> <span class="op-tool">API only</span></p>
+        <p>The datasets a test runs with: each for the environments named (<code>environmentIds</code> null = every environment), with every row (<code>rowIds</code> null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written.</p>
+        <p class="op-keys">Keys that may call it: organization, CI.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>sessionId</code></th><td>path</td><td>id</td><td>Required. The test.</td></tr>
+          </tbody>
+        </table></div>
+        <pre class="spec">curl http://localhost:5001/api/sessions/{sessionId}/data \
+  -H &quot;Authorization: Bearer $REPLAYABLE_KEY&quot;</pre>
+        <details><summary>Example answer</summary><pre class="spec">{
+  &quot;ok&quot;: true,
+  &quot;entries&quot;: [
+    {
+      &quot;datasetId&quot;: &quot;b1c3e1de-63c4-4b7e-9d3e-2f7f8f0a1c11&quot;,
+      &quot;datasetName&quot;: &quot;Shop users&quot;,
+      &quot;rowCount&quot;: 3,
+      &quot;rowIds&quot;: null,
+      &quot;environmentIds&quot;: [
+        &quot;0e5a3a4b-1d0f-4a8e-9f3e-6c1a2b3c4d5e&quot;
+      ]
+    }
+  ]
+}</pre></details>
+      </article>
+
+      <article class="op" id="setTestData">
+        <h3>Set a test's data list</h3>
+        <p class="op-line"><span class="method method-put">PUT</span> <code>/sessions/{sessionId}/data</code> <span class="op-tool">API only</span></p>
+        <p>Replaces the list (up to 20 datasets). An empty list makes the test run once, as written. Refusals: 404 <code>DATASET_NOT_FOUND</code>, 404 <code>ENVIRONMENT_NOT_FOUND</code>, 400 <code>ROW_NOT_IN_DATASET</code>.</p>
+        <p class="op-keys">Keys that may call it: organization.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>sessionId</code></th><td>path</td><td>id</td><td>Required. The test.</td></tr>
+            <tr><th scope="row"><code>entries</code></th><td>body</td><td>list of ids</td><td>Required. Each <code>{ datasetId, rowIds: null | [rowId], environmentIds: null | [environmentId] }</code>, in the order they run.</td></tr>
+          </tbody>
+        </table></div>
+        <pre class="spec">curl -X PUT http://localhost:5001/api/sessions/{sessionId}/data \
+  -H &quot;Authorization: Bearer $REPLAYABLE_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; -d '{&quot;entries&quot;:&quot;…&quot;}'</pre>
+        <details><summary>Example answer</summary><pre class="spec">{
+  &quot;ok&quot;: true,
+  &quot;entries&quot;: [
+    {
+      &quot;datasetId&quot;: &quot;b1c3e1de-63c4-4b7e-9d3e-2f7f8f0a1c11&quot;,
+      &quot;datasetName&quot;: &quot;Shop users&quot;,
+      &quot;rowCount&quot;: 3,
+      &quot;rowIds&quot;: null,
+      &quot;environmentIds&quot;: null
+    }
+  ]
 }</pre></details>
       </article>
 

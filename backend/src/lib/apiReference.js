@@ -180,6 +180,7 @@ export const OPERATIONS = [
       { name: 'execution', in: 'body', schema: { type: 'string', enum: EXECUTIONS, default: 'auto' }, description: 'Where to run. `auto` lets Replayable pick: a computer of the workspace that is online and free first, Replayable\'s browsers when none is. `local` keeps it on the workspace\'s computers and `hosted` on Replayable\'s browsers.' },
       { name: 'environmentId', in: 'body', schema: ID, description: 'The environment whose variables the run uses. Default: the test\'s own default environment.' },
       { name: 'device', in: 'body', schema: { type: 'string', default: 'desktop' }, description: 'A device profile id from the list of devices, for phone and tablet sizes. Left out, the run takes the screen size the test was recorded at when it has one, else `desktop`.' },
+      { name: 'datasets', in: 'body', schema: { type: 'array', items: ID }, description: 'A test with a data list runs once for each row of the datasets of its list that are for the run\'s environment (the answer then has `runs`, one per row, and `matrixId`). This narrows it to these datasets of the list; `[]` runs it once, as written.' },
     ],
     successStatus: 201,
     example: { ok: true, run: { id: '5473ca7d-ada7-4f2f-a656-751e13c6e31b', session_id: 'a07f0795-8535-4c72-a6b6-17dd2bac4474', status: 'queued', triggered_by: 'dashboard', environment_id: null, device_profile: 'desktop', expected_steps: 2, started_at: null, completed_at: null } },
@@ -246,13 +247,14 @@ export const OPERATIONS = [
     summary: 'Run every test with a tag',
     description: 'Starts one run for each completed test that carries the tag (or the story), or for every completed test when `all` is `true`, all against the named environment, and answers with the batch id. With `asRecorded` the batch has no environment of its own: each test runs on its own default environment, or as it was recorded. Tests are tagged in the dashboard. Read the batch until its status is no longer `running`.',
     params: [
-      { name: 'tag', in: 'body', schema: { type: 'string' }, description: 'Run the tests with this tag. Give one of `tag`, `story` and `all`, never two.' },
+      // Run plans (2026-12-14): a tag with a run plan runs by it.
+      { name: 'tag', in: 'body', schema: { type: 'string' }, description: 'Run the tests with this tag. Give one of `tag`, `story` and `all`, never two. When the tag has a run plan (made on the Batches page), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here. In several browsers at once (`engines`) the plan is not used.' },
       { name: 'story', in: 'body', schema: { type: 'string' }, description: 'Run the tests linked to this story id.' },
       // `all` and `asRecorded` were added on 2026-12-06 (the dashboard\'s "All tests of a project" and "As recorded").
       { name: 'all', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` runs every completed test of `projectIds`, or of every project without them, instead of the tests with a tag or a story.' },
       // `savedBatch` was added on 2026-12-12 (saved batches: tests in an order of their own).
-      { name: 'savedBatch', in: 'body', schema: { type: 'string' }, description: 'The name (or id) of a saved batch, made on the Batches page. It runs its own tests in its own order and on its own environment: each test of a line starts where the one before it ended, and when one fails the rest of its line is skipped. Given alone, without `tag`, `story`, `all` or `environmentName`.' },
-      { name: 'environmentName', in: 'body', schema: { type: 'string' }, description: 'The name of the environment to run against, from the list of environments. Required unless `asRecorded` is `true` or a `savedBatch` is named.' },
+      { name: 'savedBatch', in: 'body', schema: { type: 'string' }, description: 'The name (or id) of a run plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on `environmentName` (or `environmentId`) when one is given. Given without `tag`, `story` or `all`.' },
+      { name: 'environmentName', in: 'body', schema: { type: 'string' }, description: 'The name of the environment to run against, from the list of environments. Required unless `asRecorded` is `true` or a `savedBatch` is named (then it is used instead of the plan\'s own).' },
       { name: 'asRecorded', in: 'body', schema: { type: 'boolean', default: false }, description: '`true`, sent without `environmentName`, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers `As recorded` as its `environment_name`.' },
       { name: 'projectIds', in: 'body', schema: { type: 'array', items: ID }, description: 'Only tests of these projects. Default: every project.' },
       { name: 'device', in: 'body', schema: { type: 'string', default: 'desktop' }, description: 'A device profile id: every test of the batch runs as that device. Left out, each test runs at the screen size it was recorded at ("as recorded"), and a test that has no recorded size runs as `desktop`. Each run of the batch says the screen it had in `screen` (`{ width, height }`).' },
@@ -309,6 +311,23 @@ export const OPERATIONS = [
         testsWithoutStory: of(d.noStory || [], 50), url: link(ctx, '/traceability'),
       };
     },
+  },
+  {
+    id: 'getTestData', tool: null, method: 'GET', path: '/sessions/{sessionId}/data', keys: ['org', 'ci'],
+    summary: 'Read a test\'s data list',
+    description: 'The datasets a test runs with: each for the environments named (`environmentIds` null = every environment), with every row (`rowIds` null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written.',
+    params: [{ name: 'sessionId', in: 'path', required: true, schema: ID, description: 'The test.' }],
+    example: { ok: true, entries: [{ datasetId: 'b1c3e1de-63c4-4b7e-9d3e-2f7f8f0a1c11', datasetName: 'Shop users', rowCount: 3, rowIds: null, environmentIds: ['0e5a3a4b-1d0f-4a8e-9f3e-6c1a2b3c4d5e'] }] },
+  },
+  {
+    id: 'setTestData', tool: null, method: 'PUT', path: '/sessions/{sessionId}/data', keys: ['org'],
+    summary: 'Set a test\'s data list',
+    description: 'Replaces the list (up to 20 datasets). An empty list makes the test run once, as written. Refusals: 404 `DATASET_NOT_FOUND`, 404 `ENVIRONMENT_NOT_FOUND`, 400 `ROW_NOT_IN_DATASET`.',
+    params: [
+      { name: 'sessionId', in: 'path', required: true, schema: ID, description: 'The test.' },
+      { name: 'entries', in: 'body', required: true, schema: { type: 'array', items: { type: 'object' } }, description: 'Each `{ datasetId, rowIds: null | [rowId], environmentIds: null | [environmentId] }`, in the order they run.' },
+    ],
+    example: { ok: true, entries: [{ datasetId: 'b1c3e1de-63c4-4b7e-9d3e-2f7f8f0a1c11', datasetName: 'Shop users', rowCount: 3, rowIds: null, environmentIds: null }] },
   },
   {
     id: 'setTestLinks', tool: null, method: 'PUT', path: '/sessions/{sessionId}/links', keys: ['org'],

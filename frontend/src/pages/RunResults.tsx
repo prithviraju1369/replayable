@@ -82,7 +82,9 @@ export function RunResults() {
   const [results, setResults] = useState<RunResult[]>([]);
   const [runStatus, setRunStatus] = useState<string>('queued');
   // The run it waits for and starts from (a helper's run: backend services/runOrderService.js).
-  const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string } | null>(null);
+  const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string; group?: boolean } | null>(null);
+  // Steps its run plan left out (shown "turned off" in the steps): said here with the plan's name.
+  const [planLeftOut, setPlanLeftOut] = useState<{ steps: number[]; plan: string | null; helpers: { sequence: number; helper: string; after: string; afterRun: string; afterStatus: string | null }[] } | null>(null);
   const [device, setDevice] = useState<string | null>(null);
   const [execution, setExecution] = useState<string | null>(null);
   const [technical, chooseTechnical] = useTechnicalDetails();
@@ -147,7 +149,10 @@ export function RunResults() {
         if (runData.run.project_id) setProject(old => (old?.id === runData.run.project_id ? old : { id: runData.run.project_id, name: runData.run.project_name || 'Project' }));
         setExpectedSteps(runData.run.expected_steps ?? null);
         setFailureReason(runData.run.failure_reason || null);
-        setStartsFrom(runData.run.starts_from && typeof runData.run.starts_from === 'object' ? runData.run.starts_from : null);
+        setStartsFrom(runData.run.starts_from && typeof runData.run.starts_from === 'object' ? { ...runData.run.starts_from, group: !!runData.run.group_key } : null);
+        setPlanLeftOut(Array.isArray(runData.run.left_out) && runData.run.left_out.length
+          ? { steps: runData.run.left_out.filter((s: any) => !s.helper).map((s: any) => Number(s.sequence)).filter(Number.isFinite), helpers: runData.run.left_out.filter((s: any) => s.helper), plan: runData.run.run_plan?.tag ? `the run plan of the tag “${runData.run.run_plan.tag}”` : runData.run.run_plan?.name ? `the run plan “${runData.run.run_plan.name}”` : null }
+          : null);
         setRerouted(runData.run.rerouted || null);
         setRetried(Array.isArray(runData.run.retried) && runData.run.retried.length ? runData.run.retried : null);
         setStartedAt(runData.run.started_at || null);
@@ -454,13 +459,39 @@ export function RunResults() {
           </Callout>
         )}
         {/* A run that starts from another (a helper's run): waits for it, was skipped because of it, or started from it. */}
-        {startsFrom && (
+        {planLeftOut && planLeftOut.helpers.length > 0 && (
+          <Callout tone={planLeftOut.helpers.some(h => h.afterStatus === 'failed') ? 'warning' : 'info'} className="no-print" title="A helper was left out: its group ran it already">
+            <span data-testid="run-plan-helper-left-out">
+              {planLeftOut.helpers.map(h => (
+                <span key={h.sequence} className="block">
+                  Step {h.sequence}, “{h.helper}”: {h.afterStatus === 'failed' ? <>it failed in </> : <>it already ran in </>}<Link to={`/runs/${h.afterRun}/results`} className="underline">“{h.after}”</Link>, and runs once for this group. This test went on in the same browser.
+                </span>
+              ))}
+            </span>
+          </Callout>
+        )}
+        {planLeftOut && planLeftOut.steps.length > 0 && (
+          <Callout tone="info" className="no-print" title={`${planLeftOut.steps.length} ${planLeftOut.steps.length === 1 ? 'step was' : 'steps were'} left out in this batch`}>
+            <span data-testid="run-plan-left-out">{planLeftOut.plan ? `${planLeftOut.plan[0].toUpperCase()}${planLeftOut.plan.slice(1)}` : 'Its run plan'} leaves out step{planLeftOut.steps.length === 1 ? '' : 's'} {planLeftOut.steps.join(', ')}, so {planLeftOut.steps.length === 1 ? 'it shows' : 'they show'} as turned off below. The test run on its own does every step.</span>
+          </Callout>
+        )}
+        {startsFrom?.group && (
+          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”, the test before it in its group` : `Went on from “${startsFrom.title}”`}>
+            <span data-testid="run-group-from">
+              {runStatus === 'skipped' ? (failureReason || 'The test before it in its group did not run.')
+                : runStatus === 'queued' ? <>Its group runs in order on one computer, in one browser. It starts when “{startsFrom.title}” has ended, on the same computer.</>
+                : <>It ran on the same computer and in the same browser as “{startsFrom.title}”, the test before it in its group, starting where that one ended.</>}
+              {' '}<Link to={`/runs/${startsFrom.id}/results`} className="underline">Open that run</Link>
+            </span>
+          </Callout>
+        )}
+        {startsFrom && !startsFrom.group && (
           <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”` : `Started from “${startsFrom.title}”`}>
             <p data-testid="starts-from">
               {runStatus === 'skipped' ? (failureReason || `“${startsFrom.title}” did not pass, and this test starts from it.`)
                 : runStatus === 'queued' ? <>This test starts where the helper “{startsFrom.title}” leaves off: signed in, with the values it remembered. It runs once that helper has passed.</>
                 : <>It began where the helper “{startsFrom.title}” left off: signed in, with the values it remembered.</>}
-              {' '}<Link to={`/runs/${startsFrom.id}`} className="underline">Open the helper's run</Link>
+              {' '}<Link to={`/runs/${startsFrom.id}/results`} className="underline">Open the helper's run</Link>
             </p>
           </Callout>
         )}

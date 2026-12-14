@@ -388,6 +388,8 @@ export async function leaseNext(worker, { runId = null } = {}) {
        SELECT id FROM jobs
        WHERE status = 'queued'
          AND ($5::uuid IS NULL OR run_id = $5)
+         -- A test of a run plan's group goes only to the computer running the group (runOrderService).
+         AND (jobs.pinned_worker_id IS NULL OR jobs.pinned_worker_id = $1)
          AND ${GRID_PARALLEL_SQL}
          AND (
            ($2::uuid IS NOT NULL AND org_id = $2 AND kind_required IN ('any','local') AND ${NEW_ENOUGH_SQL} AND ${ENGINE_CAPABLE_SQL} AND ${ANY_ENGINE_HERE_SQL} AND ${OWN_COMPUTER_SQL} AND ${FROM_HOLD_SQL})
@@ -398,7 +400,8 @@ export async function leaseNext(worker, { runId = null } = {}) {
                    < ${hostedCapSql('jobs.org_id', '$4')})   -- CLOUD_RUNS_AT_ONCE (lib/capabilities.js)
          )
        -- A computer runs its own person's runs before a teammate's that waited longer.
-       ORDER BY (requested_by IS NOT NULL AND requested_by = (SELECT user_id FROM workers WHERE id = $1)) DESC, created_at
+       -- A group's next test first: its browser is waiting for it.
+       ORDER BY (jobs.pinned_worker_id IS NOT NULL) DESC, (requested_by IS NOT NULL AND requested_by = (SELECT user_id FROM workers WHERE id = $1)) DESC, created_at
        LIMIT 1
        FOR UPDATE SKIP LOCKED
      )
@@ -408,6 +411,11 @@ export async function leaseNext(worker, { runId = null } = {}) {
   const job = rows[0] || null;
   if (job) {
     await query(`UPDATE runs SET worker_id = $2, execution = $3 WHERE id = $1`, [job.run_id, worker.id, worker.kind]);
+    // The first test of a group taken: the rest of the group is this computer's (runner groupSession.js).
+    if (job.payload?.keep?.key) {
+      await query(`UPDATE jobs SET pinned_worker_id = $2 WHERE pinned_worker_id IS NULL AND status IN ('waiting','queued')
+                    AND run_id IN (SELECT id FROM runs WHERE group_key = $1)`, [job.payload.keep.key, worker.id]);
+    }
     // A retry replays every step from the start; results the lost attempt already
     // reported would otherwise show up twice in the run.
     if (job.attempts > 1) await query('DELETE FROM run_results WHERE run_id = $1', [job.run_id]);
@@ -596,7 +604,9 @@ export async function retryRun(jobId, workerId, attempt, note, { computersOnly =
       `UPDATE jobs SET status = 'queued', worker_id = NULL, leased_at = NULL, lease_expires_at = NULL, started_at = NULL,
               from_hold_until = NULL, max_attempts = GREATEST(max_attempts, attempts + 1),
               kind_required = CASE WHEN $4::boolean AND kind_required = 'any' THEN 'local' ELSE kind_required END
-       WHERE id = $1 AND worker_id = $2 AND status IN ('leased','running') AND attempts = $3 AND retries > 0 RETURNING ${JOB_COLS}`,
+       WHERE id = $1 AND worker_id = $2 AND status IN ('leased','running') AND attempts = $3 AND retries > 0
+         -- a test of a run plan's group is not tried again: the group's browser has gone on from it
+         AND NOT (COALESCE(payload, '{}'::jsonb) ? 'keep') RETURNING ${JOB_COLS}`,
       [jobId, workerId, attempt, computersOnly === true]);
     const job = rows[0] || null;
     if (!job) return null;
@@ -628,6 +638,14 @@ export async function reapExpiredLeases() {
   );
   let requeued = 0, failed = 0;
   for (const j of expired) {
+    // A test of a run plan's group whose computer stopped answering: its browser, and what the group
+    // built up in it, are gone. It is not tried again; it and the rest of its group are skipped.
+    const { rows: [grp] } = await query('SELECT group_key FROM runs WHERE id = $1', [j.run_id]);
+    if (grp?.group_key) {
+      const { rowCount } = await query(`UPDATE jobs SET status = 'failed', error = $2, completed_at = NOW() WHERE id = $1 AND status IN ('leased','running')`, [j.id, 'The computer stopped responding']);
+      if (rowCount) { await scrubSafely(scrubPayload(j.id)); await (await import('./runOrderService.js')).skipRun(j.run_id, (await import('./runOrderService.js')).COMPUTER_GONE).catch(() => {}); failed++; }
+      continue;
+    }
     if (j.attempts < j.max_attempts) {
       await query(`UPDATE jobs SET status = 'queued', worker_id = NULL, leased_at = NULL, lease_expires_at = NULL WHERE id = $1 AND status IN ('leased','running') AND lease_expires_at < NOW()`, [j.id]);
       requeued++;
@@ -641,9 +659,36 @@ export async function reapExpiredLeases() {
     }
   }
   await import('./runOrderService.js').then(m => m.settleWaiting()).catch(err => console.error('[jobs] waiting runs:', err.message));
+  await skipGroupsOfGoneComputers().catch(err => console.error('[jobs] groups of gone computers:', err.message));
   const expired2 = await expireStaleQueuedJobs().catch(err => { console.error('[jobs] queued-job expiry failed:', err.message); return 0; });
   await pruneHostedWorkers().catch(err => console.error('[jobs] hosted worker pruning failed:', err.message));
   return { requeued, failed, expired: expired2 };
+}
+
+// A group's next test waits for the computer that ran the group so far. When that computer has not been
+// heard from for GROUP_GONE_SECONDS, it is skipped (and so the rest of its group), with the reason.
+export const GROUP_GONE_SECONDS = 180;
+export async function skipGroupsOfGoneComputers() {
+  const { rows } = await query(
+    `SELECT j.run_id FROM jobs j JOIN workers w ON w.id = j.pinned_worker_id
+      WHERE j.status = 'queued' AND w.last_seen_at < NOW() - make_interval(secs => $1::int)`, [GROUP_GONE_SECONDS]);
+  const order = await import('./runOrderService.js');
+  for (const r of rows) await order.skipRun(r.run_id, order.COMPUTER_GONE).catch(() => {});
+  // A group's next test its computer may never take (a newer app, a browser it lacks, an address
+  // only another computer reaches, a cloud runner and a test only computers may run): skipped,
+  // said, so the group goes on instead of waiting a day. The same rules leaseNext asks.
+  const { rows: pinned } = await query(
+    `SELECT j.id, j.run_id, w.id AS worker_id, w.org_id FROM jobs j JOIN workers w ON w.id = j.pinned_worker_id WHERE j.status = 'queued'`);
+  let cannot = 0;
+  for (const p of pinned) {
+    const { rows: ok } = await query(
+      `SELECT 1 FROM jobs WHERE id = $6 AND $3::text IS NULL AND $4::text IS NULL AND (
+         ($2::uuid IS NOT NULL AND org_id = $2 AND kind_required IN ('any','local') AND ${NEW_ENOUGH_SQL} AND ${ENGINE_CAPABLE_SQL} AND ${ANY_ENGINE_HERE_SQL} AND ${OWN_COMPUTER_SQL})
+         OR ($2::uuid IS NULL AND kind_required IN ('any','hosted')))`,
+      [p.worker_id, p.org_id, null, null, null, p.id]);
+    if (!ok.length) { cannot++; await order.skipRun(p.run_id, order.CANNOT_RUN_HERE).catch(() => {}); }
+  }
+  return rows.length + cannot;
 }
 
 // A job no worker ever took (the organization's computer never came back online) used to

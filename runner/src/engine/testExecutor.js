@@ -29,6 +29,7 @@ import { handleStorageSnapshot, assertCookie, assertStorage, handleSwitchTab, ha
 import { substituteVariables, unresolvedVariable, unresolvedVariableMessage } from './variables.js';
 import { runHeaders, sitesOfActions, attachRunHeaders } from './requestHeaderScope.js';
 import { takeHandover, startFrom } from './handover.js';
+import { takeKept, keepForNext, restoreSessionStorage, stateToKeep } from './groupSession.js';
 import { createDialogManager, dialogLookahead, acceptsDialogs } from './dialogs.js';
 import { fromCode, waitOf } from './codeLocator.js';
 import { createDownloadLog, readDownload } from './downloads.js';
@@ -479,6 +480,14 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   // run's from the first step, as if this run had remembered them itself.
   const handedValues = job.handover ? startFrom(job.handover, new Set()).values : {};
   Object.assign(remembered, handedValues);
+  // A test of a run plan's group (groupSession.js): it goes on in the browser the group's test
+  // before it ran in, from everything that test ended with. Not on BrowserStack.
+  const group = job.keep && job.keep.key && !(job.grid && job.grid.provider === 'browserstack') ? job.keep : null;
+  const carried = group ? takeKept(group.key) : null;
+  if (carried?.state?.remembered) Object.assign(remembered, carried.state.remembered);
+  // Set at the end when the group's next test goes on from here: the browser then stays open.
+  let keepNext = null;
+  let contextRef = null;
   // Every value ever remembered (a name may be remembered twice), and the parts of the
   // recorded addresses, both for what is shown of where a step ended (pageAddress.js).
   const everRemembered = new Set();
@@ -534,12 +543,17 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   try {
     throwIfAborted();
     await report.runStatus(runId, 'running');
-    if (launchBrowser) {
+    if (carried?.browser && carried.engine === engine && carried.browser.isConnected?.() !== false) {
+      browser = carried.browser;
+      console.log(`[run ${runId}] goes on in the browser of the group's test before it`);
+    } else if (launchBrowser) {
+      if (carried?.browser) await closeInTime(carried.browser, closeMs);
       browser = await launchBrowser({ job, grid, proxy, headless });
     } else if (grid) {
       browser = await connectGrid(grid, { runId, log: console });
       console.log(`[run ${runId}] BrowserStack session: ${grid.browser} ${grid.browserVersion} on ${grid.os} ${grid.osVersion}`);
     } else {
+      if (carried?.browser) await closeInTime(carried.browser, closeMs);
       // RUNNER_BROWSER_CHANNEL=chrome: the machine's installed Chrome instead of the
       // bundled Chromium (browserIdentity.js). Firefox and WebKit are Playwright's own
       // builds with no flags of ours.
@@ -583,12 +597,15 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     // The sign-in state the run before this one handed on: its cookies and stored values,
     // for this test's own sites only. Not into a BrowserStack session (part 2 covers this
     // runner's own browsers).
-    const handedState = job.handover && !grid ? startFrom(job.handover, ownSites).storageState : null;
-    if (handedState) {
-      contextOptions.storageState = handedState;
+    const handedState = carried?.state?.storageState || (job.handover && !grid ? startFrom(job.handover, ownSites).storageState : null);
+    if (handedState) contextOptions.storageState = handedState;
+    if (carried?.state) console.log(`[run ${runId}] starts where the group's test before it ended: ${carried.state.storageState?.cookies?.length || 0} cookie(s), ${carried.state.session?.length || 0} tab session(s)`);
+    else if (handedState) {
       console.log(`[run ${runId}] starts from the run before it: ${handedState.cookies.length} cookie(s), stored values of ${handedState.origins.length} site address(es)`);
     }
     const context = await browser.newContext(contextOptions);
+    contextRef = context;
+    if (carried?.state?.session?.length) await restoreSessionStorage(context, carried.state.session);
     // What the site may do without asking (the environment's BROWSER_ALLOW). What this
     // browser cannot be given is said on the run, not dropped silently.
     const refusedAllowances = await grantAllowances(context, allowances.allow);
@@ -664,7 +681,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     // A test that starts from the run before it (handover.js) and does not begin with "Go to" was
     // recorded where that run ended (after a helper): its page is opened first. Failing to open it
     // fails nothing by itself; the first step then says what it could not find.
-    const handedPage = job.handover && !grid ? startFrom(job.handover, ownSites).url : null;
+    const handedPage = carried?.state?.url || (job.handover && !grid ? startFrom(job.handover, ownSites).url : null);
     if (handedPage && live[0]?.action_type !== 'navigate') {
       console.log(`[run ${runId}] opens the page the run before it ended on: ${handedPage.split('?')[0]}`);
       await page.goto(handedPage, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => {});
@@ -980,6 +997,11 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
         return Object.defineProperty({ failed: true }, 'page', { value: page, enumerable: false });
       }
     }
+    // The group's next test goes on from here, passed or failed (it runs in any case: owner 2026-12-14).
+    if (group && !group.last && !sessionEnded && hung == null) {
+      try { keepNext = { browser, engine, state: await stateToKeep({ context, page, remembered }) }; }
+      catch (err) { console.error(`[run ${runId}] what the next test of the group starts from could not be kept: ${String(err?.message || err).split('\n')[0]}`); }
+    }
     await report.runStatus(runId, hasFailure ? 'failed' : 'completed');
     // `page` rides along unlisted: callers that compare the answer see what they always did.
     return Object.defineProperty({ failed: hasFailure }, 'page', { value: page, enumerable: false });
@@ -1004,7 +1026,16 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     }
     throw err;
   } finally {
-    await closeBrowser();
+    if (keepNext && !closing) {
+      // Only this test's window closes; the browser waits for the group's next test.
+      await Promise.race([Promise.resolve().then(() => contextRef?.close()).catch(() => {}), new Promise(r => setTimeout(r, closeMs))]);
+      keepForNext(group.key, keepNext);
+    } else {
+      await closeBrowser();
+    }
+    // The group's browser taken over but not used (a stop, a stale attempt before it was put to
+    // use): closed, never left running.
+    if (carried?.browser && carried.browser !== browser && carried.browser !== keepNext?.browser) await closeInTime(carried.browser, closeMs).catch(() => {});
     if (slot) releaseSlot();
   }
 }
