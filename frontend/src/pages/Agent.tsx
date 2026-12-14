@@ -158,7 +158,8 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
     if (!projectId) return;
     let live = true;
     setTests([]); setAdvice(null); setStartAt('address');
-    startOptions({ projectId }).then(r => { if (!live) return; setTests(r.tests); if (r.tests.length && canStartAfter) setStartAt('recommend'); }).catch(() => {});
+    // An address is where a run starts unless the person chooses a test.
+    startOptions({ projectId }).then(r => { if (live) setTests(r.tests); }).catch(() => {});
     return () => { live = false; };
   }, [projectId, canStartAfter]);
   const startTest = tests.find(t => t.id === startAt) || null;
@@ -230,10 +231,10 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Save the test in"><Select value={projectId} onChange={e => { setProjectId(e.target.value); const p = projects.find(x => x.id === e.target.value); if (p?.base_url && !targetUrl) setTargetUrl(p.base_url); }}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
             {tests.length > 0 && canStartAfter ? (
-              <Field label="Where it starts" hint={startAt === 'recommend' ? 'Replayable names the test of this project to run first, and why. Nothing starts until you have seen it: you confirm it, choose another, or start at an address.' : undefined}>
+              <Field label="Where it starts" hint={startAt === 'recommend' ? 'Replayable names the test of this project to run first, and why. Nothing starts until you have seen it: you confirm it, choose another, or start at an address.' : startAt === 'address' ? 'Or start after a test this project already has, for example one that signs in: choose it here.' : undefined}>
                 <Select value={startAt} onChange={e => { setStartAt(e.target.value); if (e.target.value === 'recommend') setAdvice(null); }} disabled={busy} data-testid="agent-start-at" aria-label="Where it starts">
-                  <option value="recommend">After the test Replayable recommends</option>
                   <option value="address">At an address</option>
+                  <option value="recommend">After the test Replayable recommends</option>
                   <optgroup label="After a test of this project">
                     {tests.map(t => <option key={t.id} value={t.id}>After “{t.title.length > 70 ? `${t.title.slice(0, 70)}…` : t.title}”{t.helper ? ' (helper)' : ''}</option>)}
                   </optgroup>
