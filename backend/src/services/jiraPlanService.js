@@ -25,7 +25,7 @@ const list = (v) => (Array.isArray(v) ? v.slice(0, 100) : []);
 const idOf = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? String(v) : typeof v === 'string' && /^\d{1,12}$/.test(v) ? v : null);
 
 /** The Jira keys of the stories linked to finished tests here (those a batch can run) → their tests. */
-async function linked(orgId) {
+export async function linked(orgId) {
   const { rows } = await query(
     `SELECT s.id, s.meta->'stories' AS stories FROM sessions s JOIN projects p ON p.id = s.project_id
       WHERE p.org_id = $1 AND s.status = 'completed' AND jsonb_typeof(s.meta->'stories') = 'array'`, [orgId]);

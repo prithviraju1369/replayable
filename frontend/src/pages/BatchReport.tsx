@@ -15,7 +15,7 @@ import { issueWords } from '../lib/knownFault';
 import { formatDuration } from '../lib/utils';
 import { gridLabel } from '../components/GridBadge';
 import { batchScreen, runScreen, EACH_AS_RECORDED } from '../lib/screenWords';
-import { DEVICE_LABEL } from '../lib/browserNames';
+import { DEVICE_LABEL, engineName } from '../lib/browserNames';
 
 /** What became of a failed run in a batch that asked for Jira bugs: its bug, the bug of the same failure, or why none. */
 function BugOf({ mark, stopped, siteUrl }: { mark: string | null | undefined; stopped: boolean; siteUrl?: string }) {
@@ -134,8 +134,9 @@ export function BatchReport() {
     <div className="p-6 max-w-4xl mx-auto">
       <nav aria-label="Breadcrumb" className="text-sm mb-3"><Link to="/batches" className="text-brand-600 hover:underline">Batches</Link></nav>
       <h1 className="text-xl font-semibold text-ink mb-1">
-        Batch: {batch.saved_batch_name ? `Run plan: ${batch.saved_batch_name}` : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
+        {batch.saved_batch_name ? 'Run plan' : 'Batch'}: {batch.saved_batch_name ? batch.saved_batch_name : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
       </h1>
+      {batch.saved_batch_id && <p className="text-xs text-muted mb-1" data-testid="batch-plan-link"><Link to={`/batches/plans/${batch.saved_batch_id}`} className="text-brand-600 hover:underline">Open the run plan</Link> to change which tests run, their order, or how they run.</p>}
       {/* The screen the tests ran on, by its numbers (review 2026-12-07, N5/N6): one size when every run had it, "as recorded" when each test took its own. */}
       {batchScreen(runs, batch.device_profile) && <p className="text-xs text-muted mb-1" data-testid="batch-screen">{DEVICE_LABEL}: <span className="text-ink">{batchScreen(runs, batch.device_profile)}</span></p>}
       {/* One line that says how it went (the usability review of 2026-12-06, B10): how many tests passed and how long
@@ -329,6 +330,7 @@ function PlanGroups({ runs, starting, onRerun }: { runs: RunBatchRunRow[]; start
             <div key={key} className="border border-line rounded-md bg-card" data-testid="batch-group">
               <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line bg-raised/60 rounded-t-md">
                 <span className="text-sm font-semibold text-ink">{ref?.copy || ref?.name || 'Group'}</span>
+                {ref?.engine && <Badge tone="neutral" title="The plan runs in several browsers: this group ran once in each, in a browser window of its own.">{engineName(ref.engine)}</Badge>}
                 {ref?.copy && <Badge tone="info" title={`A copy of the group “${ref.name}” with other data`}>{row ? `Data row: ${row}` : 'Copy with other data'}</Badge>}
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>
                   <RotateCw className="w-3.5 h-3.5" aria-hidden /> Run this group again

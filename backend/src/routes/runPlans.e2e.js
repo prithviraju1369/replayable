@@ -352,3 +352,73 @@ test('a group\'s next test its computer can never take is skipped, said; a group
   await query("UPDATE workers SET kind = 'local' WHERE id = $1", [A.pcId]);
   await query('DELETE FROM workers WHERE id = $1', [other.id]);
 });
+
+test('a plan for every test of a project, and for a story; a batch of that selection runs by it; how it runs is the plan\'s own', async () => {
+  const C = await workspace('omega');
+  const one = await newTest(C, 'One', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#a'] })]);
+  const two = await newTest(C, 'Two', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#b'] })]);
+  const three = await newTest(C, 'Three', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#c'] })]);
+  for (const id of [one, two]) await query(`UPDATE sessions SET meta = jsonb_set(COALESCE(meta, '{}'::jsonb), '{stories}', '["SHOP-1"]'::jsonb) WHERE id = $1`, [id]);
+
+  // Every test of the project: two in a group, the third on its own; a phone for all of them.
+  const made = await api('/saved-batches', { method: 'POST', token: C.token, body: { scope: { kind: 'all' }, projectIds: [C.projectId], lines: [[one, two]], groupNames: ['Pair'], device: 'pixel-7' } });
+  assert.equal(made.status, 201, made.text);
+  const plan = made.data.savedBatch;
+  assert.equal(plan.selection.kind, 'all');
+  assert.equal(plan.name, 'All tests of omega');
+  assert.deepEqual(plan.project_names, ['omega']);
+  assert.deepEqual(plan.loose.map(t => t.title), ['Three']);
+  assert.equal(plan.device, 'pixel-7');
+  const twice = await api('/saved-batches', { method: 'POST', token: C.token, body: { scope: { kind: 'all' }, projectIds: [C.projectId] } });
+  assert.equal(twice.status, 409, twice.text); assert.equal(twice.data.code, 'SELECTION_TAKEN');
+  assert.equal((await api('/saved-batches', { method: 'POST', token: C.token, body: { scope: { kind: 'all' }, device: 'no-such-device' } })).status, 400);
+
+  // "Run all tests of the project" from a pipeline runs by the plan, on the plan's device.
+  const ran = await api('/runs/batch', { method: 'POST', token: C.token, body: { all: true, projectIds: [C.projectId], asRecorded: true } });
+  assert.equal(ran.status, 201, ran.text);
+  assert.equal(ran.data.savedBatch?.id, plan.id, 'the selection\'s plan is used');
+  const runs = (await api(`/runs/batch/${ran.data.batchId}`, { token: C.token })).data.runs;
+  assert.equal(runs.length, 3, JSON.stringify({ ran: ran.data, runs: runs.map(r => [r.session_title, r.status, r.group_ref]) }));
+  assert.equal(runs.filter(r => r.group_ref?.name === 'Pair').length, 2);
+  assert.ok(runs.every(r => r.device_profile === 'pixel-7'), 'the plan\'s device');
+  // A device named for this run wins over the plan's.
+  const named = await api('/runs/batch', { method: 'POST', token: C.token, body: { savedBatch: plan.id, device: 'desktop' } });
+  assert.ok((await api(`/runs/batch/${named.data.batchId}`, { token: C.token })).data.runs.every(r => r.device_profile === 'desktop'));
+
+  // A story's plan: the tests linked to it now.
+  const story = await api('/saved-batches', { method: 'POST', token: C.token, body: { scope: { kind: 'story', story: 'SHOP-1' } } });
+  assert.equal(story.status, 201, story.text);
+  assert.equal(story.data.savedBatch.selection.story, 'SHOP-1');
+  assert.deepEqual(story.data.savedBatch.loose.map(t => t.title).sort(), ['One', 'Two']);
+  const byStory = await api('/runs/batch', { method: 'POST', token: C.token, body: { story: 'SHOP-1', asRecorded: true } });
+  assert.equal(byStory.data.savedBatch?.id, story.data.savedBatch.id);
+  // A test that is no longer linked leaves the plan.
+  await query(`UPDATE sessions SET meta = meta - 'stories' WHERE id = $1`, [two]);
+  assert.deepEqual((await api(`/saved-batches/${story.data.savedBatch.id}`, { token: C.token })).data.savedBatch.loose.map(t => t.title), ['One']);
+
+  // A group runs once in each browser, in a browser of its own.
+  const phone = await api(`/saved-batches/${plan.id}`, { method: 'PUT', token: C.token, body: { engines: ['chromium', 'firefox'] } });
+  assert.equal(phone.status, 400, 'a phone cannot be emulated in Firefox'); assert.match(phone.data.error, /Chromium/);
+  const set = await api(`/saved-batches/${plan.id}`, { method: 'PUT', token: C.token, body: { device: null, engines: ['chromium', 'firefox'], aiAnalysis: true } });
+  assert.equal(set.status, 200, set.text);
+  assert.deepEqual(set.data.savedBatch.engines, ['chromium', 'firefox']);
+  assert.equal(set.data.savedBatch.device, null); assert.equal(set.data.savedBatch.ai_analysis, true);
+  const both = await api('/runs/batch', { method: 'POST', token: C.token, body: { savedBatch: plan.id } });
+  assert.equal(both.status, 201, both.text);
+  const all = (await api(`/runs/batch/${both.data.batchId}`, { token: C.token })).data;
+  assert.equal(all.runs.length, 6, 'three tests, twice');
+  assert.equal(all.batch.ai_analysis, true);
+  const grouped = all.runs.filter(r => r.group_ref);
+  assert.deepEqual(grouped.map(r => r.group_ref.engine).sort(), ['chromium', 'chromium', 'firefox', 'firefox']);
+  assert.ok(grouped.every(r => r.grid?.engine === r.group_ref.engine));
+  // "Run this group again" runs it in the browser it ran in.
+  await query("UPDATE jobs SET status = 'cancelled' WHERE run_id = ANY($1::uuid[])", [all.runs.map(r => r.id)]);
+  await query("UPDATE runs SET status = 'failed' WHERE id = ANY($1::uuid[])", [all.runs.map(r => r.id)]);
+  const key = (await query(`SELECT group_key FROM runs WHERE batch_id = $1 AND group_ref->>'engine' = 'firefox' AND group_key IS NOT NULL LIMIT 1`, [both.data.batchId])).rows[0]?.group_key
+    || `${both.data.batchId}:0:e1`;
+  await query(`UPDATE runs SET group_key = $2 WHERE batch_id = $1 AND group_ref->>'engine' = 'firefox'`, [both.data.batchId, key]);
+  const again = await api(`/runs/batch/${both.data.batchId}/rerun-group`, { method: 'POST', token: C.token, body: { group: key } });
+  assert.equal(again.status, 201, again.text);
+  const re = (await api(`/runs/batch/${again.data.batchId}`, { token: C.token })).data.runs;
+  assert.equal(re.length, 2); assert.ok(re.every(r => r.grid?.engine === 'firefox'));
+});

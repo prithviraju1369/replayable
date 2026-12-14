@@ -9,9 +9,13 @@ import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus
 import { Page, PageHeader, usePageTitle, Button, IconButton, Field, Input, Select, Callout, Badge, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
-import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, fetchSession, fetchDatasets, fetchEnvironments, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy } from '../lib/api';
+import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type DeviceProfile, type LocalEngine } from '../lib/api';
 import { EntryEditor } from '../components/TestDataList';
-import { isGroup, planIsEmpty, startPlan } from '../components/RunPlans';
+import { isGroup, planIsEmpty, usePlanStarter, follows, planTests } from '../components/RunPlans';
+import { engineName, engineNames, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
+import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
+import { useJira } from '../lib/jira';
+import { DateTime } from '../ui/format';
 import { useProjectTests } from '../components/RunTestEditor';
 import { stepSentence } from '../lib/stepWords.js';
 import type { Environment } from '../types';
@@ -29,7 +33,11 @@ export function RunPlan() {
   usePageTitle(plan?.name || 'Run plan');
   const load = () => {
     setLoadError('');
-    fetchSavedBatch(planId).then(d => setPlan(d.savedBatch)).catch((err: any) => setLoadError(err?.status === 404 ? 'This run plan does not exist. It may have been deleted.' : err?.message || 'The run plan could not be read'));
+    fetchSavedBatch(planId).then(d => {
+      setPlan(d.savedBatch);
+      // A sprint's or version's stories, read again as the person who opens the plan (quietly: the last reading stays when Jira cannot be asked).
+      if (d.savedBatch.selection.kind === 'jira') readJiraForPlan(planId).then(r => setPlan(r.savedBatch), () => {});
+    }).catch((err: any) => setLoadError(err?.status === 404 ? 'This run plan does not exist. It may have been deleted.' : err?.message || 'The run plan could not be read'));
     fetchEnvironments().then(d => setEnvironments(d.environments)).catch(() => {});
   };
   useEffect(load, [planId]);
@@ -49,11 +57,15 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
-  const projectTests = useProjectTests(plan.tag ? null : projectId, null);
+  // The plan's tests are found by what it is for (a tag, a story, a project, a sprint), or picked by hand.
+  const found = follows(plan);
+  const theTests = planTests(plan);
+  const projectTests = useProjectTests(found ? null : projectId, null);
   const [name, setName] = useState(plan.name);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [starting, setStarting] = useState(false);
+  const starter = usePlanStarter();
+  const starting = starter.starting !== null;
   const [renaming, setRenaming] = useState(false);
   // Which list of tests to tick is open: for a new group, for a group (its place), or for the plan itself.
   const [picking, setPicking] = useState<'new' | 'plan' | number | null>(null);
@@ -90,8 +102,8 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   };
   const groupIdx = plan.tests.map((_, i) => i).filter(i => isGroup(plan, i));
   const groupName = (gi: number) => names[gi] || `Group ${groupIdx.indexOf(gi) + 1}`;
-  const looseTests: SavedBatchTest[] = plan.tag ? plan.loose : plan.tests.filter((_, i) => !isGroup(plan, i)).map(l => l[0]).filter(Boolean);
-  const used = new Set([...lines.flat(), ...(plan.tag ? plan.loose.map(t => t.id) : [])]);
+  const looseTests: SavedBatchTest[] = found ? plan.loose : plan.tests.filter((_, i) => !isGroup(plan, i)).map(l => l[0]).filter(Boolean);
+  const used = new Set([...lines.flat(), ...(found ? plan.loose.map(t => t.id) : [])]);
   // A test on its own that goes into a group leaves its own line (a tag's are in no line at all).
   const without = (ids: string[]) => lines.map((x, i) => (!isGroup(plan, i) ? x.filter(id => !ids.includes(id)) : x));
 
@@ -121,7 +133,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   // Out of its group: a tag's test runs on its own again; a picked test gets a line of its own.
   function takeOut(gi: number, id: string) {
     const l = lines.map((x, i) => i === gi ? x.filter(t => t !== id) : x);
-    if (!plan.tag) return saveLines([...l, [id]], [...names, '']);
+    if (!found) return saveLines([...l, [id]], [...names, '']);
     return saveLines(l, names);
   }
   function addTo(gi: number, ids: string[]) {
@@ -136,11 +148,11 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   }
   async function removeGroup(gi: number) {
     const count = lines[gi].length;
-    const stay = plan.tag ? `Its ${count === 1 ? 'test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `Its ${count === 1 ? 'test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
+    const stay = found ? `Its ${count === 1 ? 'test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `Its ${count === 1 ? 'test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
     if (!(await confirm({ title: `Remove the group “${groupName(gi)}”?`, message: `${stay} Its helper choices and its copies with other data go with it.`, confirmLabel: 'Remove the group', danger: true }))) return;
     const freed = lines[gi];
     const l = lines.map((x, i) => i === gi ? [] : x);
-    if (plan.tag) return saveLines(l, names);
+    if (found) return saveLines(l, names);
     return saveLines([...l, ...freed.map(id => [id])], [...names, ...freed.map(() => '')]);
   }
   function toggleStep(testId: string, stepId: string) {
@@ -152,31 +164,24 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     onSaved({ ...plan, left_out: next });
     save({ leftOut: next });
   }
-  async function run() {
-    if (starting) return;
-    setStarting(true);
-    const to = await startPlan(plan);
-    setStarting(false);
-    if (to) navigate(to);
-  }
+  const run = () => starter.run(plan);
   async function removePlan() {
-    const what = plan.tag ? `Its tests keep the tag “${plan.tag}” and run side by side again, as with any tag.` : 'Its tests stay.';
-    if (!(await confirm({ title: `Delete the run plan “${plan.name}”?`, message: `${what} Results of earlier runs stay under Batches.`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirm({ title: `Delete the run plan “${plan.name}”?`, message: 'Its tests stay. Results of earlier runs stay under Past batches.', confirmLabel: 'Delete', danger: true }))) return;
     try { await deleteSavedBatch(plan.id); toast.success('The run plan is deleted'); navigate('/batches'); }
     catch (err: any) { toast.error(err.message || 'It could not be deleted'); }
   }
 
   // What can be ticked: the tests on their own, and for a plan of picked tests also the project's other tests.
   const looseNow: Pickable[] = looseTests.filter(t => !t.gone).map(t => ({ id: t.id, title: t.title || 'A test', helper: !!t.helper, project: projects.length > 1 ? t.project : undefined }));
-  const fromProject: Pickable[] = plan.tag ? [] : (projectTests || []).filter(t => !used.has(t.id)).map(t => ({ id: t.id, title: t.title, helper: !!t.helper }));
-  const projectChoice = !plan.tag && projects.length > 1 ? (
+  const fromProject: Pickable[] = found ? [] : (projectTests || []).filter(t => !used.has(t.id)).map(t => ({ id: t.id, title: t.title, helper: !!t.helper }));
+  const projectChoice = !found && projects.length > 1 ? (
     <Field label="Show tests of the project" className="mb-2">
       <Select value={projectId} onChange={e => setProjectId(e.target.value)} className="w-full text-sm sm:max-w-sm">
         {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select>
     </Field>
   ) : null;
-  const nothingToTick = plan.tag ? `Every test with the tag “${plan.tag}” is in a group already. Take a test out of its group to use it here.` : 'This project has no other test. Record one first.';
+  const nothingToTick = found ? `All of ${theTests} are in a group already. Take a test out of its group to use it here.` : 'This project has no other test. Record one first.';
 
   const groups = groupIdx.length;
   const alone = looseTests.filter(t => !t.helper && !t.gone).length;
@@ -193,7 +198,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
         ) : (
           <span className="inline-flex items-center gap-1.5">{plan.name}<IconButton size="sm" label="Rename the run plan" onClick={() => setRenaming(true)}><Pencil /></IconButton></span>
         )}
-        meta={plan.tag ? <>Run plan for the tests with the tag <Badge tone="brand">{plan.tag}</Badge></> : 'Run plan for tests you picked'}
+        meta={<span data-testid="run-plan-for">Run plan for {theTests}{found ? '. Tests that match later join by themselves.' : ''}</span>}
         actions={<>
           <span className="text-xs text-muted" aria-live="polite" data-testid="run-plan-saved">{saving ? 'Saving…' : 'Every change is saved'}</span>
           <Button onClick={run} disabled={starting || planIsEmpty(plan)}><Play aria-hidden /> {starting ? 'Starting…' : 'Run this plan'}</Button>
@@ -206,8 +211,11 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           {starts === 0 ? 'This plan has no test yet.' : <>
             When this plan runs, <strong className="font-semibold">{groups > 0 && `${groups} ${groups === 1 ? 'group' : 'groups'}`}{groups > 0 && alone > 0 && ' and '}{alone > 0 && `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`}</strong> {starts === 1 ? 'starts, in its own browser.' : 'start at the same time, each in its own browser.'}
             {groups > 0 && ' A group runs its tests one after another in the same browser.'}
+            {(plan.engines?.length || 0) > 1 && ` All of it runs once in each of ${engineNames(plan.engines!)}.`}
           </>}
         </p>
+
+        <HowItRuns plan={plan} environments={environments} save={save} onRead={onSaved} />
 
         {/* ---------- Groups ---------- */}
         <section aria-label="Groups" className="mb-8">
@@ -254,7 +262,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
         <section aria-label="Tests on their own" className="mb-8" data-testid="run-plan-loose">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-ink">Tests on their own</h2>
-            {!plan.tag && picking !== 'plan' && <Button size="sm" variant="secondary" onClick={() => setPicking('plan')}><Plus className="w-3.5 h-3.5" aria-hidden /> Add tests</Button>}
+            {!found && picking !== 'plan' && <Button size="sm" variant="secondary" onClick={() => setPicking('plan')}><Plus className="w-3.5 h-3.5" aria-hidden /> Add tests</Button>}
           </div>
           <p className="text-sm text-muted mt-0.5 mb-3">Not in a group. Each runs by itself in a fresh browser, at the same time as the groups.</p>
           {picking === 'plan' && (
@@ -263,7 +271,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
               onCancel={() => setPicking(null)} onConfirm={ids => { setPicking(null); saveLines([...lines, ...ids.map(id => [id])], [...names, ...ids.map(() => '')]); }} />
           )}
           {looseTests.length === 0 ? (
-            <p className="px-4 py-4 border border-dashed border-line-strong rounded-md text-sm text-muted">{plan.tag ? `None: every test with the tag “${plan.tag}” is in a group.` : 'None.'}</p>
+            <p className="px-4 py-4 border border-dashed border-line-strong rounded-md text-sm text-muted">{found ? (planIsEmpty(plan) ? `None yet: there are no ${theTests.replace(/^(the|every) /, '')} now. They join this plan by themselves when there are.` : 'None: every test of this plan is in a group.') : 'None.'}</p>
           ) : (
             <ul className="border border-line rounded-md bg-card divide-y divide-line">
               {looseTests.map(t => (
@@ -278,30 +286,104 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
                         {groupIdx.map(gi => <option key={gi} value={gi}>{groupName(gi)}</option>)}
                       </Select>
                     )}
-                    {!plan.tag && <IconButton size="sm" label={`Remove ${t.title || 'this test'} from the plan`} onClick={() => saveLines(lines.map(x => x.filter(id => id !== t.id)), names)}><X /></IconButton>}
+                    {!found && <IconButton size="sm" label={`Remove ${t.title || 'this test'} from the plan`} onClick={() => saveLines(lines.map(x => x.filter(id => id !== t.id)), names)}><X /></IconButton>}
                   </>} />
               ))}
             </ul>
           )}
         </section>
 
-        {/* ---------- Settings ---------- */}
-        <section aria-label="Settings" className="mb-8 p-4 border border-line rounded-md bg-card">
-          <h2 className="text-sm font-semibold text-ink mb-3">Settings</h2>
-          <div className="max-w-md">
-            <Field label="Environment" hint={`Used when you press “Run this plan” and on schedules. A batch started with another environment uses that one.${plan.tag ? ` A batch of the tag “${plan.tag}” runs by this plan everywhere: here, in your pipeline and on schedules.` : ' Your pipeline and the command line start the plan by its name.'}`}>
-              <Select value={plan.environment_id || ''} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm">
-                <option value="">As recorded (each test where it was recorded)</option>
-                {environments.map(env => <option key={env.id} value={env.id}>{env.name}</option>)}
-              </Select>
-            </Field>
-          </div>
-          <div className="mt-4 pt-3 border-t border-line">
-            <Button size="sm" variant="ghost" onClick={removePlan}><Trash2 className="w-3.5 h-3.5" aria-hidden /> Delete this run plan</Button>
-          </div>
-        </section>
+        <div className="pt-4 border-t border-line">
+          <Button size="sm" variant="ghost" onClick={removePlan}><Trash2 className="w-3.5 h-3.5" aria-hidden /> Delete this run plan</Button>
+        </div>
       </div>
+      {starter.dialog}
     </Page>
+  );
+}
+
+// How the plan runs, kept with the plan (what the "New batch" form used to ask each time): where, on
+// which screen, in which browsers, and whether its failures get an AI summary. Saved at once.
+function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; environments: Environment[]; save: (c: SavedBatchInput) => Promise<boolean>; onRead: (p: SavedBatch) => void }) {
+  const [devices, setDevices] = useState<DeviceProfile[]>([]);
+  const [engines, setEngines] = useState<LocalEngine[]>([]);
+  const jira = useJira();
+  const [reading, setReading] = useState(false);
+  useEffect(() => {
+    fetchDevices().then(d => setDevices(d.devices)).catch(() => {});
+    fetchGridBrowsers().then(d => { setEngines(d.engines || []); }).catch(() => {});
+  }, []);
+  const picked = plan.engines?.length ? plan.engines : ['chromium'];
+  const other = picked.some(e => e !== 'chromium');
+  const phone = !!devices.find(d => d.id === plan.device)?.playwright;
+  function toggleEngine(id: string) {
+    const next = picked.includes(id) ? picked.filter(x => x !== id) : engines.map(e => e.id as string).filter(e => e === id || picked.includes(e));
+    if (!next.length) return; // at least one browser
+    save({ engines: next.length === 1 && next[0] === 'chromium' ? null : next });
+  }
+  async function readAgain() {
+    setReading(true);
+    try { onRead((await readJiraForPlan(plan.id)).savedBatch); toast.success('Read from Jira again'); }
+    catch (err: any) { toast.error(err.message || 'Jira could not be asked'); }
+    finally { setReading(false); }
+  }
+  const sel = plan.selection;
+  const chip = (on: boolean, locked = false) => cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border', locked ? 'opacity-60 cursor-not-allowed bg-raised text-muted border-line' : on ? 'cursor-pointer bg-brand-100 text-brand-700 border-brand-300' : 'cursor-pointer bg-raised text-muted border-line');
+  return (
+    <section aria-label="How it runs" className="mb-8 p-4 border border-line rounded-md bg-card" data-testid="run-plan-settings">
+      <h2 className="text-base font-semibold text-ink">How it runs</h2>
+      <p className="text-sm text-muted mt-0.5 mb-3">Kept with the plan and used every time it runs: here, on a schedule and from your pipeline.</p>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field label="Environment" hint="The website address the tests open, such as Staging.">
+          <Select value={plan.environment_id || ''} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm" aria-label="Environment">
+            <option value="">As recorded (each test where it was recorded)</option>
+            {environments.map(env => <option key={env.id} value={env.id}>{env.name}</option>)}
+          </Select>
+        </Field>
+        <Field label={DEVICE_LABEL} hint="As recorded: each test runs at the screen size it was recorded at.">
+          <Select value={plan.device || ''} onChange={e => save({ device: e.target.value || null })} className="w-full text-sm" aria-label={DEVICE_LABEL}>
+            <option value="">{EACH_AS_RECORDED}</option>
+            {devices.map(d => <option key={d.id} value={d.id} disabled={other && !!d.playwright}>{deviceChoice(d)}</option>)}
+          </Select>
+        </Field>
+      </div>
+      {environments.length === 0 && <p className="text-xs text-muted mt-2">This workspace has no environment yet, so the tests run as recorded. To run them on another address, <Link to="/environments" className="underline">create an environment</Link>.</p>}
+      {engines.length > 0 && (
+        <div className="mt-3" data-testid="run-plan-browsers">
+          <span className="block text-xs font-medium text-muted mb-1">Browsers (everything runs once in each one you tick)</span>
+          <div className="flex flex-wrap gap-1.5">
+            {engines.map(e => {
+              const locked = e.id !== 'chromium' && phone && !picked.includes(e.id);
+              return (
+                <label key={e.id} className={chip(picked.includes(e.id), locked)}>
+                  <input type="checkbox" disabled={locked} checked={picked.includes(e.id)} onChange={() => toggleEngine(e.id)} /> {engineName(e.id) || e.label}
+                </label>
+              );
+            })}
+          </div>
+          {phone && !other ? <p className="text-xs text-muted mt-1.5">Phones and tablets run in Chrome only. Choose a desktop screen size to add Firefox or Safari.</p>
+            : other && <p className="text-xs text-muted mt-1.5">A group runs once in each browser, in a browser window of its own. Firefox and Safari run on a computer of yours that is online and has them (desktop app: Where tests run, then Browsers on this computer), otherwise in the cloud. Checks on what the page sent and received are made in Chrome only.</p>}
+          {other && <p className="text-[11px] text-subtle mt-1" data-testid="engine-small-print">{ENGINE_SMALL_PRINT}</p>}
+        </div>
+      )}
+      <label className="flex items-start gap-2 text-sm text-ink mt-3 cursor-pointer">
+        <input type="checkbox" className="mt-0.5" checked={plan.ai_analysis} onChange={e => save({ aiAnalysis: e.target.checked })} data-testid="run-plan-ai" />
+        <span>AI summary of the failures<span className="block text-xs text-muted">Failed runs are explained and grouped by cause on the result page. It uses an AI key of your own, which you add in Settings under AI.</span></span>
+      </label>
+      {sel.kind === 'jira' && (
+        <p className="text-xs text-muted mt-3 pt-3 border-t border-line" data-testid="run-plan-jira">
+          {sel.stories.length} {sel.stories.length === 1 ? 'story' : 'stories'} of this {sel.of}{sel.readAt && <>, read from Jira <DateTime value={sel.readAt} /></>}. They are read again when you open or run the plan; a schedule or a pipeline uses the last reading.
+          {jira?.you?.connected && <> <button type="button" className="underline" disabled={reading} onClick={readAgain}>{reading ? 'Reading…' : 'Read again now'}</button></>}
+        </p>
+      )}
+      <p className="text-xs text-muted mt-3 pt-3 border-t border-line" data-testid="run-plan-elsewhere">
+        {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}” started from your pipeline, the command line or a schedule runs by this plan.</>
+          : sel.kind === 'story' ? <>A batch of the story “{sel.story}” started from your pipeline or the command line runs by this plan.</>
+          : sel.kind === 'all' ? (plan.project_names?.length === 1 ? <>“Run all” on the page of the project {plan.project_names[0]}, and a batch of all its tests started from your pipeline, run by this plan.</>
+            : <>A batch of all tests of {plan.project_names?.length ? 'these projects' : 'every project'} started from your pipeline or the command line runs by this plan.</>)
+          : <>Your pipeline, the command line and schedules start this plan by its name.</>} An environment, device or browsers named there are used instead of these.
+      </p>
+    </section>
   );
 }
 
@@ -457,7 +539,7 @@ function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; c
   return (
     <div className="px-4 py-3 border-t border-line" data-testid="run-plan-helpers">
       <h3 className="text-xs font-semibold text-ink">Shared helpers</h3>
-      <p className="text-xs text-muted mt-0.5">More than one test of this group uses the same helper. Choose how often it runs.</p>
+      <p className="text-xs text-muted mt-0.5">A helper is a set of steps that tests share, such as signing in. More than one test of this group uses the same helper: choose how often it runs. “Once in this group” suits a helper whose effect lasts, such as signing in: the later tests are still signed in.</p>
       {shared.map(([id, h]) => {
         const c = chosen[id];
         const option = (value: Choice, label: string) => (
@@ -478,7 +560,7 @@ function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; c
             <p className="text-xs text-muted mt-1">
               {c === 'once' ? <>Runs in “{h.by[0]}” only. {list(h.by.slice(1))} {h.by.length === 2 ? 'skips' : 'skip'} it and {h.by.length === 2 ? 'continues' : 'continue'} in the same browser.</>
                 : c === 'each' ? <>Runs every time: in {list(h.by)}.</>
-                : <>Not chosen yet. Until you choose, it runs every time: in {list(h.by)}.</>}
+                : <>No choice made: it runs every time, in {list(h.by)}, as each test was recorded.</>}
             </p>
           </div>
         );

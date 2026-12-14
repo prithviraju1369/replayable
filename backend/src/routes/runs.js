@@ -362,7 +362,10 @@ router.post('/runs/batch', async (req, res) => {
         environment = req.body.environmentId ? (/^[0-9a-f-]{36}$/i.test(String(req.body.environmentId)) ? await environmentService.getEnvironmentById(req.body.environmentId) : null) : await environmentService.getEnvironmentByName(String(environmentName).trim(), orgId);
         if (!environment || (environment.org_id && environment.org_id !== orgId)) return res.status(404).json({ ok: false, code: 'ENVIRONMENT_NOT_FOUND', error: `There is no environment called “${String(environmentName || req.body.environmentId).slice(0, 120)}”.` });
       } else if (req.body.asRecorded === true) environment = null;
-      const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs, environment });
+      // Browsers named here are used instead of the plan's own (`engines`); none named = the plan's.
+      const asked = req.body.engines != null ? requireEngines(req.body.engines) : undefined;
+      const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs, environment, ...(asked !== undefined ? { engines: asked } : {}) });
+      if (jiraBugs) await audit.record(req, { action: 'jira.batch_bugs', target: { type: 'batch', id: result.batchId }, details: { space: jiraBugs.space } }).catch(() => {});
       return res.status(201).json({ ok: true, ...result, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
     }
     // `engines`: every test of the batch once per built-in engine (Chromium, Firefox, WebKit).
@@ -390,6 +393,7 @@ router.post('/runs/batch', async (req, res) => {
     // The CLI links commit statuses and its job summary to the dashboard.
     res.status(201).json({ ok: true, ...result, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
   } catch (err) {
+    if (err.refusal) return res.status(403).json(err.refusal);
     const status = err.status || (err.code === 'TAG_REQUIRED' || err.code === 'ENVIRONMENT_NAME_REQUIRED' || err.code === 'MATCH_AMBIGUOUS' ? 400 : 500);
     // Of Jira's errors only our own sentence and code are said (routes/jira.js publicError).
     if (/^JIRA_[A-Z_]+$/.test(err.code || '') && Number.isInteger(err.status)) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
@@ -426,6 +430,7 @@ router.post('/runs/batch/:id/rerun-failed', async (req, res) => {
     });
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
+    if (err.refusal) return res.status(403).json(err.refusal);
     res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message });
   }
 });
@@ -436,6 +441,7 @@ router.post('/runs/batch/:id/rerun-group', async (req, res) => {
     const result = await runBatchService.rerunGroup(req.params.id, req.body?.group, req.orgId, { requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body) });
     res.status(201).json({ ok: true, ...result });
   } catch (err) {
+    if (err.refusal) return res.status(403).json(err.refusal);
     res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message });
   }
 });

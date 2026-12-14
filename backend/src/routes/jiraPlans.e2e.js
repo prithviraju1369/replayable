@@ -141,3 +141,27 @@ test('the batch is named by its keys wherever it is named, and its failed ones r
   const { rows: [b2] } = await query('SELECT jira_scope FROM run_batches WHERE id = $1', [again.batchId]); assert.deepEqual(b2.jira_scope, { kind: 'version', stories: ['TT-1'] });
   const junit = await api(`/runs/batch/${r.data.batchId}/junit?format=xml`, { token: A.token }); assert.match(junit.text, /name="Jira version"/);
 });
+
+test('a run plan for a sprint: made as a person, it keeps the stories as read and runs anywhere by that reading', async () => {
+  const byKey = await api('/saved-batches', { method: 'POST', token: A.ci, body: { jira: { sprint: '5' } } });
+  assert.equal(byKey.status, 403, byKey.text); // a key makes no plans at all (KEY_SCOPE)
+  // Stories sent by hand are not taken: only what Jira shows the person.
+  const forged = await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Forged', scope: { kind: 'jira', of: 'sprint', id: '5', stories: ['TT-99'] } } });
+  assert.equal(forged.status, 201, forged.text); assert.equal(forged.data.savedBatch.selection.kind, 'picked');
+  const made = await api('/saved-batches', { method: 'POST', token: A.token, body: { jira: { sprint: '5' } } });
+  assert.equal(made.status, 201, made.text);
+  const p = made.data.savedBatch;
+  assert.equal(p.name, 'Sprint 5');
+  assert.deepEqual([p.selection.kind, p.selection.of, p.selection.id, p.selection.stories], ['jira', 'sprint', '5', ['HR-1', 'TT-1', 'TT-2']]);
+  assert.deepEqual(p.loose.map(t => t.title).sort(), ['one', 'three', 'two']);
+  assert.equal((await api('/saved-batches', { method: 'POST', token: A.token, body: { jira: { sprint: '5' } } })).status, 409);
+  // A pipeline starts it by name and runs the last reading; reading again is a person's.
+  const ran = await api('/runs/batch', { method: 'POST', token: A.ci, body: { savedBatch: 'Sprint 5', environmentId: A.env.id } });
+  assert.equal(ran.status, 201, ran.text); assert.deepEqual(ran.data.queued.sort(), [t1, t2, t3].sort());
+  assert.equal((await api(`/saved-batches/${p.id}/read-jira`, { method: 'POST', token: A.ci, body: {} })).status, 403);
+  const again = await api(`/saved-batches/${p.id}/read-jira`, { method: 'POST', token: A.token, body: {} });
+  assert.equal(again.status, 200, again.text); assert.deepEqual(again.data.savedBatch.selection.stories, ['HR-1', 'TT-1', 'TT-2']);
+  // The stories of a plan cannot be set through an ordinary change.
+  const put = await api(`/saved-batches/${p.id}`, { method: 'PUT', token: A.token, body: { jiraStories: ['TT-99'] } });
+  assert.equal(put.status, 200, put.text); assert.deepEqual(put.data.savedBatch.selection.stories, ['HR-1', 'TT-1', 'TT-2']);
+});

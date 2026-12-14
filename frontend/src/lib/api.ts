@@ -367,6 +367,8 @@ export interface RunBatchSummary {
   /** Started from a saved batch (its name when it was started). */
   saved_batch_id?: string | null;
   saved_batch_name?: string | null;
+  /** The built-in browsers its runs ran in (null = Chrome alone). */
+  browsers?: string[] | null;
 }
 
 /** What "Start batch" would do (GET /runs/batch/preview): how many tests the selection names, how many can run, why the others cannot. */
@@ -383,7 +385,7 @@ export interface RunBatchRunRow {
   /** Run plans: the row it ran with ("copy · row"), its group (`group_key`, in order by `group_pos`), which group of
    * the plan (`group_ref`) and the steps the plan left out. */
   label?: string | null; group_key?: string | null; group_pos?: number | null;
-  group_ref?: { name: string | null; copy: string | null; rowId: string | null } | null;
+  group_ref?: { name: string | null; copy: string | null; rowId: string | null; /** The browser this group ran in, when the plan runs in several. */ engine?: string } | null;
   left_out?: { sequence: number; type: string; helper?: string; after?: string }[] | null;
   /** Its test came from code and checks nothing: never shown as passed. */
   no_checks?: boolean;
@@ -497,13 +499,18 @@ export const downloadJunit = (what: 'run' | 'batch', id: string) => apiDownload(
 // tests; `loose` = those in no group) or for tests picked by hand. `left_out`: steps a test leaves out
 // in this plan only.
 export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean; untagged?: boolean; helpers?: { id: string; title: string }[]; /** It has a data list. */ data?: boolean }
+/** What a run plan is for: a tag, a story, every test of some projects, a Jira sprint or version, or tests picked by hand. */
+export type PlanSelection = { kind: 'tag'; tag: string } | { kind: 'story'; story: string } | { kind: 'all' } | { kind: 'jira'; of: 'sprint' | 'version'; id: string; name: string | null; stories: string[]; readAt: string | null } | { kind: 'picked' };
 export interface SavedBatch {
   id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null;
+  selection: PlanSelection; project_ids: string[] | null; project_names: string[] | null;
+  /** How it runs: the device (null = each test at its recorded size), the browsers (null = Chrome), an AI summary of its batches. */
+  device: string | null; engines: string[] | null; ai_analysis: boolean;
   lines: string[][]; tests: SavedBatchTest[][]; group_names: string[]; group_helpers: Record<string, 'once' | 'each'>[]; group_copies: PlanCopy[][]; test_copies: Record<string, PlanCopy[]>; loose: SavedBatchTest[];
   left_out: Record<string, string[]>;
   last_batch_id: string | null; last_status: string | null;
 }
-export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]> };
+export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]>; scope?: { kind: 'all' } | { kind: 'story'; story: string }; jira?: { sprint?: string; version?: string }; projectIds?: string[] | null; device?: string | null; engines?: string[] | null; aiAnalysis?: boolean };
 /** A copy of a group or a test in a run plan: the same tests and steps, run once per row of its own data. */
 export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null }
 export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
@@ -511,6 +518,8 @@ export const fetchSavedBatch = (id: string) => apiFetch<{ savedBatch: SavedBatch
 export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
 export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });
 export const deleteSavedBatch = (id: string) => apiFetch<{ ok: true }>(`/saved-batches/${id}`, { method: 'DELETE' });
-export const runSavedBatch = (id: string) =>
+/** A plan for a Jira sprint or version reads its stories again, as the person signed in. */
+export const readJiraForPlan = (id: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}/read-jira`, { method: 'POST', body: '{}' });
+export const runSavedBatch = (id: string, jiraBugs?: { space: string; typeId: string; picture: boolean }) =>
   apiFetch<{ batchId: string; queued: string[]; skipped: { sessionId: string; reason: string }[]; status?: 'running' | 'failed'; failureReason?: string | null }>(
-    '/runs/batch', { method: 'POST', body: JSON.stringify(startedHere({ savedBatch: id })) });
+    '/runs/batch', { method: 'POST', body: JSON.stringify(startedHere({ savedBatch: id, ...(jiraBugs ? { jiraBugs } : {}) })) });
