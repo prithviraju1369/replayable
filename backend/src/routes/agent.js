@@ -66,14 +66,10 @@ router.post('/runs/start', requireOrg, async (req, res) => {
   } catch (err) { console.error('agent start error:', err); res.status(500).json({ ok: false, error: 'Internal server error' }); }
 });
 
-// Where a run may start: the project's tests it could start after, and (suggest: true, a signed-in
-// person only: it spends the workspace's tokens) the one the AI recommends for this instruction.
+// Where a run may start: the project's tests it could start after (the person chooses; nothing is asked of the AI).
 router.post('/start-after/options', requireOrg, async (req, res) => {
   try {
-    const suggest = req.body?.suggest === true;
-    if (suggest && (req.auth?.type !== 'user' || !req.auth.userId || req.auth.scope)) return res.status(403).json({ ok: false, code: 'PERSON_REQUIRED', error: 'Sign in to the dashboard to ask for a recommendation.' });
-    const chosen = suggest ? (await agentSettings(req.orgId)).modelByUser[req.auth?.userId] || null : null;
-    res.json({ ok: true, ...(await startAfter.options({ orgId: req.orgId, userId: req.auth?.userId || null, projectId: req.body?.projectId, instruction: req.body?.instruction, targetUrl: req.body?.targetUrl, suggest, modelPrefer: chosen })) });
+    res.json({ ok: true, ...(await startAfter.options({ orgId: req.orgId, projectId: req.body?.projectId })) });
   } catch (err) {
     if (err.status && err.code) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
     console.error('agent start-after options error:', err); res.status(500).json({ ok: false, error: 'Internal server error' });

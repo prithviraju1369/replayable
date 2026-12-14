@@ -1,5 +1,5 @@
-// "Start after a test" for the AI assistant: the tests a run may start after, the one the AI
-// recommends (the model is a stand-in here), and what the assistant's browser is handed.
+// "Start after a test" for the AI assistant: the tests a run may start after, and what the
+// assistant's browser is handed.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'http';
@@ -12,10 +12,8 @@ await new Promise(r => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const stamp = Date.now().toString(36);
 const emails = [];
-const real = { ...startAfter.deps };
 
 after(async () => {
-  Object.assign(startAfter.deps, real);
   await new Promise(r => server.close(r));
   const { rows } = await query('SELECT id FROM users WHERE email = ANY($1)', [emails]);
   const ids = rows.map(r => r.id);
@@ -64,8 +62,7 @@ const half = await newTest(A, 'Half recorded', [step(1, 'navigate')], { complete
 const owner = { type: 'user', userId: A.userId, role: 'owner' };
 
 test('the tests a run may start after: finished ones with steps, with the page each ends on', async () => {
-  const { tests, suggestion } = await startAfter.options({ orgId: A.orgId, projectId: A.projectId });
-  assert.equal(suggestion, null, 'nothing is asked of the AI unless asked for');
+  const { tests } = await startAfter.options({ orgId: A.orgId, projectId: A.projectId });
   assert.deepEqual(tests.map(t => t.title).sort(), ['Add to cart', 'Sign in']);
   assert.ok(!tests.some(t => t.id === half), 'a test still being recorded is no start');
   const cart = tests.find(t => t.id === toCart);
@@ -80,35 +77,6 @@ test('the tests a run may start after: finished ones with steps, with the page e
   // Another workspace's project is one that does not exist.
   const B = await workspace('other');
   await assert.rejects(startAfter.options({ orgId: B.orgId, projectId: A.projectId }), { code: 'NOT_FOUND' });
-});
-
-test('the recommendation: the model sees the tests in plain words and names one of them, or none', async () => {
-  let seen = null;
-  startAfter.deps.keyFor = async () => ({ key: 'k', provider: 'openai', model: 'm', source: 'byok' });
-  startAfter.deps.callText = async ({ messages }) => {
-    seen = messages[1].content;
-    const n = Number(/(\d+)\. "Add to cart"/.exec(seen)[1]);
-    return { answer: { test: n, why: 'It signs in and leaves one item in the cart.' }, usage: { promptTokens: 120, completionTokens: 20, model: 'm' } };
-  };
-  const got = await startAfter.options({ orgId: A.orgId, userId: A.userId, projectId: A.projectId, instruction: 'Check the checkout page total', suggest: true });
-  assert.deepEqual(got.suggestion, { sessionId: toCart, why: 'It signs in and leaves one item in the cart.' });
-  assert.match(seen, /Check the checkout page total/);
-  assert.match(seen, /"Sign in"[^\n]*3 steps, ends on https:\/\/shop\.example\.com\/login/);
-  assert.match(seen, /Run the steps of/, 'steps are said as on the test page');
-  assert.ok(!seen.includes('hunter2-secret'), 'a recorded secret is a name, never its value');
-  const { rows: [spent] } = await query(`SELECT quantity FROM usage_events WHERE org_id = $1 AND kind = 'agent_tokens' AND meta->>'kind' = 'start_after'`, [A.orgId]);
-  assert.equal(Number(spent.quantity), 140, 'the tokens are the workspace\'s, counted');
-  // None fits, or an answer outside the list: no test is named.
-  startAfter.deps.callText = async () => ({ answer: { test: null, why: 'The instruction starts on the home page.' }, usage: {} });
-  assert.deepEqual((await startAfter.options({ orgId: A.orgId, projectId: A.projectId, instruction: 'x', suggest: true })).suggestion, { sessionId: null, why: 'The instruction starts on the home page.' });
-  startAfter.deps.callText = async () => ({ answer: { test: 99, why: 'made up' }, usage: {} });
-  assert.equal((await startAfter.options({ orgId: A.orgId, projectId: A.projectId, instruction: 'x', suggest: true })).suggestion.sessionId, null);
-  // No key, or the model does not answer: the person still chooses by hand.
-  startAfter.deps.callText = async () => { throw Object.assign(new Error('down'), { code: 'LLM_UNAVAILABLE' }); };
-  const down = await startAfter.options({ orgId: A.orgId, projectId: A.projectId, instruction: 'x', suggest: true });
-  assert.equal(down.suggestion, null); assert.equal(down.notAsked, 'LLM_UNAVAILABLE'); assert.equal(down.tests.length, 2);
-  startAfter.deps.keyFor = async () => null;
-  assert.equal((await startAfter.options({ orgId: A.orgId, projectId: A.projectId, instruction: 'x', suggest: true })).notAsked, 'LLM_NOT_CONFIGURED');
 });
 
 test('what the assistant\'s browser is handed: the test\'s steps with the tests it uses in place, its values, which are private', async () => {
