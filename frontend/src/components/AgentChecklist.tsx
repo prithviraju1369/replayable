@@ -3,7 +3,7 @@
 // While the run goes on, a ticked item can be sent back ("Not done", with an optional
 // reason): the AI assistant then keeps working on it.
 import { useState } from 'react';
-import { Check, Circle, X, RotateCcw } from 'lucide-react';
+import { Check, Circle, X, RotateCcw, Loader2 } from 'lucide-react';
 import { Section, Badge, Button, Input } from '../ui';
 import { checklistCount, type ChecklistItem } from '../lib/agentChecklist';
 
@@ -34,9 +34,21 @@ function ReopenForm({ item, onReopen, onDone }: { item: ChecklistItem; onReopen:
   );
 }
 
-export function AgentChecklist({ items, review = false, onReopen }: { items: ChecklistItem[]; review?: boolean; onReopen?: Reopen | null }) {
+/** `pending`: the run has started and the list is still being made. The section is shown at
+    once, saying so, instead of appearing out of nowhere half a minute into the run. */
+export function AgentChecklist({ items, review = false, pending = false, onReopen }: { items: ChecklistItem[]; review?: boolean; pending?: boolean; onReopen?: Reopen | null }) {
   const [reopening, setReopening] = useState<number | null>(null);
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    if (!pending) return null;
+    return (
+      <Section title="What the AI assistant is doing" description="A checklist made from your instruction. An item is ticked only when the page shows it.">
+        <p className="flex items-center gap-2 text-sm text-muted" role="status" data-testid="agent-checklist-pending">
+          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          Opening the page and reading your instruction. The checklist appears here in a few seconds.
+        </p>
+      </Section>
+    );
+  }
   const { done, failed, total } = checklistCount(items);
   const current = items.find(i => i.state === 'open');
   return (

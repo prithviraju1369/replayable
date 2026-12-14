@@ -5,6 +5,9 @@
 // Bundled into extension_page.js (next to this file) by scripts/build-agent-bundle.mjs;
 // never edit the bundle, rebuild it.
 import { generateSelectors } from '../../../../../replayable-recorder/src/selectors/SelectorGenerator.js';
+import { withSelectorPass } from '../../../../../replayable-recorder/src/selectors/selectorPass.js';
+import { generateAbsoluteXpath } from '../../../../../replayable-recorder/src/selectors/strategies/absoluteXpath.js';
+import { resolvesTo } from '../../../../../replayable-recorder/src/selectors/uniquenessResolver.js';
 import { selectorKind } from '../../../../../replayable-recorder/src/selectors/scoring.js';
 import { allElementsDeep, queryDeep } from '../../../../../replayable-recorder/src/selectors/shadowQuery.js';
 import { buildSpacingCheckAction, buildVisualCheckAction, elementSummary, resolveClickTarget } from '../../../../../replayable-recorder/src/recorder/ActionBuilder.js';
@@ -133,7 +136,58 @@ function selectorsFor(el) {
   return selectors;
 }
 
-export function listElements() {
+// The LIST gives an element nothing was done with yet only its place in the page, which
+// takes no time to work out. The full chain costs up to half a second an element on a large
+// page (every candidate is checked against the whole page), and a list has hundreds: the
+// first look at a hotel site's home page took 26 s, a furniture shop's 216 s, with nothing
+// to see meanwhile. The chain is worked out for the ONE element a step is about, when the
+// step is taken (`chainOf` below; loop.js asks before it acts or records), and an element
+// that has one keeps it, so it is listed under the same name from then on.
+// An element inside a web component has no such place (XPath does not reach in): its chain
+// is worked out at once, as before.
+function placeOf(el) {
+  try { const at = generateAbsoluteXpath(el); return at && resolvesTo(at, el) ? at : null; } catch { return null; }
+}
+// The same element is known again by a number the list gives it, however the page moves
+// around it in the seconds the AI takes to decide (a place alone would then name its
+// neighbour: the "Add" button of the row above).
+const ELEMENT_IDS = Symbol.for('replayable.agent.elements');
+function idOf(el) {
+  const known = (window[ELEMENT_IDS] ||= { next: 1, ids: new WeakMap(), byId: new Map() });
+  let id = known.ids.get(el);
+  if (!id) {
+    id = known.next++;
+    known.ids.set(el, id); known.byId.set(id, new WeakRef(el));
+    if (known.byId.size > 20000) for (const [k, ref] of known.byId) if (!ref.deref()) known.byId.delete(k);
+  }
+  return id;
+}
+function listedAs(el) {
+  const cache = window[SELECTOR_CACHE];
+  if (!(cache && cache.has(el))) { const at = placeOf(el); if (at) return { selectors: [at], quick: { quick: true, uid: idOf(el) } }; }
+  return { selectors: selectorsFor(el), quick: null };
+}
+// The full chain of an element of the list: the very element the list saw (by its number),
+// or, when the page has drawn it anew, what now stands at the same place if it is the same
+// kind of thing with the same name. null when it is gone: nothing is then done on a guess.
+export function chainOf({ uid = null, selector = '', tag = '', text = '', kind = null } = {}) {
+  let el = uid != null ? window[ELEMENT_IDS]?.byId.get(uid)?.deref() || null : null;
+  if (!(el && el.isConnected)) {
+    let found = [];
+    try { found = queryDeep(String(selector)); } catch { found = []; }
+    el = found.length === 1 ? found[0] : null;
+    // a name that had a private value replaced ({{NAME}}) cannot be compared: the tag decides
+    if (el && (el.tagName.toLowerCase() !== tag || (!String(text).includes('{{') && describe(el, kind, []).text !== text))) el = null;
+  }
+  if (!el) return null;
+  const chain = selectorsFor(el);
+  return chain.length ? chain : null;
+}
+
+// One pass: the page cannot change while the list is made, so what was asked of it once is
+// not asked again (selectorPass.js).
+export function listElements() { return withSelectorPass(listAll); }
+function listAll() {
   const out = [];
   const listed = new Set();
   const listedControls = new Set();
@@ -147,14 +201,14 @@ export function listElements() {
     if (!(hit || isDrop) || isAgentUi(el)) continue;
     // A file input is usually hidden behind a styled button; it is still what an upload targets.
     if (!isFile && !visible(el)) continue;
-    const selectors = selectorsFor(el);
+    const { selectors, quick } = listedAs(el);
     if (selectors.length === 0) continue;
     const type = (el.getAttribute('type') || '').toLowerCase();
     const kind = isFile ? 'file' : el.getAttribute('draggable') === 'true' ? 'draggable'
       : (el.getAttribute('role') === 'slider' || type === 'range') ? 'slider' : (isDrop && !hit) ? 'drop-target' : null;
     listed.add(el);
     if (kind !== 'drop-target') listedControls.add(el);
-    out.push({ index: out.length, ...describe(el, kind, selectors) });
+    out.push({ index: out.length, ...describe(el, kind, selectors), ...(quick || {}) });
   }
   let content = 0;
   for (const el of all) {
@@ -164,11 +218,11 @@ export function listElements() {
     let inControl = false;
     for (let cur = el.parentElement; cur && !inControl; cur = cur.parentElement) inControl = listedControls.has(cur);
     if (inControl) continue;
-    const selectors = selectorsFor(el);
+    const { selectors, quick } = listedAs(el);
     if (selectors.length === 0) continue;
     listed.add(el);
     content++;
-    out.push({ index: out.length, ...describe(el, 'content', selectors) });
+    out.push({ index: out.length, ...describe(el, 'content', selectors), ...(quick || {}) });
   }
   return out;
 }

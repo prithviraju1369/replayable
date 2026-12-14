@@ -128,6 +128,9 @@ const PAGES = {
         <a id="go" href="/next" style="position: absolute; left: 900px; top: 500px">Continue</a>
         <button id="far" style="position: absolute; left: 300px; top: 2200px">Far away</button>
         <div style="height: 800px"></div>${FIELD_WATCH}`,
+  // a site whose own stylesheet gives every svg shape pointer events (seen on a hotel site)
+  '/svg-rule': `<style>svg, svg *, path { pointer-events: auto !important; }</style><h1>Shop</h1>
+        <button id="buy" style="margin: 120px" onclick="this.dataset.clicked = 'yes'">Buy</button>`,
   '/next': `<h1>Second page</h1><p>You made it</p><button id="done" style="margin: 200px">Done</button>`,
 };
 let server, base;
@@ -145,6 +148,18 @@ async function withBrowser(options, fn) {
 }
 const el = (b, id) => ({ selector: `#${id}`, selectors: [`#${id}`] });
 const cursor = (b) => b.page.evaluate(() => { const c = document.getElementById('__qaa_cursor'); return c ? [parseFloat(c.style.left), parseFloat(c.style.top)] : null; });
+
+test('the drawn pointer never takes the click, also on a site whose own style gives svg shapes pointer events', async () => {
+  await withBrowser({}, async (b) => {
+    await b.navigate(`${base}/svg-rule`);
+    const t0 = Date.now();
+    await b.click(el(b, 'buy'));      // the arrow is drawn exactly on the button before the click
+    assert.equal(await b.page.evaluate(() => document.getElementById('buy').dataset.clicked), 'yes');
+    assert.ok(Date.now() - t0 < 5000, `the click went through at once (${Date.now() - t0} ms), it did not wait for the arrow to move away`);
+    const over = await b.page.evaluate(() => [...document.querySelectorAll('#__qaa_cursor, #__qaa_cursor *')].map(n => getComputedStyle(n).pointerEvents));
+    assert.ok(over.length > 1 && over.every(v => v === 'none'), over.join(' '));
+  });
+});
 
 test('the pointer really travels: the page sees the mouse move along the way, and the drawn pointer is where the mouse is', async () => {
   await withBrowser({}, async (b) => {

@@ -112,7 +112,16 @@ export function applyEvent(s: AgentRunState, e: AgentEvent, receivedAt?: number)
     case 'PRETEST_DONE': return { ...base, startAfter: { title: String(p.title || s.startAfter?.title || 'a test'), steps: Number(p.steps) || s.startAfter?.steps || 0, done: Number(p.steps) || s.startAfter?.steps || 0, status: 'done', url: typeof p.url === 'string' ? p.url : null }, caption: say('thinking', 'Reading the page and deciding the next step…') };
     case 'LIVE': return { ...base, liveUrl: typeof p.url === 'string' && LOOPBACK_LIVE.test(p.url) ? p.url : s.liveUrl };
     // Said by the agent for the person watching: it is asking the model, or checking that a step worked.
-    case 'STATUS': return p.state === 'thinking' ? { ...base, caption: say('thinking', 'Reading the page and deciding the next step…') } : p.state === 'checking' ? { ...base, caption: say('checking', 'Checking it worked') } : base;
+    // Each thing the assistant waits for has its own words, so the page never shows one sentence
+    // through a long silence ("Opening…" used to stand through the first look and the checklist).
+    case 'STATUS': {
+      const text = p.state === 'thinking' ? say('thinking', 'Deciding the next step…')
+        : p.state === 'checking' ? say('checking', 'Checking it worked')
+          : p.state === 'reading' ? say('looking', 'Reading the page…')
+            : p.state === 'planning' ? say('thinking', 'Making a checklist from your instruction…')
+              : p.state === 'loading' ? say('looking', 'Waiting for the page to load…') : null;
+      return text ? { ...base, caption: text } : base;
+    }
     case 'CHECKLIST': return { ...base, checklist: foldChecklist(p) };      // [agent-guide]
     case 'NOTICE': return { ...base, notices: [...s.notices, String(p.text || '')] };
     case 'SESSION': return { ...base, sessionId: typeof p.session_id === 'string' ? p.session_id : s.sessionId };

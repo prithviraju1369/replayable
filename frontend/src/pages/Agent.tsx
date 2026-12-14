@@ -16,7 +16,7 @@ import { apiFetch, fetchProjects, fetchSession, deleteSession } from '../lib/api
 import { desktop, useDesktopStatus, type AgentBridge, type AgentCommand, type AgentEvent, type AgentShot, type AgentRunSnapshot } from '../lib/desktop';
 import { createCloudAgent } from '../lib/agentCloud';
 import { loopbackSource, useLiveStream } from '../lib/agentLive';
-import { AgentLiveView, type LivePointer } from '../components/AgentLiveView';
+import { AgentLiveView, CaptionText, type LivePointer } from '../components/AgentLiveView';
 import { AgentStepList, ShotDialog } from '../components/AgentStepList';
 import { AgentTakeControl } from '../components/AgentTakeControl';
 import { findRedundant, excludedSteps, replayVerdict, REDUNDANT_TEXT } from '../lib/agentReview';
@@ -440,6 +440,14 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
               <span className="text-sm text-muted tabular-nums">{state.steps.length} step{state.steps.length === 1 ? '' : 's'} recorded</span>
             </div>
             <p className="text-sm text-ink mt-1 break-words">{meta.instruction}</p>
+            {/* What is going on this moment, where the eye is: the same sentence as on the picture
+                below, which is small and easy to miss. A count that goes up says the run is alive. */}
+            {live && !inControl && state.caption && (
+              <p className="mt-1.5 flex items-center gap-2 text-sm font-medium text-ink" data-testid="agent-now">
+                {state.caption.kind !== 'waiting' && <Loader2 className="w-4 h-4 shrink-0 animate-spin text-brand-600" aria-hidden="true" />}
+                <span className="min-w-0 break-words">Now: <CaptionText caption={state.caption} /></span>
+              </p>
+            )}
             {meta.variableNames.length > 0 && <p className="text-xs text-subtle mt-0.5">Private values given: {meta.variableNames.map(n => `{{${n}}}`).join(', ')}</p>}
           </div>
           {live && active && (
@@ -552,7 +560,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
       )}
 
       {/* [agent-guide] the checklist: live while it works, and beside the recorded steps in the review */}
-      <AgentChecklist items={state.checklist} review={!live} onReopen={live && active && !rewinding ? (item, reason) => ask({ cmd: 'reopen', item, ...(reason ? { reason } : {}) }) : null} />
+      <AgentChecklist items={state.checklist} review={!live} pending={live && (state.phase === 'starting' || state.phase === 'working') && state.turns.length === 0} onReopen={live && active && !rewinding ? (item, reason) => ask({ cmd: 'reopen', item, ...(reason ? { reason } : {}) }) : null} />
 
       <div className="grid gap-4 xl:grid-cols-5">
         <Section className="xl:col-span-3" title={looking ? `The browser at turn ${looking.step}` : remote ? 'The AI assistant’s browser, in the cloud' : 'The AI assistant’s browser'} description={(looking?.shot || shot)?.url || undefined}
@@ -584,7 +592,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
                   </p>
                 </div>
               )}
-              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">The AI assistant is looking at the page…</p>}
+              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">Each thing the AI assistant does appears here as it happens, with its reason.</p>}
               {state.turns.map(t => (
                 <div key={t.step} className="border border-line rounded-md p-3">
                   <div className="flex items-start justify-between gap-2">

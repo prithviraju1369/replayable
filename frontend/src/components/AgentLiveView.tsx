@@ -8,11 +8,13 @@ import type { Caption } from '../lib/agentRun';
 import type { LiveStream } from '../lib/agentLive';
 import type { AgentShot } from '../lib/desktop';
 
-// "Thinking…" counts the seconds: a model call can take a long while and nothing on the
-// page moves meanwhile.
-function CaptionText({ caption }: { caption: Caption }) {
+// The caption counts the seconds: a model call, the first look at a large page or a click the
+// page is slow to take can last a long while, and nothing on the picture moves meanwhile. A
+// count that goes up says the run is alive. Thinking shows it from the first second, anything
+// else once it has lasted three (most steps are over before).
+export function CaptionText({ caption }: { caption: Caption }) {
   const [now, setNow] = useState(() => Date.now());
-  const counting = caption.kind === 'thinking' || caption.kind === 'waiting';
+  const counting = caption.kind !== 'waiting';
   useEffect(() => {
     if (!counting) return;
     setNow(Date.now());
@@ -20,7 +22,7 @@ function CaptionText({ caption }: { caption: Caption }) {
     return () => window.clearInterval(t);
   }, [counting, caption.since]);
   const seconds = Math.max(0, Math.floor((now - caption.since) / 1000));
-  return <>{caption.text}{caption.kind === 'thinking' && seconds >= 1 && <span className="tabular-nums opacity-80"> {seconds} s</span>}</>;
+  return <>{caption.text}{counting && seconds >= (caption.kind === 'thinking' ? 1 : 3) && <span className="tabular-nums opacity-80"> {seconds} s</span>}</>;
 }
 
 /** The picture taking clicks: `control` while the person has taken control, `show` for one

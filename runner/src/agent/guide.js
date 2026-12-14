@@ -65,7 +65,11 @@ export function createGuide({ b, planner, emit, pause, scrub, privateFields, cle
 
   async function begin() {
     const ask = async () => {
+      // Said as it happens: on a large page the first look alone takes seconds, and until
+      // now the page said "Opening…" through all of it.
+      await emit('STATUS', { state: 'reading' });
       const first = await fresh();
+      await emit('STATUS', { state: 'planning' });
       const r = await planner.goals({ protocol: 2, phase: 'goals', instruction, screenshot: await b.screenshot(), operatorNotes: [...notes], variables: Object.keys(variables), today: calendar().today, elements: first.elements.map(e => ({ index: e.index, tag: e.tag, type: e.type, text: e.text, kind: e.kind })), ...planInputOf(first) });
       addTokens(r.tokens || 0);
       return checklist.normaliseGoals(r, { today: now(), instruction });
@@ -222,7 +226,9 @@ export function createGuide({ b, planner, emit, pause, scrub, privateFields, cle
       } else if (r.ok && t === 'click' && pendingOwn && elem && String(elem.text || '').trim() === pendingOwn) pendingOwn = null;
     }
     if (pendingOwn && t !== 'fill' && !(t === 'click' && elem && String(elem.text || '').trim() === pendingOwn)) notices.push(`The field filled earlier has its own button "${pendingOwn}" that was never pressed: what was typed there has not taken effect. Press "${pendingOwn}" before moving on.`);
-    const after = recentLook() || await fresh();
+    let after = recentLook();
+    // A step that opened another page is followed by a first look at it, the slowest look there is.
+    if (!after) { if (!isCut()) await emit('STATUS', { state: 'reading' }); after = await fresh(); }
     const diff = diffViews(before, after);
     lastResult = hide(describeResult({ what, outcome, reason, diff, note }));
     recent.push(lastResult.slice(0, 400)); if (recent.length > 8) recent.shift();

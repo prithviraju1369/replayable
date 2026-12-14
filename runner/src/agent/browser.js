@@ -304,8 +304,8 @@ export class AgentBrowser {
     try { await this.onScreenshot(await this.screenshot()); } catch { /* the view is best-effort */ }
   }
 
-  async rect(selector) {
-    try { return await this.loc(selector).boundingBox({ timeout: 2000 }); } catch { return null; }
+  async rect(selector, timeout = 2000) {
+    try { return await this.loc(selector).boundingBox({ timeout }); } catch { return null; }
   }
 
   // Move the pointer to the element and outline it, then show the person watching.
@@ -334,7 +334,9 @@ export class AgentBrowser {
   async postAction(selector) {
     if (!this.showOverlay) return;
     try {
-      const rect = await this.rect(selector);
+      // Short: after a click that opened another page the element is gone, and waiting the
+      // usual two seconds for it added two seconds of nothing to every such step.
+      const rect = await this.rect(selector, 300);
       if (rect) await overlay.rippleAt(this.page, rect);
       await overlay.clearHighlight(this.page);
     } catch { /* the step is done; the page may be on its way to another document */ }
@@ -345,7 +347,7 @@ export class AgentBrowser {
     if (refused) throw new Error(refused);
     if (this.showOverlay) { await overlay.navStart(this.page); await this.page.waitForTimeout(200); await this.emitScreenshot(); }
     await this.page.goto(url, { waitUntil: 'load', timeout: 30000 });
-    try { await this.page.waitForLoadState('networkidle', { timeout: 8000 }); } catch { /* a page that never goes quiet */ }
+    try { await this.page.waitForLoadState('networkidle', { timeout: 4000 }); } catch { /* a page that never goes quiet: the first look is taken anyway */ }
     if (this.showOverlay) await overlay.navEnd(this.page);
     this.loadedUrl = null; this.loadedAt = null;     // a load the agent asked for is the `navigate` step itself
   }
@@ -362,6 +364,12 @@ export class AgentBrowser {
   // Visible interactive elements, each with a verified selector chain (best first).
   async elements() {
     try { return (await this.ext('__qaExt.listElements()')) || []; } catch { return []; }
+  }
+
+  // The full selector chain of an element of the list, which names an element nothing was
+  // done with yet only by its place (vendor/entry.js `chainOf`). null when it is gone.
+  async chainOf(elem) {
+    try { return await this.ext('__qaExt.chainOf(arg)', { uid: elem.uid ?? null, selector: elem.selector, tag: elem.tag, text: elem.text, kind: elem.kind ?? null }); } catch { return null; }
   }
 
   // The `wait-for-url` value for a page load: the extension's urlToPathPattern.

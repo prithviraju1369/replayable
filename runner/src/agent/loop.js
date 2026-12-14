@@ -99,6 +99,11 @@ export function normalise(action, elem) {
   return action;
 }
 
+// What a planner that is shown selectors (the first protocol) reads for an element the list
+// names only by its place: its id or name, which say more than the place does. A hint for
+// the model only; nothing is ever done with it.
+const shownAs = (e) => (!e.quick ? e.selector : e.id ? `#${e.id}` : e.name ? `${e.tag}[name="${e.name}"]` : e.selector);
+
 // The planner picks elements by index from the live list.
 export function resolveElement(index, elements) {
   const i = Number.parseInt(index, 10);
@@ -481,13 +486,37 @@ export async function runAgent({
   // One primitive step done and recorded the way the branch at the end of `oneTurn` records
   // it, for the guide and its skills: no model is asked and nothing pauses here. `verify`
   // (optional) answers a reason when the step had no effect; the step is then not recorded.
+  // The list names an element nothing was done with yet by its place in the page, which
+  // costs nothing to work out (vendor/entry.js). A step is taken and recorded with the full
+  // selector chain, exactly as the extension records it: worked out here, for the one
+  // element the step is about, BEFORE the step (after it the element may be gone). A selector
+  // that spells out a private value is dropped, as cleanElements does for the list. An
+  // element that is no longer on the page is marked `moved`: nothing is done on a guess.
+  async function withChain(elem) {
+    if (!elem || !elem.quick) return elem;
+    const chain = await b.chainOf(elem);
+    const clean = (chain || []).filter(sel => typeof sel === 'string' && !scrub.mentions(sel));
+    if (clean.length) { elem.selectors = clean; elem.selector = clean[0]; } else if (!chain) elem.moved = true;
+    elem.quick = false;
+    return elem;
+  }
+  const MOVED = 'the page changed and that element is no longer where it was';
+
+  // Waits for a page the step may have opened. Said to the person only when it lasts: most
+  // clicks open nothing and are over in a third of a second.
+  async function settled() {
+    const said = setTimeout(() => { emit('STATUS', { state: 'loading', step: turn + 1 }).catch(() => {}); }, 1200);
+    try { await b.settle(); } finally { clearTimeout(said); }
+  }
   async function perform(action, elem, elements, typed = undefined, verify = null, { by = null } = {}) {
     // a turn cut short (Stop, a takeover, a rewind) does nothing more on the page
     if (cut()) return { ok: false, error: 'The run was stopped.' };
+    await withChain(elem); await withChain(resolveElement(action.target_index, elements));
+    if (elem?.moved) return { ok: false, error: MOVED };
     const t = action.type, urlBefore = b.currentUrl, capturedAt = nowMs(), tabBefore = b.currentTabIndex;
     let recordedValue = null;
     try { recordedValue = await execute(b, action, elem, elements, typed, isSecretStep(action, elem)); } catch (err) { return { ok: false, error: String(err?.message || err || '') }; }
-    if (LOAD_CAUSING.has(t)) await b.settle();
+    if (LOAD_CAUSING.has(t)) await settled();
     const why = verify ? await verify() : null;
     if (why) { b.consumeDialogs(); b.consumePageLoad(); return { ok: false, noEffect: true, error: why }; }
     const step = { ...action };
@@ -835,6 +864,8 @@ export async function runAgent({
           if (stop.isSet || cut()) return 'stop';
         }
       }
+      // Listing a large page takes seconds: the person watching is told what is going on.
+      await emit('STATUS', { state: 'reading', step: turn + 1 });
       const screenshot = await b.screenshot();
       // Cleaned once, here, so the planner, the events and the recorded step all get the same:
       // names with private values replaced, and no selector that spells one out.
@@ -849,7 +880,7 @@ export async function runAgent({
 
       const pin = guide ? guide.planInput(seen) : {};      // [agent-guide] observation, checklist, result of the last action
       const response = (guide && takeQueued(pin, seen, elements)) || await planner.plan({
-        instruction: task, screenshot, elements: elements.map(e => ({ index: e.index, tag: e.tag, type: e.type, text: scrub(e.text), selector: e.selector, checked: e.checked, kind: e.kind, secret_name: e.secret_name })),
+        instruction: task, screenshot, elements: elements.map(e => ({ index: e.index, tag: e.tag, type: e.type, text: scrub(e.text), selector: shownAs(e), checked: e.checked, kind: e.kind, secret_name: e.secret_name })),
         history: historyForPlanner(actions), networkCalls: calls, operatorNotes: [...notes, ...agentNotices.splice(0)], variables: Object.keys(variables),
         storageContext: { cookies: snap.cookies.map(c => ({ name: c.name, domain: c.domain })), local_storage_keys: Object.keys(snap.local_storage) },
         activeTab: { index: b.currentTabIndex, url: b.currentUrl, tab_count: b.tabCount, ...calendar() },
@@ -880,7 +911,13 @@ export async function runAgent({
 
       // An element with no selector left (see cleanElements) counts as not chosen: the step
       // then fails in the open and the operator decides.
-      const picked = resolveElement(response.action.element_index, elements);
+      const picked = await withChain(resolveElement(response.action.element_index, elements));
+      await withChain(resolveElement(response.action.target_index, elements));
+      if (picked?.moved && guide) {
+        guide.notify(`Nothing was done this turn: ${MOVED} (element ${response.action.element_index}). Choose again from ELEMENTS as it is now.`);
+        turn += 1; await emit('STEP_DONE', { step: turn, recorded: actions.length - loggedBefore });
+        return null;
+      }
       const elem = picked && picked.selector ? picked : null;
       let action = normalise(response.action, elem);
       // A value the operator supplied by name: the real text is typed, the step keeps {{NAME}}.
@@ -931,7 +968,7 @@ export async function runAgent({
         if (cut()) return null;
         try { recordedValue = await execute(b, action, elem, elements, typed, secret); } catch (err) { ok = false; error = String(err?.message || err || ''); failure = classifyError(error); }
         if (ok) {
-          if (LOAD_CAUSING.has(t)) await b.settle();
+          if (LOAD_CAUSING.has(t)) await settled();
           // The validator model never sees a credential.
           [ok, failure, observation] = await worked(secret ? { ...action, value: '[MASKED]' } : action, urlBefore);
         }

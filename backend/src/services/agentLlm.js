@@ -461,7 +461,7 @@ async function callClaude({ key, modelName, effort, system, history = [], conten
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error(`Anthropic refused the API key: ${said}`), { code: 'LLM_KEY_REFUSED', upstream: err.status });
     if (err instanceof Anthropic.RateLimitError) throw Object.assign(new Error(`Anthropic is limiting this key (quota or rate): ${said}`), { code: 'LLM_LIMITED', upstream: 429 });
     // An account without credit is answered 400, not 429: it is the key's quota all the same.
-    if (err instanceof Anthropic.BadRequestError && /credit balance|billing/i.test(said)) throw Object.assign(new Error(`The Anthropic account of this key has no credit left (quota or billing): ${said}`), { code: 'LLM_LIMITED', upstream: 400 });
+    if (err instanceof Anthropic.BadRequestError && /credit balance|billing/i.test(said)) throw Object.assign(new Error(`The Anthropic account of this key has no credit left. Add credit in the Claude console (console.anthropic.com, under Billing), or save another key in Settings, then start again. Anthropic said: ${said}`), { code: 'LLM_LIMITED', upstream: 400 });
     if (err instanceof Anthropic.APIError && err.status) throw Object.assign(new Error(`Anthropic answered ${err.status}: ${said}`), { code: 'LLM_UNAVAILABLE', upstream: err.status });
     throw Object.assign(new Error(`The model did not answer: ${said}`), { code: 'LLM_UNAVAILABLE' });
   }

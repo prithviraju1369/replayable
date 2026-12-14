@@ -13,6 +13,12 @@ export const INIT_SCRIPT = `
   if (window.__qaa) return;
 
   const CSS = \`
+    /* Everything INSIDE the drawings too: a site's own rule on svg or path (a hotel site
+       has one) gave the arrow's shape pointer events back, and the arrow, which sits on
+       the element about to be clicked, then took every click: each waited 20 s and failed. */
+    #__qaa_cursor *, #__qaa_highlight *, #__qaa_ripple *, #__qaa_navbar * {
+      pointer-events: none !important;
+    }
     #__qaa_cursor {
       position: fixed !important;
       pointer-events: none !important;

@@ -221,6 +221,10 @@ var __qaExt = (() => {
     return candidates;
   }
 
+  // replayable-recorder/src/selectors/selectorPass.js
+  var pass = null;
+  var currentPass = () => pass;
+
   // replayable-recorder/src/selectors/shadowQuery.js
   var CHAIN_SEP = " >> ";
   function isChain(selector2) {
@@ -253,6 +257,16 @@ var __qaExt = (() => {
     return INTERACTIVE_TAGS.test(el.tagName) || INTERACTIVE_ROLES.test(el.getAttribute("role") || "");
   }
   function allElementsDeep(root) {
+    const pass2 = currentPass();
+    if (!pass2) return walkDeep(root);
+    let known = pass2.elements.get(root);
+    if (!known) {
+      known = walkDeep(root);
+      pass2.elements.set(root, known);
+    }
+    return known;
+  }
+  function walkDeep(root) {
     const out = [];
     const walk = (node) => {
       for (const el of node.children) {
@@ -879,12 +893,26 @@ var __qaExt = (() => {
     const s = selector2.trim();
     return !isChain(s) && (s.startsWith("/") || s.startsWith("(/") || s.startsWith("./"));
   }
+  var XPATH_STRING = `(?:'[^']*'|"[^"]*"|concat\\((?:'[^']*'|"[^"]*"|, )*\\))`;
+  var HOLDS_TEXT = new RegExp(`^//([A-Za-z][\\w-]*)\\[\\.//\\*\\[normalize-space\\(\\.\\)=(${XPATH_STRING})\\] or normalize-space\\(\\.\\)=\\2\\]`);
+  function sameQuestionCheaper(xpath) {
+    const m = HOLDS_TEXT.exec(xpath);
+    if (!m) return xpath;
+    const rest = xpath.slice(m[0].length);
+    if (rest && !rest.startsWith("/")) return xpath;
+    return `//*[normalize-space(.)=${m[2]}]/ancestor-or-self::${m[1]}${rest}`;
+  }
+  function snapshotOf(xpath) {
+    const pass2 = currentPass();
+    const known = pass2 && pass2.xpath.get(xpath);
+    if (known) return known;
+    const found = document.evaluate(sameQuestionCheaper(xpath), document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    if (pass2) pass2.xpath.set(xpath, found);
+    return found;
+  }
   function countMatches(selector2) {
     try {
-      if (isXPath(selector2)) {
-        const result = document.evaluate(selector2, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-        return result.snapshotLength;
-      }
+      if (isXPath(selector2)) return snapshotOf(selector2).snapshotLength;
       return queryDeep(selector2).length;
     } catch {
       return 0;
@@ -893,7 +921,7 @@ var __qaExt = (() => {
   function resolvesTo(selector2, element) {
     try {
       if (isXPath(selector2)) {
-        const r = document.evaluate(selector2, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+        const r = snapshotOf(selector2);
         return r.snapshotLength === 1 && r.snapshotItem(0) === element;
       }
       const all = queryDeep(selector2);

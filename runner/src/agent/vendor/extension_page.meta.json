@@ -7,6 +7,7 @@
     "replayable-recorder/src/selectors/SelectorGenerator.js",
     "replayable-recorder/src/selectors/landmarks.js",
     "replayable-recorder/src/selectors/scoring.js",
+    "replayable-recorder/src/selectors/selectorPass.js",
     "replayable-recorder/src/selectors/shadowQuery.js",
     "replayable-recorder/src/selectors/strategies/absoluteXpath.js",
     "replayable-recorder/src/selectors/strategies/anchoredXpath.js",
@@ -26,5 +27,5 @@
     "replayable/runner/src/agent/vendor/entry.js",
     "replayable/runner/src/agent/vendor/selectorsEntry.js"
   ],
-  "sha256": "5749efbb8dc16e684ff3406d0e49749d6e9b4a079290e3e7d543d91bac537e1f"
+  "sha256": "cfeaaa4dfa338109bb2da23283e36f8c9bb49280b0af57322347478e95f6729d"
 }
