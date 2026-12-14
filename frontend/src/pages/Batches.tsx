@@ -115,7 +115,7 @@ export function Batches() {
               {paging.rows.map(b => (
                 <TR key={b.id}>
                   <TD>{b.saved_batch_id ? <Link to={`/batches/plans/${b.saved_batch_id}`} className="hover:underline" title="Open the run plan">{matchLabel(b)}</Link> : matchLabel(b)}
-                    {(!!b.browsers?.length || b.triggered_by === 'schedule' || b.triggered_by === 'cli') && <span className="block text-xs text-muted mt-0.5" data-testid="batch-row-how">{[b.browsers?.length ? engineNames(b.browsers) : '', b.triggered_by === 'schedule' ? 'started by a schedule' : b.triggered_by === 'cli' ? 'started from a pipeline or the command line' : ''].filter(Boolean).join(' · ')}</span>}
+                    {(!!b.browsers?.length || b.triggered_by === 'schedule') && <span className="block text-xs text-muted mt-0.5" data-testid="batch-row-how">{[b.browsers?.length ? engineNames(b.browsers) : '', b.triggered_by === 'schedule' ? 'started by a schedule' : ''].filter(Boolean).join(' · ')}</span>}
                   </TD>
                   <TD className="text-muted">{b.environment_name}</TD>
                   <TD className="text-muted">{projectLabel(b)}</TD>
