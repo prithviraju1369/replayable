@@ -13,7 +13,7 @@ import { Link } from 'react-router';
 import { Sparkles, Square, Send, Plus, X, Undo2, MousePointerClick, Crosshair, Loader2, Play, RotateCw, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, fetchProjects, fetchSession, deleteSession } from '../lib/api';
-import { desktop, type AgentBridge, type AgentCommand, type AgentEvent, type AgentShot, type AgentRunSnapshot } from '../lib/desktop';
+import { desktop, useDesktopStatus, type AgentBridge, type AgentCommand, type AgentEvent, type AgentShot, type AgentRunSnapshot } from '../lib/desktop';
 import { createCloudAgent } from '../lib/agentCloud';
 import { loopbackSource, useLiveStream } from '../lib/agentLive';
 import { AgentLiveView, type LivePointer } from '../components/AgentLiveView';
@@ -121,6 +121,21 @@ function KeepOrDelete({ sessionId, steps }: { sessionId: string; steps: number }
 
 interface Pair { name: string; value: string }
 
+// "Start after a test" (the server's services/agentStartAfterService.js): a test the project already
+// has runs first in the assistant's browser, and the assistant goes on from the page it ends on.
+interface StartTest { id: string; title: string; helper: boolean; steps: number; endsAt: string | null }
+interface StartOptions { tests: StartTest[]; suggestion: { sessionId: string | null; why: string } | null; notAsked: string | null }
+const startOptions = (body: { projectId: string; instruction?: string; targetUrl?: string; suggest?: boolean }) =>
+  apiFetch<StartOptions>('/agent/start-after/options', { method: 'POST', body: JSON.stringify(body) });
+// The desktop app that runs a test first (older ones would start on a blank page).
+const START_AFTER_APP = '1.1.45';
+const atLeast = (version: string | null | undefined, min: string) => {
+  const a = String(version || '').split('.').map(Number), b = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); }
+  return !!version;
+};
+const pagePath = (url: string | null) => { try { const u = new URL(String(url)); return `${u.host}${u.pathname === '/' ? '' : u.pathname}`; } catch { return null; } };
+
 // What a model costs next to the others, said beside its name on the form.
 const MODEL_NOTE: Record<string, string> = { 'claude-opus-5-5': ' (about twice the cost)', 'gpt-6.2-astra': ' (about three times the cost, slower)' };
 
@@ -132,6 +147,21 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
   const [instruction, setInstruction] = useState('');
   const [pairs, setPairs] = useState<Pair[]>([]);
   const [busy, setBusy] = useState(false);
+  // Where the run starts: 'recommend' (Replayable names a test when Start is pressed, the person
+  // confirms), 'address', or the id of a test of the project that runs first.
+  const desktopStatus = useDesktopStatus();
+  const canStartAfter = remote || atLeast(desktopStatus?.version, START_AFTER_APP);
+  const [tests, setTests] = useState<StartTest[]>([]);
+  const [startAt, setStartAt] = useState<string>('address');
+  const [advice, setAdvice] = useState<{ sessionId: string | null; why: string; notAsked: string | null } | null>(null);
+  useEffect(() => {
+    if (!projectId) return;
+    let live = true;
+    setTests([]); setAdvice(null); setStartAt('address');
+    startOptions({ projectId }).then(r => { if (!live) return; setTests(r.tests); if (r.tests.length && canStartAfter) setStartAt('recommend'); }).catch(() => {});
+    return () => { live = false; };
+  }, [projectId, canStartAfter]);
+  const startTest = tests.find(t => t.id === startAt) || null;
   // Has the WORKSPACE saved its own OpenAI key (`byok`)? Asked before Start can be pressed: the AI
   // assistant runs on the workspace's own key and on no other, and learning that only after pressing
   // Start wastes the instruction a person just wrote. Never `aiAvailable`: that is also true where the
@@ -163,8 +193,21 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
     e.preventDefault();
     if (badName) return;
     setBusy(true);
+    // Replayable names the test to start after; nothing starts until the person has seen it and
+    // pressed Start again (with that test, another, or the address).
+    if (startAt === 'recommend') {
+      try {
+        const r = await startOptions({ projectId, instruction: instruction.trim(), targetUrl: targetUrl.trim(), suggest: true });
+        setTests(r.tests);
+        const found = r.suggestion?.sessionId && r.tests.some(t => t.id === r.suggestion!.sessionId) ? r.suggestion.sessionId : null;
+        setAdvice({ sessionId: found, why: r.suggestion?.why || '', notAsked: r.notAsked });
+        setStartAt(found || 'address');
+      } catch (err: any) { setAdvice({ sessionId: null, why: '', notAsked: 'FAILED' }); setStartAt('address'); toast.error(err.message || 'Could not ask for a recommendation'); }
+      setBusy(false);
+      return;
+    }
     const variables = Object.fromEntries(pairs.filter(p => p.name && p.value).map(p => [p.name, p.value]));
-    const r = await agent.start({ instruction: instruction.trim(), targetUrl: targetUrl.trim(), projectId, variables });
+    const r = await agent.start(startTest ? { instruction: instruction.trim(), projectId, variables, startAfter: startTest.id } : { instruction: instruction.trim(), targetUrl: targetUrl.trim(), projectId, variables });
     setBusy(false);
     if (!r.ok) { toast.error(r.error || 'Could not start'); return; }
     onStarted();
@@ -176,8 +219,8 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
   const noKey = hasKey === false;
   const startWhy = busy || noKey ? null
     : !projectId ? 'Choose the project to save the test in first.'
-    : !targetUrl.trim() && !instruction.trim() ? 'To start, type the address to start at and an instruction: what to do and what to check.'
-    : !targetUrl.trim() ? 'To start, type the address to start at, such as https://your-site.example/login.'
+    : startAt === 'address' && !targetUrl.trim() && !instruction.trim() ? 'To start, type the address to start at and an instruction: what to do and what to check.'
+    : startAt === 'address' && !targetUrl.trim() ? (advice ? 'Type the address to start at, or choose a test to start after.' : 'To start, type the address to start at, such as https://your-site.example/login.')
     : !instruction.trim() ? 'To start, type an instruction: what to do and what to check.'
     : badName ? 'Correct the name of the private value first.' : null;
   return (
@@ -186,8 +229,39 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Save the test in"><Select value={projectId} onChange={e => { setProjectId(e.target.value); const p = projects.find(x => x.id === e.target.value); if (p?.base_url && !targetUrl) setTargetUrl(p.base_url); }}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
-            <Field label="Start at this address"><Input type="url" required value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="https://your-site.example/login" /></Field>
+            {tests.length > 0 && canStartAfter ? (
+              <Field label="Where it starts" hint={startAt === 'recommend' ? 'Replayable names the test of this project to run first, and why. Nothing starts until you have seen it: you confirm it, choose another, or start at an address.' : undefined}>
+                <Select value={startAt} onChange={e => { setStartAt(e.target.value); if (e.target.value === 'recommend') setAdvice(null); }} disabled={busy} data-testid="agent-start-at" aria-label="Where it starts">
+                  <option value="recommend">After the test Replayable recommends</option>
+                  <option value="address">At an address</option>
+                  <optgroup label="After a test of this project">
+                    {tests.map(t => <option key={t.id} value={t.id}>After “{t.title.length > 70 ? `${t.title.slice(0, 70)}…` : t.title}”{t.helper ? ' (helper)' : ''}</option>)}
+                  </optgroup>
+                </Select>
+              </Field>
+            ) : (
+              <Field label="Start at this address"><Input type="url" required value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="https://your-site.example/login" /></Field>
+            )}
           </div>
+          {tests.length > 0 && canStartAfter && startAt === 'address' && (
+            <Field label="Start at this address"><Input type="url" required value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="https://your-site.example/login" /></Field>
+          )}
+          {tests.length > 0 && !canStartAfter && (
+            <p className="text-xs text-muted" data-testid="agent-start-after-update">To start after a test this project already has (for example one that signs in), update the desktop app to {START_AFTER_APP} or later.</p>
+          )}
+          {advice && (advice.sessionId ? startAt === advice.sessionId : startAt === 'address') && (
+            <Callout tone={advice.sessionId ? 'info' : 'warning'} title={advice.sessionId ? `Replayable recommends starting after “${tests.find(t => t.id === advice.sessionId)?.title || 'a test'}”` : 'Replayable found no test to start after'}>
+              <span data-testid="agent-start-advice">
+                {advice.why || (advice.notAsked === 'LLM_NOT_CONFIGURED' ? 'No AI key is saved for this workspace.' : advice.notAsked === 'BUDGET_REACHED' ? 'This month’s AI token budget is used up.' : advice.sessionId ? '' : 'The AI could not be asked just now.')}
+                {' '}{advice.sessionId ? 'Press the button below to start after it, or choose another start above.' : 'Choose a test above yourself, or type the address to start at.'}
+              </span>
+            </Callout>
+          )}
+          {startTest && (
+            <p className="text-xs text-muted" data-testid="agent-start-after-says">
+              “{startTest.title}” runs first in the AI assistant’s browser ({startTest.steps} {startTest.steps === 1 ? 'step' : 'steps'}{pagePath(startTest.endsAt) ? `, ends on ${pagePath(startTest.endsAt)}` : ''}). The new test keeps it as one step, “Run the steps of {startTest.title}”, and records only what comes after it.
+            </p>
+          )}
           {models.length > 1 && (
             <Field label="AI model" hint="Starts on the workspace default (Settings → AI). Your choice is remembered for your next runs; a run keeps the model it started with.">
               <Select value={model} onChange={e => chooseModel(e.target.value)} disabled={busy} data-testid="agent-model">
@@ -229,7 +303,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || noKey || !!startWhy} aria-describedby={startWhy || noKey ? 'agent-start-why' : undefined}><Sparkles className="w-4 h-4" /> {busy ? (remote ? 'Starting…' : 'Preparing the browser…') : 'Start'}</Button>
+        <Button type="submit" disabled={busy || noKey || !!startWhy} aria-describedby={startWhy || noKey ? 'agent-start-why' : undefined}><Sparkles className="w-4 h-4" /> {busy ? (startAt === 'recommend' ? 'Looking for a test to start after…' : remote ? 'Starting…' : 'Preparing the browser…') : startAt === 'recommend' ? 'Find the test to start after' : startTest ? `Start after “${startTest.title.length > 30 ? `${startTest.title.slice(0, 30)}…` : startTest.title}”` : 'Start'}</Button>
         <p className="text-xs text-subtle">
           {remote ? 'The AI assistant works in a browser in our cloud and you watch it here. It cannot reach a site that only your company’s network can open: use the desktop app for those.' : inApp ? 'The AI assistant works in a browser on this computer and you watch it here.' : 'A browser window opens on this computer.'} Nothing is saved until you review the steps.{' '}
           {/* The one sentence about cost on this page. */}
@@ -523,7 +597,17 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         <Section className="xl:col-span-2" title={<Segmented value={tab} onChange={setTab} options={[{ value: 'activity', label: 'Activity' }, { value: 'steps', label: `Recorded steps (${state.steps.length})` }]} />}>
           {tab === 'activity' ? (
             <div className="space-y-2 max-h-[34rem] overflow-y-auto pr-1">
-              {state.turns.length === 0 && <p className="text-sm text-subtle">The AI assistant is looking at the page…</p>}
+              {state.startAfter && (
+                <div className="border border-line rounded-md p-3 bg-raised" data-testid="agent-start-after">
+                  <p className="text-sm font-medium text-ink">{state.startAfter.status === 'done' ? `Started after “${state.startAfter.title}”` : `Running “${state.startAfter.title}” first`}</p>
+                  <p className="text-xs text-muted mt-1">
+                    {state.startAfter.status === 'done'
+                      ? `Its ${state.startAfter.steps} ${state.startAfter.steps === 1 ? 'step' : 'steps'} ran in this browser before the AI assistant began. The test keeps them as one step and records only what comes after.`
+                      : `Step ${Math.min(state.startAfter.done + 1, state.startAfter.steps)} of ${state.startAfter.steps}. The AI assistant begins when it has finished.`}
+                  </p>
+                </div>
+              )}
+              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">The AI assistant is looking at the page…</p>}
               {state.turns.map(t => (
                 <div key={t.step} className="border border-line rounded-md p-3">
                   <div className="flex items-start justify-between gap-2">

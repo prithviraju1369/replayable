@@ -250,6 +250,8 @@ export async function resolveRunLayers({ environmentId = null, sessionId, action
 }
 
 const PRIVATE_SOURCES = new Set([SOURCE.ENVIRONMENT_SECRET, SOURCE.DATASET_SECRET, SOURCE.RECORDED]);
+/** Is a value of this source private (a secret of an environment or dataset, or one typed while recording)? */
+export const isPrivateSource = (source) => PRIVATE_SOURCES.has(source);
 // What the run page may say of the run's values, with a password placeholder and a template that holds
 // anything private hidden ('secret'), and what a hidden template is made of hidden with it.
 export function hidePrivate(made, { secretNames = [], templateUses = {}, sources = {} } = {}) {

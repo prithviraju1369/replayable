@@ -6,6 +6,7 @@
 // The planner is passed in ({ plan(input), validate(input) }): in the product it asks the
 // platform, which makes the model call with a key this machine never sees.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { AgentBrowser, thumbnailOf } from './browser.js';
 import { mapAction, nowMs, isSecretStep, secretValueFor, VARIABLE } from './actionMapper.js';
 import * as net from './networkLog.js';
@@ -113,11 +114,14 @@ export function classifyFailure(observation) {
 
 // What the planner is told about the steps so far: enough to know what happened, never a
 // cookie or stored value (a storage snapshot's contents stay out of the model's sight).
+// The name of the test a `run-test` step runs ("start after a test"), quoted.
+const runTestTitle = (a) => { try { return `"${String(JSON.parse(a.value).title || 'another test').slice(0, 100)}"`; } catch { return 'another test'; } };
 export function historyForPlanner(actions) {
   return actions.map(a => ({
     sequence: a.sequence, actionType: a.actionType, url: a.url,
     ...(a.locatorValues?.[0] ? { selector: String(a.locatorValues[0]).slice(0, 200) } : {}),
-    ...(a.value != null && a.actionType !== 'storage-snapshot' ? { value: String(a.value).slice(0, 200) } : {}),
+    ...(a.actionType === 'run-test' ? { value: `already done before you started: the steps of the test ${runTestTitle(a)}` }
+      : a.value != null && a.actionType !== 'storage-snapshot' ? { value: String(a.value).slice(0, 200) } : {}),
   }));
 }
 
@@ -225,7 +229,18 @@ export async function runAgent({
   // recording (undo, rewind), for the platform's copy; `stepShots`: each recorded step's event
   // carries a small picture of the page right after it.
   control = null, onRemove = null, stepShots = true,
+  // "Start after a test" (owner 2026-12-14): { sessionId, title, steps, variables, privateNames } from
+  // the platform. Its steps are run first in this browser by the replay engine and the run goes on
+  // from the page they end on; the test keeps ONE step for it (`run-test`), then only its own steps.
+  startAfter = null,
 }) {
+  const pre = startAfter && Array.isArray(startAfter.steps) && startAfter.steps.length ? startAfter : null;
+  let preStep = null;
+  // Its private values (a saved password): typed by the replay, never shown to the model or the person.
+  const prePrivate = pre ? Object.fromEntries((pre.privateNames || []).filter(n => pre.variables?.[n] != null).map(n => [n, String(pre.variables[n])])) : {};
+  const expandFor = () => (pre && preStep ? { [preStep.clientId]: { title: pre.title, steps: pre.steps } } : null);
+  // What the model is asked to do: the instruction, and that the first part is done already.
+  const task = pre ? `${instruction}\n\n[Already done in this browser before you started: the ${pre.steps.length} steps of the existing test "${pre.title}" were run, and the page is as they left it. Do NOT do those steps again (do not open the start address again, do not sign in again). Do and check only what the instruction asks beyond that, starting from the page as it is now.]` : instruction;
   // After Stop (or the person taking control, or a rewind), the turn that was cut short keeps
   // running in the background until its model call returns: it must neither act on the page
   // nor show anything more (`cut`, the turn's own flag, see turnStore).
@@ -277,7 +292,7 @@ export async function runAgent({
   const b = browser || new AgentBrowser({ ...browserOptions, onScreenshot: (shot) => emit('SCREENSHOT', { data_url: shot, source: 'action' }) });
   // Never a number twice, even after steps were taken out (a check names a step by it).
   const map = (step, extra = {}) => mapAction(step, { sequence: Math.max(actions.length, topSeq) + 1, ...extra });
-  const scrub = scrubber(variables);
+  const scrub = scrubber({ ...prePrivate, ...variables });
   // Selectors of fields that were given a private value: nothing read back from them is kept.
   const privateFields = new Set();
 
@@ -510,9 +525,10 @@ export async function runAgent({
   const serial = (fn) => { const p = commandChain.then(fn); commandChain = p.catch(() => {}); return p; };
   function inputsIdle() { return inputChain; }
   const requestInterrupt = (req) => { interruptReq = req; interrupt.set(); };
-  const replayVariables = () => ({ ...secrets, ...variables });
-  // Masks every private value the run knows, including those typed by the person during take control.
-  const scrubAll = (text) => scrubber(replayVariables())(text);
+  const replayVariables = () => ({ ...(pre?.variables || {}), ...secrets, ...variables });
+  // Every private value the run knows, including those typed by the person during take control.
+  const privateValues = () => ({ ...prePrivate, ...secrets, ...variables });
+  const scrubAll = (text) => scrubber(privateValues())(text);
   const readable = (err) => engineReason(String(err?.message || err || '')).replace(/\.$/, '');
 
   const handler = {
@@ -573,19 +589,19 @@ export async function runAgent({
   async function rewind(req) {
     const idx = actions.findIndex(a => a.clientId === req.to);
     if (idx < 0) { await refuse({ cmd: 'rewind' }, 'That step is not in the recording.'); return false; }
-    if (idx === 0) { await refuse({ cmd: 'rewind' }, 'The first step opens the page: rewind to a later step, or discard the run.'); return false; }
+    if (idx === 0) { await refuse({ cmd: 'rewind' }, preStep ? `The first step runs the test “${pre.title}” the run starts after: rewind to a later step, or discard the run.` : 'The first step opens the page: rewind to a later step, or discard the run.'); return false; }
     const kept = actions.slice(0, idx), dropped = actions.slice(idx);
     const was = phase;
     phase = 'busy';
     await rawEmit('REWINDING', { to: req.to, kept: kept.length });
     let restored = null, why = '';
     try {
-      restored = await replaySteps(kept, { browser: b.browser, variables: replayVariables(), keep: true, viewport: b.options?.viewport || null, onContext: b.onContext, follow: (p) => b.live?.follow(p).catch(() => {}) });
+      restored = await replaySteps(kept, { browser: b.browser, variables: replayVariables(), keep: true, viewport: b.options?.viewport || null, onContext: b.onContext, follow: (p) => b.live?.follow(p).catch(() => {}), expand: expandFor() });
       const typeOf = new Map(kept.map(a => [a.clientId, a]));
       const bad = restored.results.find(r => r.status === 'failed' && !isCheck(typeOf.get(r.clientId)?.actionType));
       if (bad) {
         const at = kept.findIndex(a => a.clientId === bad.clientId);
-        why = `step ${at + 1} (${describeStep(kept[at])}) did not replay: ${bad.error || 'it failed'}`;
+        why = preStep && bad.clientId === preStep.clientId ? `the test “${pre.title}” it starts after did not replay (${bad.error || 'it failed'})` : `step ${at + 1} (${describeStep(kept[at])}) did not replay: ${bad.error || 'it failed'}`;
         await restored.context?.close().catch(() => {});
         restored = null;
       }
@@ -694,7 +710,7 @@ export async function runAgent({
       // An ordinary field that holds a private value (filled with a {{NAME}}) is never
       // the base of a step in clear text: the person clears it and types the whole value, or
       // leaves it to the agent.
-      const privates = Object.values(replayVariables()).map(v => String(v ?? '')).filter(v => v.length >= 3);
+      const privates = Object.values(privateValues()).map(v => String(v ?? '')).filter(v => v.length >= 3);
       // (A password box is fine: its value is recorded as {{NAME}} and kept only as the step's secret.)
       if (!field.secret_name && (privateFields.has(field.selector) || privates.some(v => before.includes(v))))
         return { ok: false, message: 'That field holds a private value, so typing into it from here is not recorded. Leave it to the agent, or use a {{NAME}} value in the instruction.' };
@@ -719,7 +735,7 @@ export async function runAgent({
     const job = (async () => {
       await rawEmit('REPLAY_STARTED', { total: kept.length });
       try {
-        await replaySteps(kept, { browser: b.browser, variables: replayVariables(), keep: false, signal: ac.signal, onContext: b.onContext,
+        await replaySteps(kept, { browser: b.browser, variables: replayVariables(), keep: false, signal: ac.signal, onContext: b.onContext, expand: expandFor(),
           follow: (p) => b.live?.follow(p).catch(() => {}), thumbnail: (p) => thumbnailOf(p, { scale: 0.3 }),
           onStep: async (r) => {
             if (ac.signal.aborted) return;
@@ -740,24 +756,66 @@ export async function runAgent({
   }
   async function stopReplay() { const r = replaying; if (r) { r.abort(); await r.done.catch(() => {}); } }
 
+  // "Start after a test": its steps are run here first, as a run of the saved test will run them (the
+  // replay engine, in a context of this browser), and the run goes on in that context. The recording's
+  // first step is the one step that names it. A step of it that fails, a check included (the page is
+  // not where that test says it should be, and a run of the new test would fail there too), ends
+  // the run before anything is recorded, with the step and the reason.
+  async function startAfterTest() {
+    await emit('PRETEST_STARTED', { title: pre.title, session_id: pre.sessionId, steps: pre.steps.length });
+    preStep = {
+      sequence: 1, actionType: 'run-test', url: null, locatorType: null, locatorValues: [], inputType: null,
+      value: JSON.stringify({ sessionId: pre.sessionId, title: pre.title }), visualCheckData: null,
+      capturedAt: nowMs(), arrivalIndex: 1, clientId: randomUUID().replace(/-/g, ''), source: 'agent',
+    };
+    const ac = new AbortController();
+    const onStop = () => ac.abort();
+    const watchStop = setInterval(() => { if (stop.isSet) onStop(); }, 300);
+    let failed = null, restored = null;
+    try {
+      restored = await replaySteps([preStep], {
+        browser: b.browser, variables: replayVariables(), keep: true, viewport: b.options?.viewport || null, onContext: b.onContext, signal: ac.signal,
+        follow: (p) => b.live?.follow(p).catch(() => {}), expand: expandFor(),
+        onPart: async (r) => {
+          if (r.status === 'failed' && !failed) { failed = { k: r.k, error: r.error, check: r.check }; ac.abort(); }
+          await rawEmit('PRETEST_STEP', { n: r.k, of: r.of, status: r.status });
+        },
+      });
+    } catch (err) {
+      if (!failed && !stop.isSet) failed = { k: null, error: readable(err) };
+    } finally { clearInterval(watchStop); }
+    if (stop.isSet && !failed) { await restored?.context?.close().catch(() => {}); throw new Error(`Stopped while “${pre.title}” was running first. Nothing was recorded.`); }
+    if (failed || !restored?.page) {
+      await restored?.context?.close().catch(() => {});
+      const where = failed?.k ? `its ${failed.check ? 'check at step' : 'step'} ${failed.k} ${failed.check ? 'was not true' : 'did not work'} (${scrubAll(failed.error || 'it failed')})` : scrubAll(failed?.error || 'its steps did not finish');
+      throw new Error(`The test “${pre.title}” did not get through, so nothing was recorded: ${where}. Run that test on its own to see why, or choose another start.`);
+    }
+    await b.adopt(restored.context, restored.page);
+    await log(preStep, null, { group: 'start', label: pre.title });
+    await emit('PRETEST_DONE', { title: pre.title, steps: pre.steps.length, url: b.currentUrl });
+  }
+
   let launched = false, prevUrl = null;
   try {
-    await emit('RUN_STARTED', { instruction, target_url: targetUrl, step_limit: maxSteps, max_duration_seconds: Math.round(maxDurationMs / 1000) });
+    await emit('RUN_STARTED', { instruction, target_url: targetUrl, step_limit: maxSteps, max_duration_seconds: Math.round(maxDurationMs / 1000), ...(pre ? { start_after: pre.title } : {}) });
     if (!browser) await b.launch();
     launched = true;
 
     // The opening navigation is a recorded step, exactly like the extension's first
     // `navigate`: the replay starts on a blank page otherwise.
-    targetUrl = webAddress(targetUrl);
-    const nav = map({ type: 'navigate', value: targetUrl }, { url: targetUrl, capturedAt: nowMs() });
-    await b.navigate(targetUrl);
-    await log(nav, null, { group: 'start' });
+    if (pre) await startAfterTest();
+    else {
+      targetUrl = webAddress(targetUrl);
+      const nav = map({ type: 'navigate', value: targetUrl }, { url: targetUrl, capturedAt: nowMs() });
+      await b.navigate(targetUrl);
+      await log(nav, null, { group: 'start' });
+    }
     b.consumePageLoad(); b.consumeDialogs();      // a dialog raised while the first page loads has no step to follow
     await storageSnapshot('start', { group: 'start' });
     prevUrl = b.currentUrl;
     await emit('SCREENSHOT', { data_url: await b.screenshot() });
     // [agent-guide] the instruction becomes a checklist before the first turn
-    if (typeof planner.goals === 'function') { guide = createGuide({ b, planner, emit, pause, scrub, privateFields, cleanElements, perform, addTokens: (n) => { tokens += n; }, instruction, notes, variables, actions, stop, startUrl: b.currentUrl, calendar, isCut: cut }); await guide.begin(); }
+    if (typeof planner.goals === 'function') { guide = createGuide({ b, planner, emit, pause, scrub, privateFields, cleanElements, perform, addTokens: (n) => { tokens += n; }, instruction: task, notes, variables, actions, stop, startUrl: b.currentUrl, calendar, isCut: cut }); await guide.begin(); }
 
     // One turn. Returns 'done' when the planner says the instruction is fulfilled, 'stop'
     // when the operator ended a pause by stopping.
@@ -790,7 +848,7 @@ export async function runAgent({
 
       const pin = guide ? guide.planInput(seen) : {};      // [agent-guide] observation, checklist, result of the last action
       const response = (guide && takeQueued(pin, seen, elements)) || await planner.plan({
-        instruction, screenshot, elements: elements.map(e => ({ index: e.index, tag: e.tag, type: e.type, text: scrub(e.text), selector: e.selector, checked: e.checked, kind: e.kind, secret_name: e.secret_name })),
+        instruction: task, screenshot, elements: elements.map(e => ({ index: e.index, tag: e.tag, type: e.type, text: scrub(e.text), selector: e.selector, checked: e.checked, kind: e.kind, secret_name: e.secret_name })),
         history: historyForPlanner(actions), networkCalls: calls, operatorNotes: [...notes, ...agentNotices.splice(0)], variables: Object.keys(variables),
         storageContext: { cookies: snap.cookies.map(c => ({ name: c.name, domain: c.domain })), local_storage_keys: Object.keys(snap.local_storage) },
         activeTab: { index: b.currentTabIndex, url: b.currentUrl, tab_count: b.tabCount, ...calendar() },

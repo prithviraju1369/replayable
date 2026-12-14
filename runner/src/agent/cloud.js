@@ -90,7 +90,7 @@ export async function runCloudRun(run, { backendUrl, runnerKey, fetchFn = fetch,
   try {
     result = await session({
       platform: platform || createPlatform(backendUrl, run.token, fetchFn),
-      instruction: run.instruction, targetUrl: run.targetUrl, projectId: run.projectId, variables: run.variables || {},
+      instruction: run.instruction, targetUrl: run.targetUrl, projectId: run.projectId, variables: run.variables || {}, startAfter: run.startAfter || null,
       emit: async (type, payload) => queue(type, payload), controls: controls.signals, notes: controls.notes, excluded: () => controls.excluded,
       // Nobody is at this browser.
       pausePatienceMs: PAUSE_PATIENCE_MS, reviewPatienceMs: REVIEW_PATIENCE_MS, guarded: guard, setTimer, clearTimer,

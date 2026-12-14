@@ -36,6 +36,8 @@ export interface AgentRunState {
   stepLimit: number | null;
   turns: Turn[];
   steps: RecordedStep[];                 // everything recorded, in the order it will replay
+  /** "Start after a test": the test whose steps ran first in this browser, and how far they are. */
+  startAfter?: { title: string; steps: number; done: number; status: 'running' | 'done'; url?: string | null } | null;
   notes: string[];
   notices: string[];
   pause: { reason: string; kind: string } | null;
@@ -99,7 +101,15 @@ export function applyEvent(s: AgentRunState, e: AgentEvent, receivedAt?: number)
   const since = receivedAt ?? e.at ?? Date.now();
   const say = (kind: Caption['kind'], text: string): Caption => ({ kind, text, since });
   switch (e.type) {
-    case 'RUN_STARTED': { const host = hostOf(p.target_url); return { ...base, phase: 'working', stepLimit: p.step_limit ?? null, caption: say('opening', host ? `Opening ${host}…` : 'Opening the page…') }; }
+    case 'RUN_STARTED': { const host = hostOf(p.target_url); return { ...base, phase: 'working', stepLimit: p.step_limit ?? null, caption: say('opening', p.start_after ? `Running “${String(p.start_after)}” first…` : host ? `Opening ${host}…` : 'Opening the page…') }; }
+    // "Start after a test": its steps run first in the assistant's browser, then the assistant goes on.
+    case 'PRETEST_STARTED': return { ...base, phase: 'working', startAfter: { title: String(p.title || 'a test'), steps: Number(p.steps) || 0, done: 0, status: 'running' }, caption: say('opening', `Running “${String(p.title || 'a test')}” first…`) };
+    case 'PRETEST_STEP': {
+      const at = s.startAfter || { title: 'a test', steps: Number(p.of) || 0, done: 0, status: 'running' as const };
+      const done = Math.max(at.done, Number(p.n) || 0);
+      return { ...base, startAfter: { ...at, done }, caption: say('opening', `Running “${at.title}” first: step ${done} of ${Number(p.of) || at.steps}`) };
+    }
+    case 'PRETEST_DONE': return { ...base, startAfter: { title: String(p.title || s.startAfter?.title || 'a test'), steps: Number(p.steps) || s.startAfter?.steps || 0, done: Number(p.steps) || s.startAfter?.steps || 0, status: 'done', url: typeof p.url === 'string' ? p.url : null }, caption: say('thinking', 'Reading the page and deciding the next step…') };
     case 'LIVE': return { ...base, liveUrl: typeof p.url === 'string' && LOOPBACK_LIVE.test(p.url) ? p.url : s.liveUrl };
     // Said by the agent for the person watching: it is asking the model, or checking that a step worked.
     case 'STATUS': return p.state === 'thinking' ? { ...base, caption: say('thinking', 'Reading the page and deciding the next step…') } : p.state === 'checking' ? { ...base, caption: say('checking', 'Checking it worked') } : base;
@@ -283,6 +293,7 @@ export function describeRecorded(step: RecordedStep): string {
   const t = step.actionType;
   if (t === 'storage-snapshot') return 'Keep the browser’s saved sign-in and settings (storage)';
   if (t === 'navigate') return `Go to ${step.url || step.value || 'the page'}`;
+  if (t === 'run-test') return `Run the steps of “${step.label || 'another test'}” first`;
   const own = describeStep({ action_type: t, value: step.value, url: step.url });
   const name = step.label ? `"${step.label.length > 60 ? `${step.label.slice(0, 60)}…` : step.label}"` : '';
   if (own) return ['hover', 'dblclick', 'rightclick'].includes(t) ? `${own} ${name || 'an element'}` : name && !['dialog', 'upload', 'wait-for-url'].includes(t) ? `${own} in ${name}` : own;

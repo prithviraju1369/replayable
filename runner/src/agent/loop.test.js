@@ -15,6 +15,10 @@ const PAGES = {
         <button id="dead">Does nothing</button>
         <p id="out"></p>`,
   '/next': `<h1>Second page</h1><p>You made it</p>`,
+  '/login': `<h1>Sign in</h1><input id="user" name="user"><input id="pass" name="pass" type="password">
+        <button id="in" onclick="if (document.getElementById('pass').value === 'hunter2-secret') { sessionStorage.setItem('who', document.getElementById('user').value); location.href = '/account'; } else document.getElementById('err').textContent = 'Wrong password'">Sign in</button><p id="err"></p>`,
+  '/account': `<h1>Account</h1><p id="who"></p><a id="orders" href="/next">Orders</a>
+        <script>document.getElementById('who').textContent = 'Signed in as ' + (sessionStorage.getItem('who') || 'nobody')</script>`,
 };
 let server, base;
 before(async () => {
@@ -280,4 +284,86 @@ test('after Stop, the turn still waiting for the model neither acts on the page 
   assert.deepEqual(after.filter(t => ['THINKING', 'SCREENSHOT', 'STATUS'].includes(t)), [], `nothing more is shown after Stop: ${after.join(', ')}`);
   assert.equal(lateUrl, null, 'the late answer was not carried out on the page');
   assert.ok(!res.actions.some(a => /late-after-stop/.test(a.url || a.value || '')), 'nor recorded');
+});
+
+// "Start after a test": what the platform hands over (services/agentStartAfterService.js forRun).
+const preStep = (sequence, action_type, extra = {}) => ({ id: `pre-${sequence}`, sequence, action_type, url: `${base}/login`, value: null, input_type: null, locator_type: 'css', ...extra });
+const signIn = (over = {}) => ({
+  sessionId: '11111111-2222-4333-8444-555555555555', title: 'Sign in',
+  steps: [
+    preStep(1, 'navigate', { locator_type: null }),
+    preStep(2, 'fill', { locator_value_1: '#user', value: 'ann', input_type: 'text' }),
+    preStep(3, 'fill', { locator_value_1: '#pass', value: '{{LOGIN_PASSWORD}}', input_type: 'password' }),
+    preStep(4, 'click', { locator_value_1: '#in' }),
+    preStep(5, 'assert-text-visible', { url: `${base}/account`, locator_type: null, value: 'Signed in as ann' }),
+  ],
+  variables: { LOGIN_PASSWORD: 'hunter2-secret' }, privateNames: ['LOGIN_PASSWORD'], ...over,
+});
+
+test('start after a test: its steps run first, the recording keeps ONE step for it and only what the assistant did after', async () => {
+  const r = await go([(i) => ({ type: 'click', element_index: find(i, 'Orders') }), { type: 'assert-text-visible', value: 'You made it' }],
+    { run: { targetUrl: null, startAfter: signIn() } });
+  assert.equal(r.saved, true); assert.equal(r.ended, 'done');
+  assert.deepEqual(r.types, ['run-test', 'storage-snapshot', 'click', 'wait-for-url', 'wait', 'storage-snapshot', 'assert-text-visible', 'storage-snapshot'], 'no step of Sign in is copied, and nothing opens an address');
+  const [first, , click] = r.actions;
+  assert.deepEqual(JSON.parse(first.value), { sessionId: '11111111-2222-4333-8444-555555555555', title: 'Sign in' });
+  assert.equal(first.sequence, 1); assert.equal(first.url, null);
+  assert.equal(click.url, `${base}/account`, 'the assistant went on from the page Sign in ended on');
+  // The person watching is told, step by step.
+  const told = r.events.filter(e => e.type.startsWith('PRETEST_')).map(e => e.type);
+  assert.deepEqual(told, ['PRETEST_STARTED', ...Array(5).fill('PRETEST_STEP'), 'PRETEST_DONE']);
+  assert.deepEqual(r.events.filter(e => e.type === 'PRETEST_STEP').map(e => [e.payload.n, e.payload.of, e.payload.status]), [1, 2, 3, 4, 5].map(n => [n, 5, 'passed']));
+  assert.equal(r.events.find(e => e.type === 'PRETEST_DONE').payload.url, `${base}/account`);
+  assert.equal(r.events.find(e => e.type === 'RUN_STARTED').payload.start_after, 'Sign in');
+  // The model: told the first part is done and not to do it again; the signed-in page is what it sees.
+  const seen = r.planner.seen[0];
+  assert.match(seen.instruction, /^test\n\n\[Already done in this browser before you started: the 5 steps of the existing test "Sign in"/);
+  assert.match(seen.instruction, /Do NOT do those steps again/);
+  assert.ok(seen.elements.some(e => (e.text || '').includes('Orders')));
+  assert.match(JSON.stringify(seen.history), /already done before you started: the steps of the test \\"Sign in\\"/);
+  // Its saved password was typed by the replay and is nowhere in what the model or the person got.
+  assert.ok(!JSON.stringify(r.planner.seen).includes('hunter2-secret'));
+  assert.ok(!JSON.stringify(r.events).includes('hunter2-secret'));
+  assert.ok(!JSON.stringify(r.posted).includes('hunter2-secret'));
+});
+
+test('start after a test that does not get through: the run ends before anything is recorded, with the step and the reason', async () => {
+  const events = [];
+  const stop = new Signal(), confirm = new Signal(), reject = new Signal(), resume = new Signal();
+  const posted = [];
+  let plans = 0;
+  await assert.rejects(runAgent({
+    instruction: 'test', targetUrl: null, startAfter: signIn({ variables: { LOGIN_PASSWORD: 'wrong-pass-1' } }),
+    planner: { plan: async () => { plans += 1; return { reasoning: '', plan: '', action: { type: 'wait', value: '10' }, done: true }; }, validate: async () => ({ success: true }) },
+    emit: async (type, payload) => { events.push({ type, payload }); }, resume, confirm, reject, stop, onAction: async (a) => { posted.push(a); },
+    browserOptions: { headless: true, overlay: false }, maxRetries: 1,
+  }), (err) => {
+    assert.match(err.message, /^The test “Sign in” did not get through, so nothing was recorded: its check at step 5 was not true/);
+    assert.match(err.message, /Run that test on its own to see why, or choose another start\.$/);
+    assert.ok(!err.message.includes('wrong-pass-1'));
+    return true;
+  });
+  assert.equal(plans, 0, 'the model is never asked');
+  assert.deepEqual(posted, [], 'nothing was recorded');
+  assert.ok(!events.some(e => e.type === 'PRETEST_DONE'));
+});
+
+test('start after a test: the recording replays from a clean browser with that test\'s steps in the place of its one step', async () => {
+  const r = await go([(i) => ({ type: 'click', element_index: find(i, 'Orders') }), { type: 'assert-text-visible', value: 'You made it' }],
+    { run: { targetUrl: null, startAfter: signIn() } });
+  const { replaySteps } = await import('./replay.js');
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const pre = signIn();
+    const parts = [];
+    const out = await replaySteps(r.actions, { browser, variables: pre.variables, keep: false, expand: { [r.actions[0].clientId]: { title: pre.title, steps: pre.steps } }, onPart: (p) => { parts.push(p.k); } });
+    assert.deepEqual(parts, [1, 2, 3, 4, 5]);
+    const mine = out.results.filter(x => x.clientId === r.actions[0].clientId);
+    assert.deepEqual(mine.map(x => x.status), ['passed'], 'one verdict for the one step');
+    assert.deepEqual(out.results.filter(x => x.status === 'failed'), []);
+    // Without the test's steps the same recording cannot start: nothing opens a page.
+    const bare = await replaySteps(r.actions, { browser, variables: pre.variables, keep: false });
+    assert.ok(bare.results.some(x => x.status === 'failed'));
+  } finally { await browser.close(); }
 });

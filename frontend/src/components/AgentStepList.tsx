@@ -104,7 +104,7 @@ export function AgentStepList({ steps, review, excluded, redundant, onToggle, re
         return (
           <li key={s.clientId} data-step={i + 1} data-out={out || undefined} className={`group/step rounded-sm px-1.5 py-1.5 text-sm ${verdict?.status === 'failed' ? 'bg-danger-bg' : ''} ${going ? 'opacity-50 line-through decoration-subtle' : ''}`}>
             <div className="flex items-start gap-2">
-              {review && <input type="checkbox" className="mt-1 shrink-0" checked={!out} disabled={first} aria-label={`Keep step ${i + 1}: ${said}`} title={first ? 'The first step opens the page and cannot be left out' : undefined} onChange={() => onToggle(s.clientId)} />}
+              {review && <input type="checkbox" className="mt-1 shrink-0" checked={!out} disabled={first} aria-label={`Keep step ${i + 1}: ${said}`} title={first ? (s.actionType === 'run-test' ? 'The first step runs the test this one starts after and cannot be left out' : 'The first step opens the page and cannot be left out') : undefined} onChange={() => onToggle(s.clientId)} />}
               <span className="text-subtle tabular-nums w-5 text-right shrink-0 mt-0.5">{i + 1}</span>
               <span className={`min-w-0 flex-1 ${out ? 'opacity-60' : ''}`}>
                 <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
@@ -112,6 +112,7 @@ export function AgentStepList({ steps, review, excluded, redundant, onToggle, re
                   {s.byPerson && <Badge tone="brand" className="gap-1"><User className="w-3 h-3" aria-hidden="true" /> You</Badge>}
                   <span className="min-w-0 text-ink break-words">{said}</span>
                 </span>
+                {first && s.actionType === 'run-test' && <span className="block text-xs text-subtle" data-testid="agent-step-start-after">Always kept: the test starts where that test ends. Its own steps are not copied into this test.</span>}
                 {why && out && <span className="block text-xs text-subtle">{REDUNDANT_TEXT[why.reason]}: left out</span>}
                 {verdict && <span className="mt-0.5 block"><Verdict result={verdict} /></span>}
                 {s.selectors && s.selectors.length > 0 && (

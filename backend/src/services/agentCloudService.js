@@ -44,12 +44,17 @@ export function checkStart(input) {
   try { return rules.cleanStart(input); } catch (err) { throw bad(err.message); }
 }
 
-export async function start({ orgId, userId, instruction, targetUrl, projectId, variables }) {
+export async function start({ orgId, userId, instruction, targetUrl, projectId, variables, startAfter = null }) {
   if (!orgId || !userId) throw bad('Sign in to start a run');
-  const c = checkStart({ instruction, targetUrl, projectId, variables });
+  const c = checkStart({ instruction, targetUrl, projectId, variables, startAfter });
   await endDeadRuns();
   const { rows: project } = await deps.query('SELECT 1 FROM projects WHERE id = $1 AND org_id = $2', [c.projectId, orgId]);
   if (!project.length) throw bad('That project is not in this workspace', 'NOT_FOUND');
+  // "Start after a test": a test of this project (what it needs to run is checked when the run starts).
+  if (c.startAfter) {
+    const { rows: pre } = await deps.query('SELECT 1 FROM sessions WHERE id = $1 AND project_id = $2', [c.startAfter, c.projectId]);
+    if (!pre.length) throw bad('The test to start after is not in this project', 'NOT_FOUND');
+  }
   // One cloud run at a time per organization: each holds a whole browser on our servers.
   const { rows: busy } = await deps.query(`SELECT 1 FROM agent_cloud_runs WHERE org_id = $1 AND status IN ('queued', 'running') LIMIT 1`, [orgId]);
   if (busy.length) throw bad('Your workspace already has an AI assistant run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
@@ -59,9 +64,9 @@ export async function start({ orgId, userId, instruction, targetUrl, projectId, 
   let run;
   try {
     ({ rows: [run] } = await deps.query(
-      `INSERT INTO agent_cloud_runs (org_id, user_id, project_id, instruction, target_url, variable_names, variables_encrypted)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at`,
-      [orgId, userId, c.projectId, c.instruction, c.targetUrl, names, names.length ? encrypt(JSON.stringify(c.variables)) : null]));
+      `INSERT INTO agent_cloud_runs (org_id, user_id, project_id, instruction, target_url, variable_names, variables_encrypted, start_after)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
+      [orgId, userId, c.projectId, c.instruction, c.targetUrl || '', names, names.length ? encrypt(JSON.stringify(c.variables)) : null, c.startAfter || null]));
   } catch (err) {
     // The unique index (migration 044) is the real limit; the check above only gives the
     // usual case its message without an error in the log.
@@ -218,7 +223,7 @@ export async function claim(worker) {
                    ORDER BY r.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
      UPDATE agent_cloud_runs r SET status = 'running', claimed_at = NOW(), last_seen_at = NOW(), worker = $1, variables_encrypted = NULL
      FROM next WHERE r.id = next.id
-     RETURNING r.id, r.org_id, r.user_id, r.project_id, r.instruction, r.target_url, next.variables_encrypted AS vars`, [text(worker, 120) || 'runner', JSON.stringify(hostedCapParams())]);
+     RETURNING r.id, r.org_id, r.user_id, r.project_id, r.instruction, r.target_url, r.start_after, next.variables_encrypted AS vars`, [text(worker, 120) || 'runner', JSON.stringify(hostedCapParams())]);
   if (!run) return null;
   let variables = {};
   if (run.vars) { try { variables = JSON.parse(decrypt(run.vars)); } catch { variables = {}; } }
@@ -230,7 +235,7 @@ export async function claim(worker) {
   // middleware/keyScope.js enforces the list (AGENT_RUN_ALLOWED).
   const token = signJwt({ sub: run.user_id, org: run.org_id, role: who.role, email: who.email, scope: 'agent-run', run: run.id }, { ttlSeconds: RUN_TOKEN_SECONDS });
   // `liveKey`: what this runner shows, with the system key, to send the live view of THIS run.
-  return { id: run.id, token, liveKey: liveKeyFor(run.id), instruction: run.instruction, targetUrl: run.target_url, projectId: run.project_id, variables };
+  return { id: run.id, token, liveKey: liveKeyFor(run.id), instruction: run.instruction, targetUrl: run.target_url || null, projectId: run.project_id, variables, ...(run.start_after ? { startAfter: run.start_after } : {}) };
 }
 
 // What the runner reports, in order. Pictures are kept apart (latest + one per turn); every

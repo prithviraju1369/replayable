@@ -46,7 +46,7 @@ export class AgentProcess {
     if (this.child) return { ok: false, error: 'The agent is already working on a run. Finish or stop that one first.' };
     const { token, variables, ...shown } = config;
     this.run = {
-      meta: { id: `run_${Date.now().toString(36)}`, startedAt: new Date().toISOString(), instruction: shown.instruction, targetUrl: shown.targetUrl, projectId: shown.projectId, variableNames: Object.keys(variables || {}) },
+      meta: { id: `run_${Date.now().toString(36)}`, startedAt: new Date().toISOString(), instruction: shown.instruction, targetUrl: shown.targetUrl || null, projectId: shown.projectId, ...(shown.startAfter ? { startAfter: shown.startAfter } : {}), variableNames: Object.keys(variables || {}) },
       history: [], lastShot: null, shots: new Map(), seq: 0, ended: null, turn: 0, sessionId: null, recordingClosed: false,
     };
     const run = this.run;

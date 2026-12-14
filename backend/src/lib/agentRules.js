@@ -31,7 +31,10 @@ export function cleanStart(input) {
   const c = input && typeof input === 'object' ? input : {};
   const instruction = String(c.instruction ?? '').trim().slice(0, MAX_INSTRUCTION);
   if (!instruction) throw new Error('Tell the agent what to do');
-  const targetUrl = webAddress(c.targetUrl);
+  // "Start after a test": that test's steps run first in the assistant's browser and the run goes on
+  // from the page they end on, so no address is asked (its first step opens one).
+  const startAfter = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(c.startAfter ?? '')) ? String(c.startAfter).toLowerCase() : null;
+  const targetUrl = startAfter ? null : webAddress(c.targetUrl);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(c.projectId ?? ''))) throw new Error('Choose a project to save the test in');
   const given = c.variables && typeof c.variables === 'object' && !Array.isArray(c.variables) ? Object.entries(c.variables) : [];
   const variables = {};
@@ -39,7 +42,7 @@ export function cleanStart(input) {
     if (!isVariableName(name)) throw new Error(`"${name}" cannot be used as a name: ${VARIABLE_NAME_HELP}`);
     variables[name] = String(value).slice(0, 2000);
   }
-  return { instruction, targetUrl, projectId: String(c.projectId), variables };
+  return { instruction, targetUrl, projectId: String(c.projectId), variables, ...(startAfter ? { startAfter } : {}) };
 }
 
 // What the person watching may tell a run, cleaned; null for anything else.

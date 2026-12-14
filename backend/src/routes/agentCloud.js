@@ -79,10 +79,10 @@ const gates = [requireOrg, person];
 
 router.post('/', ...gates, async (req, res) => {
   try {
-    // Only these four fields are taken from the request. Who is asking comes from the
+    // Only these five fields are taken from the request. Who is asking comes from the
     // session and nothing a caller sends can replace it.
-    const { instruction, targetUrl, projectId, variables } = req.body || {};
-    res.status(201).json({ ok: true, run: await cloud.start({ instruction, targetUrl, projectId, variables, orgId: req.orgId, userId: req.auth.userId }) });
+    const { instruction, targetUrl, projectId, variables, startAfter } = req.body || {};
+    res.status(201).json({ ok: true, run: await cloud.start({ instruction, targetUrl, projectId, variables, startAfter, orgId: req.orgId, userId: req.auth.userId }) });
   } catch (err) { fail(res, err); }
 });
 router.get('/current', requireOrg, person, async (req, res) => {

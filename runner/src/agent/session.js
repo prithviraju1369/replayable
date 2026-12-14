@@ -22,7 +22,7 @@ export function createPlatform(apiUrl, token, fetchFn = fetch) {
   }
   return {
     call,
-    agentStart: (instruction, projectId) => call('POST', '/agent/runs/start', { instruction, projectId }),
+    agentStart: (instruction, projectId, startAfter = null) => call('POST', '/agent/runs/start', { instruction, projectId, ...(startAfter ? { startAfter } : {}) }),
     agentSteps: (id, count) => call('POST', `/agent/runs/${id}/steps`, { count }),
     agentFinish: (id, status, sessionId, steps) => call('POST', `/agent/runs/${id}/finish`, { status, sessionId, steps }),
     plan: (id, input) => call('POST', `/agent/runs/${id}/plan`, input, { timeoutMs: 120000 }),
@@ -65,7 +65,7 @@ export function readableError(err, { guarded = false } = {}) {
 // `pausePatienceMs` / `reviewPatienceMs`: where nobody may be watching (the cloud), a pause
 // that is not answered in time stops the run and a review that is not answered discards
 // it. null (the desktop app, where the person is at the machine) waits as long as it takes.
-export async function runSession({ platform, instruction, targetUrl, projectId, variables = {}, emit: tell, controls = {}, notes = [], excluded = () => [], browserOptions = {}, run = runAgent, wait,
+export async function runSession({ platform, instruction, targetUrl, projectId, variables = {}, startAfter = null, emit: tell, controls = {}, notes = [], excluded = () => [], browserOptions = {}, run = runAgent, wait,
   pausePatienceMs = null, reviewPatienceMs = null, guarded = false, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const signals = { resume: controls.resume || new Signal(), confirm: controls.confirm || new Signal(), reject: controls.reject || new Signal(), stop: controls.stop || new Signal() };
   // Where the newer commands (undo, rewind, take control …) reach the loop (commands.js).
@@ -92,7 +92,10 @@ export async function runSession({ platform, instruction, targetUrl, projectId, 
   try {
     // 1. Permission and metering: the platform decides whether this organization may run the agent.
     let start;
-    try { start = await platform.agentStart(instruction, projectId); } catch (err) { throw new Error(startRefusal(err)); }
+    try { start = await platform.agentStart(instruction, projectId, startAfter); } catch (err) { throw new Error(startRefusal(err)); }
+    // "Start after a test": the platform answers with that test's steps and values. A platform that
+    // does not know of it answers without them, and the run would begin on a blank page.
+    if (startAfter && !(Array.isArray(start.startAfter?.steps) && start.startAfter.steps.length)) throw new Error('This server cannot start a run after another test yet.');
     agentRunId = start.agentRunId;
 
     // 2. The test exists from the start and fills as the agent works, so a crash mid-run
@@ -133,6 +136,7 @@ export async function runSession({ platform, instruction, targetUrl, projectId, 
     };
     const result = await run({
       instruction, targetUrl, planner, emit, ...signals, control, onRemove, notes, variables, browserOptions,
+      startAfter: startAfter ? start.startAfter : null,
       maxSteps: Number(start.stepCap) || 25,
       onAction: async (action) => { pending.push(action); await flush(); },
       onStep: async () => { turns += 1; },

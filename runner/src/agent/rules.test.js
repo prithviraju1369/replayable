@@ -41,3 +41,14 @@ test('what is kept of an event: pictures apart, by turn; history without them; e
   assert.equal(sortEvent({ type: 'SESSION', payload: { session_id: 's1' } }).sessionId, 's1');
   assert.equal(sortEvent({ type: 'drop table', payload: {} }).stored, null); assert.equal(sortEvent(null).stored, null);
 });
+
+test('start after a test: the test is kept, and no address is asked', () => {
+  const projectId = '11111111-2222-4333-8444-555555555555', pre = 'AAAAAAAA-2222-4333-8444-555555555555';
+  const c = cleanStart({ instruction: 'Check the checkout total', projectId, startAfter: pre });
+  assert.deepEqual(c, { instruction: 'Check the checkout total', targetUrl: null, projectId, variables: {}, startAfter: pre.toLowerCase() });
+  // An address given with it is not used: the test's own first step opens the page.
+  assert.equal(cleanStart({ instruction: 'x', projectId, startAfter: pre, targetUrl: 'https://shop.example/' }).targetUrl, null);
+  // Something that is not a test is no start: the address is asked as always.
+  assert.throws(() => cleanStart({ instruction: 'x', projectId, startAfter: 'cart' }), /http/);
+  assert.equal(cleanStart({ instruction: 'x', projectId, startAfter: 'cart', targetUrl: 'https://shop.example/' }).startAfter, undefined);
+});

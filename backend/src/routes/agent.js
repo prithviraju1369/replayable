@@ -15,6 +15,7 @@ import { encrypt, decrypt } from '../lib/crypto.js';
 import { capabilities } from '../lib/capabilities.js';
 import * as llm from '../services/agentLlm.js';
 import * as plan2 from '../services/agentPlanV2.js';
+import * as startAfter from '../services/agentStartAfterService.js';
 
 const router = Router();
 
@@ -50,12 +51,33 @@ router.post('/runs/start', requireOrg, async (req, res) => {
     }
     const stepCap = Math.min(settings.stepCap || plan.agentStepCap || 25, plan.agentStepCap || 25);
     const byok = key.source === 'byok';
+    // "Start after a test" (services/agentStartAfterService.js): that test's steps and values, for the
+    // assistant's browser. Refused before a run exists, with the reason in words.
+    let pre = null;
+    if (req.body?.startAfter) {
+      try { pre = await startAfter.forRun(req.orgId, req.body.startAfter, req.body?.projectId || null, req.auth); }
+      catch (err) { if (err.status && err.code) return res.status(err.status).json({ ok: false, code: err.code, error: err.message }); throw err; }
+    }
     const { rows: [run] } = await query(
       `INSERT INTO usage_events (org_id, kind, quantity, meta) VALUES ($1, 'agent_run', 0, $2) RETURNING id`,
-      [req.orgId, JSON.stringify({ status: 'started', instruction: String(req.body?.instruction || '').slice(0, 200), projectId: req.body?.projectId || null, byok, stepCap, provider: key.provider, model: key.model })]
+      [req.orgId, JSON.stringify({ status: 'started', instruction: String(req.body?.instruction || '').slice(0, 200), projectId: req.body?.projectId || null, byok, stepCap, provider: key.provider, model: key.model, ...(pre ? { startAfter: pre.sessionId } : {}) })]
     );
-    res.status(201).json({ ok: true, agentRunId: run.id, stepCap, usedRuns, byok, llm: key.source, model: key.model, ...(plan2.guideOn() ? { protocol: plan2.PROTOCOL } : {}) });
+    res.status(201).json({ ok: true, agentRunId: run.id, stepCap, usedRuns, byok, llm: key.source, model: key.model, ...(plan2.guideOn() ? { protocol: plan2.PROTOCOL } : {}), ...(pre ? { startAfter: pre } : {}) });
   } catch (err) { console.error('agent start error:', err); res.status(500).json({ ok: false, error: 'Internal server error' }); }
+});
+
+// Where a run may start: the project's tests it could start after, and (suggest: true, a signed-in
+// person only: it spends the workspace's tokens) the one the AI recommends for this instruction.
+router.post('/start-after/options', requireOrg, async (req, res) => {
+  try {
+    const suggest = req.body?.suggest === true;
+    if (suggest && (req.auth?.type !== 'user' || !req.auth.userId || req.auth.scope)) return res.status(403).json({ ok: false, code: 'PERSON_REQUIRED', error: 'Sign in to the dashboard to ask for a recommendation.' });
+    const chosen = suggest ? (await agentSettings(req.orgId)).modelByUser[req.auth?.userId] || null : null;
+    res.json({ ok: true, ...(await startAfter.options({ orgId: req.orgId, userId: req.auth?.userId || null, projectId: req.body?.projectId, instruction: req.body?.instruction, targetUrl: req.body?.targetUrl, suggest, modelPrefer: chosen })) });
+  } catch (err) {
+    if (err.status && err.code) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+    console.error('agent start-after options error:', err); res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
 });
 
 // ---- the agent's thinking, done on the server ----

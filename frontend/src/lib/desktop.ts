@@ -122,7 +122,8 @@ export interface AgentBridge {
   /** The agent's browser is shown only in the page (cloud, desktop app 1.1.19 and later), so the
       page offers take control and show it. Older desktop apps open a browser window instead. */
   inApp?: boolean;
-  start: (config: { instruction: string; targetUrl: string; projectId: string; variables?: Record<string, string> }) => Promise<Result>;
+  /** `startAfter`: a test whose steps run first (then no address is given). The desktop app does it from 1.1.45. */
+  start: (config: { instruction: string; targetUrl?: string; projectId: string; variables?: Record<string, string>; startAfter?: string }) => Promise<Result>;
   command: (cmd: AgentCommand) => Promise<Result>;
   state: () => Promise<{ ok: boolean; run: AgentRunSnapshot | null }>;
   shot: (step: number) => Promise<{ ok: boolean; shot: AgentShot | null }>;
