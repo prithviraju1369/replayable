@@ -238,7 +238,8 @@ export async function runAgent({
   let preStep = null;
   // Its private values (a saved password): typed by the replay, never shown to the model or the person.
   const prePrivate = pre ? Object.fromEntries((pre.privateNames || []).filter(n => pre.variables?.[n] != null).map(n => [n, String(pre.variables[n])])) : {};
-  const expandFor = () => (pre && preStep ? { [preStep.clientId]: { title: pre.title, steps: pre.steps } } : null);
+  // Its values travel with its steps only (replay.js withExpanded): never in the run's own named values.
+  const expandFor = () => (pre && preStep ? { [preStep.clientId]: { title: pre.title, steps: pre.steps, variables: pre.variables || {} } } : null);
   // What the model is asked to do: the instruction, and that the first part is done already.
   const task = pre ? `${instruction}\n\n[Already done in this browser before you started: the ${pre.steps.length} steps of the existing test "${pre.title}" were run, and the page is as they left it. Do NOT do those steps again (do not open the start address again, do not sign in again). Do and check only what the instruction asks beyond that, starting from the page as it is now.]` : instruction;
   // After Stop (or the person taking control, or a rewind), the turn that was cut short keeps
@@ -525,7 +526,7 @@ export async function runAgent({
   const serial = (fn) => { const p = commandChain.then(fn); commandChain = p.catch(() => {}); return p; };
   function inputsIdle() { return inputChain; }
   const requestInterrupt = (req) => { interruptReq = req; interrupt.set(); };
-  const replayVariables = () => ({ ...(pre?.variables || {}), ...secrets, ...variables });
+  const replayVariables = () => ({ ...secrets, ...variables });
   // Every private value the run knows, including those typed by the person during take control.
   const privateValues = () => ({ ...prePrivate, ...secrets, ...variables });
   const scrubAll = (text) => scrubber(privateValues())(text);

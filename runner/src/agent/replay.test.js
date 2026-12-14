@@ -26,7 +26,12 @@ test('the step that names the test a run starts after is replayed as that test\'
   const { steps, partOf } = withExpanded(base, { pre: { title: 'Sign in', steps: pre } });
   // The design check needs a real run; the others stand where the one step stood, numbered again.
   assert.deepEqual(steps.map(s => [s.id, s.sequence, s.action_type]), [['pre#1', 1, 'navigate'], ['pre#2', 2, 'fill'], ['pre#3', 3, 'assert-text-visible'], ['own', 4, 'click'], ['net', 5, 'assert-network-request']]);
-  assert.equal(steps[1].value, '{{LOGIN_PASSWORD}}', 'a private value stays a name: the engine types it');
+  assert.equal(steps[1].value, '{{LOGIN_PASSWORD}}', 'without its values a private value stays a name');
+  // With that test's values, they are filled into ITS steps only: the run's own step keeps the name.
+  const base2 = engineSteps([step('pre', 'run-test', { at: 1 }), step('own', 'fill', { at: 2, value: '{{LOGIN_PASSWORD}}' })]);
+  const filled = withExpanded(base2, { pre: { title: 'Sign in', steps: pre, variables: { LOGIN_PASSWORD: 'hunter2' } } });
+  assert.equal(filled.steps[1].value, 'hunter2');
+  assert.equal(filled.steps.find(s => s.id === 'own').value, '{{LOGIN_PASSWORD}}');
   assert.deepEqual(partOf.get('pre#3'), { clientId: 'pre', k: 3, of: 3, check: true, title: 'Sign in' });
   assert.equal(partOf.get('pre#1').check, false);
   // The network check named the run's own step 2: that step is the fourth now.

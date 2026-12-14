@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { substituteVariables } from '../engine/variables.js';
 import { executeJob } from '../engine/testExecutor.js';
 import { egressGuardEnabled } from '../engine/egressGuard.js';
 import { screenshotsDir } from '../engine/screenshotCapture.js';
@@ -34,7 +35,8 @@ export function engineSteps(actions) {
   }));
 }
 
-// A `run-test` step named in `expand` becomes the steps of the test it names, in its place; every
+// A `run-test` step named in `expand` ({ [clientId]: { title, steps, variables } }) becomes the steps
+// of the test it names, in its place, with that test's values filled in; every
 // step is numbered again, and a network check's `anchorStep` (the number of the step that caused the
 // request) moves with the step it names. → { steps, partOf: engine id → { clientId, k, of, check, title } }
 export function withExpanded(base, expand, keep = false) {
@@ -45,7 +47,10 @@ export function withExpanded(base, expand, keep = false) {
     const ex = s.action_type === 'run-test' ? expand[s.id] : null;
     if (!ex?.steps?.length) { moved.set(s.sequence, steps.length + 1); steps.push({ ...s, sequence: steps.length + 1 }); continue; }
     // As for the run's own steps: design checks need a real run, and a kept context has no network recording.
-    const own = ex.steps.filter(p => { const t = p.action_type ?? p.actionType; return t !== 'visual-check' && !(keep && NETWORK_CHECKS.has(t)); });
+    const kept = ex.steps.filter(p => { const t = p.action_type ?? p.actionType; return t !== 'visual-check' && !(keep && NETWORK_CHECKS.has(t)); });
+    // That test's own values (a saved password) are filled into ITS steps here and go nowhere else:
+    // a step of the run itself that names one of them is not given it.
+    const own = ex.variables && Object.keys(ex.variables).length ? substituteVariables(kept, ex.variables) : kept;
     own.forEach((p, k) => {
       const id = `${s.id}#${k + 1}`;
       partOf.set(id, { clientId: s.id, k: k + 1, of: own.length, check: isCheck(p.action_type ?? p.actionType), title: ex.title || 'the test it starts after' });

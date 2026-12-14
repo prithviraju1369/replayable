@@ -357,7 +357,8 @@ test('start after a test: the recording replays from a clean browser with that t
   try {
     const pre = signIn();
     const parts = [];
-    const out = await replaySteps(r.actions, { browser, variables: pre.variables, keep: false, expand: { [r.actions[0].clientId]: { title: pre.title, steps: pre.steps } }, onPart: (p) => { parts.push(p.k); } });
+    const expand = { [r.actions[0].clientId]: { title: pre.title, steps: pre.steps, variables: pre.variables } };
+    const out = await replaySteps(r.actions, { browser, variables: {}, keep: false, expand, onPart: (p) => { parts.push(p.k); } });
     assert.deepEqual(parts, [1, 2, 3, 4, 5]);
     const mine = out.results.filter(x => x.clientId === r.actions[0].clientId);
     assert.deepEqual(mine.map(x => x.status), ['passed'], 'one verdict for the one step');
@@ -365,5 +366,13 @@ test('start after a test: the recording replays from a clean browser with that t
     // Without the test's steps the same recording cannot start: nothing opens a page.
     const bare = await replaySteps(r.actions, { browser, variables: pre.variables, keep: false });
     assert.ok(bare.results.some(x => x.status === 'failed'));
+    // That test's saved password is for ITS steps only: a step of the run itself that names it is
+    // not given it (it fails as a name nobody supplied), and the value is typed nowhere else.
+    const own = { ...r.actions[2], clientId: 'sneak', actionType: 'fill', value: '{{LOGIN_PASSWORD}}', locatorType: 'css', locatorValues: ['#orders'], capturedAt: r.actions[1].capturedAt + 1, arrivalIndex: 99 };
+    const sneaky = await replaySteps([r.actions[0], r.actions[1], own], { browser, variables: {}, keep: false, expand });
+    const verdict = sneaky.results.find(x => x.clientId === 'sneak');
+    assert.equal(verdict.status, 'failed');
+    assert.match(verdict.error, /LOGIN_PASSWORD/);
+    assert.ok(!JSON.stringify(sneaky.results).includes('hunter2-secret'));
   } finally { await browser.close(); }
 });
