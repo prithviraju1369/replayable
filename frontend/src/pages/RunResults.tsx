@@ -79,7 +79,8 @@ export function RunResults() {
   // Inside the desktop app: what this computer's test engine is doing, for a run that waits.
   const desktopStatus = useDesktopStatus();
   const queued = queuedSaying(desktopStatus ? desktopStatus.worker : null);
-  const [results, setResults] = useState<RunResult[]>([]);
+  // Every result the run reported; `results` (below) is what the page shows of them.
+  const [allResults, setResults] = useState<RunResult[]>([]);
   const [runStatus, setRunStatus] = useState<string>('queued');
   // The run it waits for and starts from (a helper's run: backend services/runOrderService.js).
   const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string; group?: boolean } | null>(null);
@@ -103,7 +104,14 @@ export function RunResults() {
   const confirm = useConfirm();
   const [deleting, setDeleting] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [expectedSteps, setExpectedSteps] = useState<number | null>(null);
+  const [expectedAll, setExpectedSteps] = useState<number | null>(null);
+  // A helper its group ran already (run plans, "once in this group"): its steps were not done in this
+  // run, so they are not listed (owner 2026-12-14); the note above the steps says which and where it ran.
+  // A step the plan or the test turns off stays listed as "Left out".
+  const helperAt = useMemo(() => new Set((planLeftOut?.helpers || []).map(h => Number(h.sequence))), [planLeftOut]);
+  const results = useMemo(() => (helperAt.size ? allResults.filter(r => !(isLeftOut(r) && r.from_test?.at != null && helperAt.has(Number(r.from_test.at)))) : allResults), [allResults, helperAt]);
+  const hiddenOf = (at: number) => allResults.filter(r => isLeftOut(r) && Number(r.from_test?.at) === at).map(r => r.sequence);
+  const expectedSteps = expectedAll != null ? Math.max(0, expectedAll - (allResults.length - results.length)) : null;
   const [failureReason, setFailureReason] = useState<string | null>(null);
   // A site refused the run on a computer and the cloud then took it (backend lib/blockedReroute.js).
   const [rerouted, setRerouted] = useState<Rerouted | null>(null);
@@ -464,7 +472,7 @@ export function RunResults() {
             <span data-testid="run-plan-helper-left-out">
               {planLeftOut.helpers.map(h => (
                 <span key={h.sequence} className="block">
-                  Step {h.sequence}, “{h.helper}”: {h.afterStatus === 'failed' ? <>it failed in </> : <>it already ran in </>}<Link to={`/runs/${h.afterRun}/results`} className="underline">“{h.after}”</Link>, and runs once for this group. This test went on in the same browser.
+                  “{h.helper}”: {h.afterStatus === 'failed' ? <>it failed in </> : <>it already ran in </>}<Link to={`/runs/${h.afterRun}/results`} className="underline">“{h.after}”</Link>, and runs once for this group. This test went on in the same browser.{(() => { const n = hiddenOf(Number(h.sequence)); return n.length ? ` Its ${n.length === 1 ? `step (${n[0]}) is` : `${n.length} steps (${n[0]} to ${n[n.length - 1]}) are`} not listed below.` : ''; })()}
                 </span>
               ))}
             </span>
@@ -561,6 +569,7 @@ export function RunResults() {
                     prevSequence={selIndex > 0 ? results[selIndex - 1].sequence : null}
                     index={selIndex}
                     count={Math.max(results.length, expectedSteps ?? 0)}
+                    lastStep={allResults.length !== results.length ? Math.max(allResults.length, expectedAll ?? 0) : undefined}
                     startMs={times[selIndex]?.start ?? 0}
                     execution={execution}
                     network={network}

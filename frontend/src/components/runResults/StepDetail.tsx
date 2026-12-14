@@ -73,7 +73,7 @@ function StepRequests({ entries, startedAt, refusedHere, current }: { entries: N
 }
 
 export function StepDetail({
-  result: r, prevSequence, index, count, startMs, execution, network, sites, refusedCalls, blocked, sessionId, workerAddress, computer = null, made = null,
+  result: r, prevSequence, index, count, lastStep, startMs, execution, network, sites, refusedCalls, blocked, sessionId, workerAddress, computer = null, made = null,
   onPrev, onNext, onOpenViewer, onOpenNetwork, onOpenLocators, technical = false, failWhen = null, cause = null, didNotMoveOn = false, onSelectStep,
 }: {
   /** The page did not move on after THIS step (the run's first cause): its row is no green "As expected". */
@@ -82,7 +82,7 @@ export function StepDetail({
   cause?: RunResult | null;
   /** Shows another step of the run (the one named by `cause`). */
   onSelectStep?: (sequence: number) => void;
-  result: RunResult; prevSequence: number | null; index: number; count: number; startMs: number; execution: string | null;
+  result: RunResult; prevSequence: number | null; index: number; count: number; /** Set when some steps are not listed (a helper its group ran already): the numbers then have a gap, so "of N" is not said. */ lastStep?: number; startMs: number; execution: string | null;
   network: NetworkLogSource; /** The sites the run tested (lib/networkLog testedSites). */ sites: string[]; refusedCalls: ProtectionRefusal[]; blocked: BlockedInfo | null; sessionId: string | null; workerAddress: string | null;
   /** the computer of the organization that ran it, by name */
   computer?: string | null;
@@ -135,7 +135,7 @@ export function StepDetail({
       {/* Step header */}
       <header className="flex items-start gap-3 pb-4 border-b border-line">
         <div className="min-w-0 flex-1">
-          <div className="text-xs text-muted tabular-nums">Step {r.sequence} of {count}{technical ? ` · at ${formatDuration(startMs)} · ${stepLabel(r.action_type)}` : ''}</div>
+          <div className="text-xs text-muted tabular-nums">Step {r.sequence}{lastStep ? '' : ` of ${count}`}{technical ? ` · at ${formatDuration(startMs)} · ${stepLabel(r.action_type)}` : ''}</div>
           {/* A step of a block: which round this is. */}
           {r.in_block && (
             <div className="mt-0.5 text-xs text-muted" data-testid="in-block">

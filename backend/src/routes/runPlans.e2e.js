@@ -185,6 +185,17 @@ test('a helper chosen "once for this group" runs where it first comes; later tes
   await query("UPDATE runs SET status = 'failed' WHERE id = $1", [by['Makes an order'].id]);
   const page = (await api(`/runs/${by['Orders again'].id}`, { token: A.token })).data.run;
   assert.equal(page.left_out[0].afterStatus, 'failed');
+  // Its results, as a computer reports them: the helper's steps left out, the test's own done. The batch
+  // counts the helper's steps apart, so its page says the steps the run's page lists.
+  for (const a of sent) {
+    await query(`INSERT INTO run_results (run_id, sequence, status, visual_comparison, action_snapshot) VALUES ($1, $2, $3, $4, $5)`,
+      [by['Orders again'].id, a.sequence, a.turned_off ? 'skipped' : 'passed', a.turned_off ? JSON.stringify({ kind: 'off' }) : null, JSON.stringify({ action_type: a.action_type ?? a.actionType, ...(a.from_test ? { from_test: a.from_test } : {}) })]);
+  }
+  const listed = (await api(`/runs/batch/${started.data.batchId}`, { token: A.token })).data.runs.find(r => r.id === by['Orders again'].id);
+  const ofHelper = sent.filter(a => a.turned_off === true).length;
+  assert.ok(ofHelper > 0);
+  assert.equal(listed.result_count, sent.length);
+  assert.equal(listed.helper_left_count, ofHelper, 'the steps of the helper its group ran already');
   await query("UPDATE runs SET status = 'failed' WHERE batch_id = $1", [started.data.batchId]);
 });
 

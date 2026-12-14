@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { batchBugWords, jiraScopeLabel, jiraUrl, useJira } from '../lib/jira';
 import { useParams, useNavigate, Link } from 'react-router';
 import { downloadJunit, fetchRunBatch, rerunFailedOfBatch, rerunGroupOfBatch } from '../lib/api';
@@ -105,6 +105,31 @@ export function BatchReport() {
   if (error) return <div className="p-6 text-danger-fg">{error}</div>;
   if (!batch) return <div className="p-6 text-subtle">Loading…</div>;
 
+  // The steps its page lists: without those of a helper its group ran already.
+  const stepsOf = (r: RunBatchRunRow) => Math.max(0, (r.result_count || 0) - (r.helper_left_count || 0));
+  // How one run went, said the same wherever the run is listed (in its group, or in the list of tests on
+  // their own): the verdict, its steps and checks, and for a failure the step it failed at.
+  const outcome = (r: RunBatchRunRow, verdict = true) => (
+    <>
+                {verdict && <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />}
+                {(r.status === 'completed' || r.status === 'failed') && countsOfRun(r) && <span className="text-xs text-muted" title={COUNT_RULE}>{verdict ? ' ' : ''}{stepsOf(r)} {stepsOf(r) === 1 ? 'step' : 'steps'} · <span className={ranButCheckedNothing(r) ? 'text-warning-fg font-medium' : undefined}>{checksLine(countsOfRun(r)!)}</span></span>}
+                {/* The sentence the run's own page leads with: the step it failed at and what happened there. */}
+                {r.status === 'failed' && r.failure_line ? (
+                  <div className="text-xs text-danger-fg max-w-md break-words" data-testid="batch-failing-sentence">
+                    <Link to={`/runs/${r.id}/results${r.first_failure ? `#step-${r.first_failure.sequence}` : ''}`} className="hover:underline">{r.failure_line}</Link>
+                  </div>
+                ) : r.status === 'failed' && r.first_failure && (
+                  <div className="text-xs text-danger-fg max-w-md break-words" data-testid="batch-failing-sentence">
+                    <Link to={`/runs/${r.id}/results#step-${r.first_failure.sequence}`} className="hover:underline">Failed at step {r.first_failure.sequence}, {plainStep(r.first_failure)}</Link>: {stepOutcome(r.first_failure).summary}
+                  </div>
+                )}
+                {r.status === 'failed' && r.failure_reason && !r.failure_line && <div className="text-xs text-danger-fg">{issueWords(r.failure_reason)}</div>}
+                {r.status === 'failed' && batch.jira_bugs && <BugOf mark={r.jira_bug} stopped={!!batch.jira_bugs.stopped} siteUrl={site?.url} />}
+                {r.ai_status === 'ready' && r.ai_headline && <div className="text-xs text-muted max-w-md" title="From this run's AI summary">{r.ai_headline}</div>}
+                {(r.ai_status === 'queued' || r.ai_status === 'working') && <div className="text-xs text-subtle">Writing the AI summary…</div>}
+    </>
+  );
+
   const causes = groupByCause(runs);
   // Runs of one test in several engines, grouped (only when the batch was run per engine).
   const tests: { session_id: string; session_title: string; project_name: string; runs: RunBatchRunRow[] }[] = [];
@@ -115,6 +140,12 @@ export function BatchReport() {
       t.runs.push(r);
     }
   }
+  // A run plan's batch: the runs of its groups are shown in their group, and only there; the others under them.
+  const grouped = runs.some(r => r.group_key);
+  const alone = runs.filter(r => !r.group_key);
+  // Run once per browser: the figures count runs, and say so.
+  const inBrowsers = new Set(runs.filter(r => r.grid).map(r => gridLabel(r.grid))).size;
+  const aloneTests = new Set(alone.map(r => `${r.session_id}|${r.label || ''}`)).size;
   const failedCount = runs.filter(r => r.status === 'failed').length;
   // Tests that did their steps and checked nothing (a recorded test without a check, or one from code): they
   // passed with nothing checked; the headline says so in amber ("2 of 6 tests passed. 1 of those has no checks") and links to how a check is added.
@@ -144,7 +175,7 @@ export function BatchReport() {
       <p className={`text-sm font-medium mb-1 ${statusColor}`} data-testid="batch-headline">
         {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${runs.length === 1 ? 'test has' : 'tests have'} finished`
           : nothingRan ? NOTHING_RAN
-          : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : testsPassedLine(passedCount, runs.length), took ? formatDuration(took) : ''].filter(Boolean).join(' · ')}
+          : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length), took ? formatDuration(took) : ''].filter(Boolean).join(' · ')}
       </p>
       {batch.status !== 'running' && emptyCount > 0 && (
         <p className="text-sm text-warning-fg mb-1" data-testid="batch-no-checks">{NO_CHECKS_MEANS} <Link to="/guide#checks" className="underline hover:text-ink">How to add a check</Link></p>
@@ -196,7 +227,8 @@ export function BatchReport() {
       {/* A batch run once per browser engine: one row per test, one mark per engine. */}
       {tests.length > 0 && (
         <>
-          <h2 className="text-sm font-semibold text-ink mb-2">By test and browser ({tests.length} {tests.length === 1 ? 'test' : 'tests'})</h2>
+          <h2 className="text-sm font-semibold text-ink">At a glance: each test in each browser ({tests.length} {tests.length === 1 ? 'test' : 'tests'})</h2>
+          <p className="text-xs text-muted mt-0.5 mb-2">Every test of this batch, in a group or not. Why a run failed is said below.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm mb-8 border-collapse">
               <thead>
@@ -234,44 +266,28 @@ export function BatchReport() {
         </>
       )}
 
-      <PlanGroups runs={runs} starting={starting} onRerun={rerunGroup} />
+      <PlanGroups runs={runs} starting={starting} onRerun={rerunGroup} outcome={outcome} alone={aloneTests} />
 
-      <h2 className={runs.length ? 'text-sm font-semibold text-ink mb-2' : 'hidden'}>Tests in this batch ({runs.length})</h2>
-      <div className={runs.length ? 'overflow-x-auto' : 'hidden'}>
+      <h2 className={alone.length ? 'text-sm font-semibold text-ink' : 'hidden'} data-testid="batch-tests-heading">{grouped ? `Tests on their own (${aloneTests})` : `Tests in this batch (${aloneTests})`}</h2>
+      {alone.length > 0 && (grouped || inBrowsers > 1) && <p className="text-xs text-muted mt-0.5">{grouped ? 'Not in a group: each ran by itself in a fresh browser' : 'Each ran by itself in a fresh browser'}{inBrowsers > 1 ? `, once in each of the ${inBrowsers} browsers (${alone.length} runs).` : '.'}</p>}
+      <div className={alone.length ? 'overflow-x-auto mt-2' : 'hidden'}>
       <table className="w-full text-sm mb-8 border-collapse">
         <thead>
           <tr className="text-left text-muted border-b">
             <th className="py-2">Test</th>
-            <th className="py-2">Project</th>
+            <th className="py-2 pr-6">Project</th>
             {anyStory && <th className="py-2">Story</th>}
             <th className="py-2">Result</th>
             <th className="py-2"></th>
           </tr>
         </thead>
         <tbody>
-          {runs.map(r => (
+          {alone.map(r => (
             <tr key={r.id} className="border-b">
               <td className="py-2"><Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>{r.label && <span className="text-xs text-muted"> · {r.label}</span>}{r.grid && <span className="text-xs text-muted"> · {gridLabel(r.grid)}</span>}{batchScreen(runs, batch.device_profile) === EACH_AS_RECORDED && runScreen(r) && <span className="block text-xs text-muted" data-testid="batch-run-screen">{runScreen(r)}</span>}</td>
-              <td className="py-2 text-subtle">{r.project_name}</td>
+              <td className="py-2 pr-6 text-subtle whitespace-nowrap">{r.project_name}</td>
               {anyStory && <td className="py-2 text-subtle">{r.stories && r.stories.length > 0 ? r.stories.join(', ') : 'None'}</td>}
-              <td className="py-2">
-                <span className={shownRunStatus(r) === 'warned' ? 'text-warning-fg' : undefined} title={runWhy(r)}>{runLabel(r)}</span>
-                {(r.status === 'completed' || r.status === 'failed') && countsOfRun(r) && <span className="text-xs text-muted" title={COUNT_RULE}> · {r.result_count} {r.result_count === 1 ? 'step' : 'steps'} · <span className={ranButCheckedNothing(r) ? 'text-warning-fg font-medium' : undefined}>{checksLine(countsOfRun(r)!)}</span></span>}
-                {/* The sentence the run's own page leads with: the step it failed at and what happened there. */}
-                {r.status === 'failed' && r.failure_line ? (
-                  <div className="text-xs text-danger-fg max-w-md break-words" data-testid="batch-failing-sentence">
-                    <Link to={`/runs/${r.id}/results${r.first_failure ? `#step-${r.first_failure.sequence}` : ''}`} className="hover:underline">{r.failure_line}</Link>
-                  </div>
-                ) : r.status === 'failed' && r.first_failure && (
-                  <div className="text-xs text-danger-fg max-w-md break-words" data-testid="batch-failing-sentence">
-                    <Link to={`/runs/${r.id}/results#step-${r.first_failure.sequence}`} className="hover:underline">Failed at step {r.first_failure.sequence}, {plainStep(r.first_failure)}</Link>: {stepOutcome(r.first_failure).summary}
-                  </div>
-                )}
-                {r.status === 'failed' && r.failure_reason && !r.failure_line && <div className="text-xs text-danger-fg">{issueWords(r.failure_reason)}</div>}
-                {r.status === 'failed' && batch.jira_bugs && <BugOf mark={r.jira_bug} stopped={!!batch.jira_bugs.stopped} siteUrl={site?.url} />}
-                {r.ai_status === 'ready' && r.ai_headline && <div className="text-xs text-muted max-w-md" title="From this run's AI summary">{r.ai_headline}</div>}
-                {(r.ai_status === 'queued' || r.ai_status === 'working') && <div className="text-xs text-subtle">Writing the AI summary…</div>}
-              </td>
+              <td className="py-2">{outcome(r)}</td>
               <td className="py-2"><Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">Open the run →</Link></td>
             </tr>
           ))}
@@ -310,14 +326,16 @@ export function BatchReport() {
 
 // The groups of a run plan's batch (run plans, part 5): each group's tests in their order, on one computer,
 // what the plan left out of each, why one did not run, and "Run this group again".
-function PlanGroups({ runs, starting, onRerun }: { runs: RunBatchRunRow[]; starting: boolean; onRerun: (key: string) => void }) {
+function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatchRunRow[]; starting: boolean; onRerun: (key: string) => void; outcome: (r: RunBatchRunRow, verdict?: boolean) => ReactNode; alone: number }) {
   const groups = new Map<string, RunBatchRunRow[]>();
   for (const r of runs) if (r.group_key) groups.set(r.group_key, [...(groups.get(r.group_key) || []), r]);
+  // A group run in several browsers is one group, with a card per browser.
+  const distinct = new Set([...groups.keys()].map(k => k.replace(/:e\d+$/, ''))).size;
   if (!groups.size) return null;
   return (
     <section className="mb-6" aria-label="Groups" data-testid="batch-groups">
-      <h2 className="text-sm font-semibold text-ink">Groups ({groups.size})</h2>
-      <p className="text-xs text-muted mt-0.5 mb-3">Each group ran its tests one after another in the same browser, also after a failure. Tests that ran on their own are in the list below.</p>
+      <h2 className="text-sm font-semibold text-ink">Groups ({distinct}){groups.size > distinct ? `, each run once in every browser` : ''}</h2>
+      <p className="text-xs text-muted mt-0.5 mb-3">Each group ran its tests one after another in the same browser, also after a failure.{alone > 0 ? ` The ${alone === 1 ? 'test' : `${alone} tests`} that ran on ${alone === 1 ? 'its' : 'their'} own ${alone === 1 ? 'is' : 'are'} listed under the groups.` : ''}</p>
       <div className="space-y-3">
         {[...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, list]) => {
           const ordered = [...list].sort((a, b) => (a.group_pos ?? 0) - (b.group_pos ?? 0));
@@ -341,13 +359,19 @@ function PlanGroups({ runs, starting, onRerun }: { runs: RunBatchRunRow[]; start
                   const helpers = (r.left_out || []).filter(x => x.helper);
                   const steps = (r.left_out || []).filter(x => !x.helper);
                   return (
-                    <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                    <li key={r.id} className="flex items-start gap-3 px-3 py-2.5 text-sm" data-testid="batch-group-run">
                       <span className="grid place-items-center w-6 h-6 shrink-0 rounded-full bg-raised border border-line text-xs font-medium text-muted" aria-hidden>{i + 1}</span>
-                      <Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">{r.session_title}</Link>
-                      <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />
-                      {steps.length > 0 && <Badge tone="warning">{steps.length === 1 ? `Step ${steps[0].sequence} left out by the plan` : `Steps ${steps.map(x => x.sequence).join(', ')} left out by the plan`}</Badge>}
-                      {helpers.map(h => <Badge key={h.sequence} tone="neutral">“{h.helper}” skipped: it ran in “{h.after}”</Badge>)}
-                      {r.status === 'skipped' && r.failure_reason && <span className="block w-full pl-9 text-xs text-warning-fg">{r.failure_reason}</span>}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>
+                          <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />
+                          {steps.length > 0 && <Badge tone="warning">{steps.length === 1 ? `Step ${steps[0].sequence} left out by the plan` : `Steps ${steps.map(x => x.sequence).join(', ')} left out by the plan`}</Badge>}
+                          {helpers.map(h => <Badge key={h.sequence} tone="neutral">“{h.helper}” skipped: it ran in “{h.after}”</Badge>)}
+                        </div>
+                        <div className="mt-0.5">{outcome(r, false)}</div>
+                        {r.status === 'skipped' && r.failure_reason && <span className="block text-xs text-warning-fg">{r.failure_reason}</span>}
+                      </div>
+                      {r.status !== 'skipped' && <Link to={`/runs/${r.id}/results`} className="shrink-0 whitespace-nowrap text-brand-600 hover:underline">Open the run →</Link>}
                     </li>
                   );
                 })}

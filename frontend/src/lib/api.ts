@@ -403,7 +403,7 @@ export interface RunBatchRunRow {
   stories: string[] | null;
   expected_steps?: number | null;
   /** How its steps did, and how many of them were checks (backend lib/runCounts.js); added 2026-12-06. */
-  result_count?: number; passed_count?: number; failed_count?: number; check_count?: number; check_passed_count?: number; check_failed_count?: number; check_warned_count?: number;
+  result_count?: number; /** Of those, steps of a helper the group ran already: not listed on the run page. */ helper_left_count?: number; passed_count?: number; failed_count?: number; check_count?: number; check_passed_count?: number; check_failed_count?: number; check_warned_count?: number;
   /** The step a failed run is said to have failed at (the first without a known issue), as it ran. */
   first_failure?: import('../types').RunResult | null;
   /** A failed run in one sentence, as its page's headline says it (added 2026-12-07). */

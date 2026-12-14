@@ -471,7 +471,12 @@ export async function getRunBatch(id) {
               COUNT(*) FILTER (WHERE ${check})::int AS check_count,
               COUNT(*) FILTER (WHERE ${check} AND rr.status = 'passed')::int AS check_passed_count,
               COUNT(*) FILTER (WHERE ${check} AND rr.status = 'failed')::int AS check_failed_count,
-              COUNT(*) FILTER (WHERE ${check} AND rr.status = 'warned')::int AS check_warned_count
+              COUNT(*) FILTER (WHERE ${check} AND rr.status = 'warned')::int AS check_warned_count,
+              -- Steps of a helper the run's group ran already ("once in this group"): reported as left out,
+              -- not listed on the run's page, so the batch's page counts the steps without them.
+              COUNT(*) FILTER (WHERE rr.status = 'skipped' AND jsonb_typeof(rr.visual_comparison) = 'object' AND rr.visual_comparison->>'kind' = 'off'
+                AND EXISTS (SELECT 1 FROM runs r2, jsonb_array_elements(CASE WHEN jsonb_typeof(r2.left_out) = 'array' THEN r2.left_out ELSE '[]'::jsonb END) e
+                             WHERE r2.id = rr.run_id AND e ? 'helper' AND e->>'sequence' = rr.action_snapshot->'from_test'->>'at'))::int AS helper_left_count
          FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id WHERE rr.run_id = ANY($1::uuid[]) GROUP BY rr.run_id`, [ids]);
     const { rows: failures } = await query(
       `SELECT DISTINCT ON (rr.run_id) rr.id, rr.run_id, rr.action_id, rr.sequence, rr.status, rr.error_message, rr.selector_used, rr.executed_url, rr.page_url, rr.action_snapshot,
@@ -482,7 +487,7 @@ export async function getRunBatch(id) {
     const countOf = new Map(counts.map(c => [c.run_id, c])), failedAt = new Map(failures.map(f => [f.run_id, f]));
     for (const r of runs) {
       const c = countOf.get(r.id);
-      Object.assign(r, { result_count: c?.result_count ?? 0, passed_count: c?.passed_count ?? 0, failed_count: c?.failed_count ?? 0, check_count: c?.check_count ?? 0, check_warned_count: c?.check_warned_count ?? 0, check_passed_count: c?.check_passed_count ?? 0, check_failed_count: c?.check_failed_count ?? 0 });
+      Object.assign(r, { result_count: c?.result_count ?? 0, helper_left_count: c?.helper_left_count ?? 0, passed_count: c?.passed_count ?? 0, failed_count: c?.failed_count ?? 0, check_count: c?.check_count ?? 0, check_warned_count: c?.check_warned_count ?? 0, check_passed_count: c?.check_passed_count ?? 0, check_failed_count: c?.check_failed_count ?? 0 });
       const f = failedAt.get(r.id);
       // The step as it ran (its snapshot), with what the run found: enough to say it in one sentence.
       r.first_failure = f ? (({ run_id, ...row }) => row)(runService.withSnapshot(f)) : null;

@@ -8,7 +8,7 @@ import { ListOrdered, Play, Plus, Trash2, X } from 'lucide-react';
 import { Button, IconButton, Field, Input, Select, StatusBadge, Callout, Badge, EmptyState, useDialog, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
-import { listSavedBatches, createSavedBatch, deleteSavedBatch, runSavedBatch, readJiraForPlan, fetchTags, fetchStories, type SavedBatch, type SavedBatchInput } from '../lib/api';
+import { listSavedBatches, createSavedBatch, deleteSavedBatch, runSavedBatch, readJiraForPlan, previewRunBatch, fetchTags, fetchStories, type SavedBatch, type SavedBatchInput } from '../lib/api';
 import { jiraBugSpaces, jiraBugTypes, jiraPlans, useJira, type JiraPlans } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
 
@@ -278,6 +278,19 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
     if (kind === 'all') return s.kind === 'all' && same(p.project_ids, projectIds);
     return false;
   });
+  // How many tests the choice names now (a tag, a story or every test; a sprint is read when the plan is made).
+  const [matches, setMatches] = useState<number | null>(null);
+  const projectKey = projectIds.join(',');
+  useEffect(() => {
+    setMatches(null);
+    const what = kind === 'tag' && tag ? { tag } : kind === 'story' && story ? { story } : kind === 'all' ? { all: true } : null;
+    if (!what) return;
+    let live = true;
+    previewRunBatch(what, projectKey ? projectKey.split(',') : undefined).then(p => { if (live) setMatches(p.matched); }).catch(() => {});
+    return () => { live = false; };
+  }, [kind, tag, story, projectKey]);
+  const chosenNames = projects.filter(p => projectIds.includes(p.id)).map(p => p.name);
+  const where = chosenNames.length ? ` in ${chosenNames.join(', ')}` : projects.length > 1 ? ' in every project' : '';
   const ready = kind === 'all' ? true : kind === 'tag' ? !!tag : kind === 'story' ? !!story : kind === 'jira' ? !!jiraPick : !!name.trim();
   async function make() {
     if (busy || !ready || taken) return;
@@ -360,6 +373,11 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
       </div>
       {detail}
       {projectChoice}
+      {matches != null && ready && !taken && (
+        <p className={cx('text-xs mt-3', matches === 0 ? 'text-warning-fg' : 'text-muted')} data-testid="new-plan-matches">
+          {matches === 0 ? `No test matches right now${where}. The plan stays empty until one does.` : `Right now that is ${matches} ${matches === 1 ? 'test' : 'tests'}${where}.`}
+        </p>
+      )}
       {taken && <Callout tone="info" className="mt-3"><span data-testid="new-plan-taken">There is a run plan for this already: <Link to={planPath(taken.id)} className="underline font-medium">{taken.name}</Link>. Open it to run or change it.</span></Callout>}
       {error && <Callout tone="danger" className="mt-3">{error}</Callout>}
       <div className="flex flex-wrap items-center gap-2 mt-3">
