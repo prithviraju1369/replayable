@@ -251,10 +251,10 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
             <p className="text-xs text-muted" data-testid="agent-start-after-update">To start after a test this project already has (for example one that signs in), update the desktop app to {START_AFTER_APP} or later.</p>
           )}
           {advice && (advice.sessionId ? startAt === advice.sessionId : startAt === 'address') && (
-            <Callout tone={advice.sessionId ? 'info' : 'warning'} title={advice.sessionId ? `Replayable recommends starting after “${tests.find(t => t.id === advice.sessionId)?.title || 'a test'}”` : 'Replayable found no test to start after'}>
+            <Callout tone={advice.sessionId || !advice.notAsked ? 'info' : 'warning'} title={advice.sessionId ? `Replayable recommends starting after “${tests.find(t => t.id === advice.sessionId)?.title || 'a test'}”` : advice.notAsked ? 'Replayable could not recommend a test' : 'Replayable recommends starting at an address: no test is needed first'}>
               <span data-testid="agent-start-advice">
                 {advice.why || (advice.notAsked === 'LLM_NOT_CONFIGURED' ? 'No AI key is saved for this workspace.' : advice.notAsked === 'BUDGET_REACHED' ? 'This month’s AI token budget is used up.' : advice.sessionId ? '' : 'The AI could not be asked just now.')}
-                {' '}{advice.sessionId ? 'Press the button below to start after it, or choose another start above.' : 'Choose a test above yourself, or type the address to start at.'}
+                {' '}{advice.sessionId ? 'Press the button below to start after it, or choose another start above.' : advice.notAsked ? 'Choose a test above yourself, or type the address to start at.' : 'Type the address to start at below. To start after a test anyway, choose it above.'}
               </span>
             </Callout>
           )}
