@@ -21,18 +21,20 @@ const projectsOf = (plan: SavedBatch) => (plan.project_names?.length ? plan.proj
 /** What the plan is for, short: "Tag: smoke", "All tests of Shop", "Story: SHOP-12". */
 export function planFor(plan: SavedBatch): string {
   const s = plan.selection;
-  if (s.kind === 'tag') return `Tag: ${s.tag}`;
-  if (s.kind === 'story') return `Story: ${s.story}`;
-  if (s.kind === 'jira') return `Jira ${s.of}: ${s.name || s.id}`;
+  const inProjects = projectsOf(plan) ? ` · ${projectsOf(plan)}` : '';
+  if (s.kind === 'tag') return `Tag: ${s.tag}${inProjects}`;
+  if (s.kind === 'story') return `Story: ${s.story}${inProjects}`;
+  if (s.kind === 'jira') return `Jira ${s.of}: ${s.name || s.id}${inProjects}`;
   if (s.kind === 'all') return projectsOf(plan) ? `All tests of ${projectsOf(plan)}` : 'All tests of every project';
   return 'Tests you picked';
 }
 /** Its tests in a sentence: "the tests with the tag “smoke”", "every test of the project Shop". */
 export function planTests(plan: SavedBatch): string {
   const s = plan.selection;
-  if (s.kind === 'tag') return `the tests with the tag “${s.tag}”`;
-  if (s.kind === 'story') return `the tests linked to the story “${s.story}”`;
-  if (s.kind === 'jira') return `the tests linked to the stories of the Jira ${s.of} “${s.name || s.id}”`;
+  const inProjects = projectsOf(plan) ? ` in ${plan.project_names!.length === 1 ? 'the project' : 'the projects'} ${projectsOf(plan)}` : '';
+  if (s.kind === 'tag') return `the tests with the tag “${s.tag}”${inProjects}`;
+  if (s.kind === 'story') return `the tests linked to the story “${s.story}”${inProjects}`;
+  if (s.kind === 'jira') return `the tests linked to the stories of the Jira ${s.of} “${s.name || s.id}”${inProjects}`;
   if (s.kind === 'all') return projectsOf(plan) ? `every test of ${plan.project_names!.length === 1 ? 'the project' : 'the projects'} ${projectsOf(plan)}` : 'every test of every project';
   return 'tests you picked';
 }
@@ -248,8 +250,9 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
   const [story, setStory] = useState('');
   const [name, setName] = useState('');
   const [chosenProjects, setProjectIds] = useState<string[]>([]);
-  // A workspace with one project: the plan is for that project (its “Run all” then runs by this plan).
-  const projectIds = projects.length === 1 ? [projects[0].id] : chosenProjects;
+  // A workspace with one project: a plan for "every test" is for that project (its “Run all” then runs
+  // by this plan); a tag, story or sprint needs no project there.
+  const projectIds = kind === 'picked' ? [] : projects.length === 1 ? (kind === 'all' ? [projects[0].id] : []) : chosenProjects;
   const [sprints, setSprints] = useState<JiraPlans | null>(null);
   const [sprintsProblem, setSprintsProblem] = useState('');
   const [jiraPick, setJiraPick] = useState('');
@@ -267,7 +270,9 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
   const same = (a: string[] | null, b: string[]) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...b].sort());
   const taken = plans.find(p => {
     const s = p.selection;
-    if (kind === 'tag') return !!tag && s.kind === 'tag' && s.tag.toLowerCase() === tag.toLowerCase();
+    // A tag, story or sprint may have one plan per set of projects ("smoke" of one project, of every project).
+    if (kind !== 'picked' && !same(p.project_ids, projectIds)) return false;
+    if (kind === 'tag') return !!tag && s.kind === 'tag' && s.tag === tag;
     if (kind === 'story') return !!story && s.kind === 'story' && s.story.toLowerCase() === story.toLowerCase();
     if (kind === 'jira') return !!jiraPick && s.kind === 'jira' && `${s.of}:${s.id}` === jiraPick;
     if (kind === 'all') return s.kind === 'all' && same(p.project_ids, projectIds);
@@ -278,9 +283,10 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
     if (busy || !ready || taken) return;
     setError(''); setBusy(true);
     const [of, id] = jiraPick.split(':');
-    const body: SavedBatchInput = kind === 'tag' ? { tag, lines: [] }
-      : kind === 'story' ? { scope: { kind: 'story', story }, lines: [] }
-      : kind === 'jira' ? { jira: of === 'version' ? { version: id } : { sprint: id }, lines: [] }
+    const only = projectIds.length ? { projectIds } : {};
+    const body: SavedBatchInput = kind === 'tag' ? { tag, ...only, lines: [] }
+      : kind === 'story' ? { scope: { kind: 'story', story }, ...only, lines: [] }
+      : kind === 'jira' ? { jira: of === 'version' ? { version: id } : { sprint: id }, ...only, lines: [] }
       : kind === 'all' ? { scope: { kind: 'all' }, projectIds: projectIds.length ? projectIds : null, lines: [] }
       : { name: name.trim(), lines: [] };
     try { onMade((await createSavedBatch(body)).savedBatch); }
@@ -291,21 +297,24 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
     projects.length === 1
       ? { value: 'all', label: `Every test of the project ${projects[0].name}`, hint: 'All its recorded tests. Tests recorded later join by themselves.' }
       : { value: 'all', label: 'Every test of a project', hint: 'All recorded tests of the projects you choose below. Tests recorded later join by themselves.' },
-    { value: 'tag', label: 'The tests with a tag', hint: 'For example every test tagged smoke. A test that gets the tag later joins by itself.' },
+    { value: 'tag', label: 'The tests with a tag', hint: `For example every test tagged smoke${projects.length > 1 ? ', of every project or of the projects you choose' : ''}. A test that gets the tag later joins by itself.` },
     { value: 'story', label: 'The tests of a story', hint: 'The tests linked to one story, such as SHOP-12.' },
     ...(jiraOn ? [{ value: 'jira' as Kind, label: 'A Jira sprint or version', hint: 'The tests linked to the stories of a sprint or version, as Jira shows them to you.' }] : []),
     { value: 'picked', label: 'Tests I pick myself', hint: 'You choose the tests one by one on the next page. Nothing joins by itself.' },
   ];
   const chip = (on: boolean) => cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border cursor-pointer', on ? 'bg-brand-100 text-brand-700 border-brand-300' : 'bg-raised text-muted border-line');
   let detail: ReactNode = null;
-  if (kind === 'all') detail = projects.length > 1 ? (
-    <div>
-      <span className="block text-xs font-medium text-muted mb-1">Which projects? (choose none for every project)</span>
+  // Which projects: for every kind that finds its tests (not for tests picked one by one).
+  const projectChoice = kind !== 'picked' && projects.length > 1 ? (
+    <div className={kind === 'all' ? '' : 'mt-3'} data-testid="new-plan-projects">
+      <span className="block text-xs font-medium text-muted mb-1">{kind === 'all' ? 'Which projects? (choose none for every project)' : 'Only in these projects (choose none for every project)'}</span>
       <div className="flex flex-wrap gap-1.5">
         {projects.map(p => <button key={p.id} type="button" aria-pressed={projectIds.includes(p.id)} className={chip(projectIds.includes(p.id))} onClick={() => setProjectIds(prev => prev.includes(p.id) ? prev.filter(x => x !== p.id) : [...prev, p.id])}>{p.name}</button>)}
       </div>
+      {kind === 'tag' && <p className="text-xs text-muted mt-1">A tag can have one plan for each project, for example the smoke tests of one project only.</p>}
     </div>
   ) : null;
+  if (kind === 'all') detail = null;
   else if (kind === 'tag') detail = (
     <Field label="Tag" hint={tags && !tags.length ? 'No test has a tag yet. You add tags on a test’s page, under “Tags and links”.' : undefined}>
       <Select value={tag} onChange={e => setTag(e.target.value)} className="w-full text-sm sm:max-w-sm" aria-label="Tag">
@@ -350,6 +359,7 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
         ))}
       </div>
       {detail}
+      {projectChoice}
       {taken && <Callout tone="info" className="mt-3"><span data-testid="new-plan-taken">There is a run plan for this already: <Link to={planPath(taken.id)} className="underline font-medium">{taken.name}</Link>. Open it to run or change it.</span></Callout>}
       {error && <Callout tone="danger" className="mt-3">{error}</Callout>}
       <div className="flex flex-wrap items-center gap-2 mt-3">

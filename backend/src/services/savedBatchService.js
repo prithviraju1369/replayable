@@ -8,6 +8,7 @@
 //   - `group_names`: a name per line ('' = a test on its own, not in a group).
 //   - `left_out`: { testId: [stepId] }: the test's own steps that do not run in this plan. A test run
 //     alone, or in another plan, runs every step.
+//   - A tag (or story) may have a plan per set of projects (migration 012): "smoke" of one project.
 //   - A plan is the one way to run several tests (owner 2026-12-14, migration 145). Besides a tag or
 //     picked tests it may be for every test of some projects, the tests of a story, or the stories of
 //     a Jira sprint or version (`scope`), limited to `project_ids`; and it says how it runs: `device`
@@ -124,15 +125,18 @@ function cleanRunSettings(device, engines) {
 }
 /** One plan per selection: a tag, a story, a sprint, or "every test" of the same projects. */
 async function selectionFree(orgId, { tag, scope, projectIds }, exceptId = null) {
-  if (tag || !scope) return;
-  const { rows } = await query('SELECT id, scope, project_ids FROM saved_batches WHERE org_id = $1 AND scope IS NOT NULL AND ($2::uuid IS NULL OR id <> $2)', [orgId, exceptId]);
+  if (!tag && !scope) return;
+  const { rows } = await query('SELECT id, tag, scope, project_ids FROM saved_batches WHERE org_id = $1 AND (tag IS NOT NULL OR scope IS NOT NULL) AND ($2::uuid IS NULL OR id <> $2)', [orgId, exceptId]);
   const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+  const where = projectIds ? ' for these projects' : '';
   for (const r of rows) {
+    if (!same(r.project_ids, projectIds)) continue;
+    if (tag) { if (r.tag === tag) throw bad(`This tag has a run plan${where} already`, 'TAG_TAKEN', 409); continue; }
     const o = r.scope || {};
-    if (o.kind !== scope.kind || !same(r.project_ids, projectIds)) continue;
+    if (r.tag || o.kind !== scope.kind) continue;
     if (scope.kind === 'all') throw bad(projectIds ? 'These projects have a run plan for all their tests already' : 'There is a run plan for every test of the workspace already', 'SELECTION_TAKEN', 409);
-    if (scope.kind === 'story' && String(o.story).toLowerCase() === scope.story.toLowerCase()) throw bad('This story has a run plan already', 'SELECTION_TAKEN', 409);
-    if (scope.kind === 'jira' && o.of === scope.of && String(o.id) === scope.id) throw bad(`This Jira ${scope.of} has a run plan already`, 'SELECTION_TAKEN', 409);
+    if (scope.kind === 'story' && String(o.story).toLowerCase() === scope.story.toLowerCase()) throw bad(`This story has a run plan${where} already`, 'SELECTION_TAKEN', 409);
+    if (scope.kind === 'jira' && o.of === scope.of && String(o.id) === scope.id) throw bad(`This Jira ${scope.of} has a run plan${where} already`, 'SELECTION_TAKEN', 409);
   }
 }
 const cleanGroupNames = (raw, lines) => {
@@ -280,11 +284,11 @@ export async function create(orgId, { name, environmentId, lines, tag, scope, pr
   const sc = t ? null : cleanScope(scope), pr = t || sc ? await cleanProjects(orgId, projectIds) : null;
   const how = cleanRunSettings(device, engines);
   await selectionFree(orgId, { tag: t, scope: sc, projectIds: pr });
-  let fallback = t;
-  if (!t && sc) {
-    const names = pr ? (await query('SELECT name FROM projects WHERE id = ANY($1::uuid[]) ORDER BY lower(name)', [pr])).rows.map(x => x.name) : [];
-    fallback = sc.kind === 'story' ? sc.story : sc.kind === 'jira' ? (sc.name || `Jira ${sc.of} ${sc.id}`) : names.length ? `All tests of ${names.join(', ')}`.slice(0, 120) : 'All tests';
-  }
+  // Named by what it is for; with projects, by them too ("smoke · Shop"), so two plans of a tag differ.
+  const names = pr ? (await query('SELECT name FROM projects WHERE id = ANY($1::uuid[]) ORDER BY lower(name)', [pr])).rows.map(x => x.name) : [];
+  const inProjects = (what) => (names.length ? `${what} · ${names.join(', ')}` : what).slice(0, 120);
+  let fallback = t ? inProjects(t) : null;
+  if (!t && sc) fallback = sc.kind === 'story' ? inProjects(sc.story) : sc.kind === 'jira' ? inProjects(sc.name || `Jira ${sc.of} ${sc.id}`) : names.length ? `All tests of ${names.join(', ')}`.slice(0, 120) : 'All tests';
   const n = cleanName(name ?? fallback), env = await cleanEnvironment(orgId, environmentId), l = await cleanLines(orgId, lines ?? []);
   const g = cleanGroupNames(groupNames, l), gh = cleanGroupHelpers(groupHelpers, l), lo = await cleanLeftOut(orgId, leftOut);
   const gc = await cleanGroupCopies(orgId, groupCopies, l), tc = await cleanTestCopies(orgId, testCopies);
@@ -293,7 +297,7 @@ export async function create(orgId, { name, environmentId, lines, tag, scope, pr
     return get(orgId, b.id);
   } catch (err) { throw taken(err); }
 }
-export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, testCopies, leftOut, device, engines, aiAnalysis, jiraStories }) {
+export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds }) {
   const before = await get(orgId, id);
   if (!before) return null;
   const n = name === undefined ? before.name : cleanName(name);
@@ -308,6 +312,14 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
   // How it runs: what is not given stays as it was.
   const how = cleanRunSettings(device === undefined ? before.device : device, engines === undefined ? before.engines : engines);
   const ai = aiAnalysis === undefined ? before.ai_analysis === true : aiAnalysis === true;
+  // Which projects' tests (a plan that finds its tests; picked tests are named one by one): one plan per
+  // selection and project set still holds.
+  if (projectIds !== undefined && before.selection.kind !== 'picked') {
+    const pr = await cleanProjects(orgId, projectIds);
+    const sel = before.selection;
+    await selectionFree(orgId, { tag: before.tag, scope: before.tag ? null : sel.kind === 'jira' ? { kind: 'jira', of: sel.of, id: sel.id } : sel, projectIds: pr }, id);
+    await query('UPDATE saved_batches SET project_ids = $3 WHERE id = $1 AND org_id = $2', [id, orgId, pr]);
+  }
   // A Jira sprint's stories, read again as a person (the route reads them): the plan follows the sprint.
   if (Array.isArray(jiraStories) && before.selection.kind === 'jira') {
     const { kind: _k, ...sel } = before.selection;
@@ -319,27 +331,30 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
   } catch (err) { throw taken(err); }
   return get(orgId, id);
 }
-/** The plan of a tag, or null. */
-export async function forTag(orgId, tag) {
+/** The plan of a tag: the one for exactly these projects, else the tag's plan for every project; or null. */
+export async function forTag(orgId, tag, projectIds = null) {
   const t = typeof tag === 'string' ? tag.trim() : '';
   if (!t) return null;
-  const { rows } = await query('SELECT id FROM saved_batches WHERE org_id = $1 AND tag = $2', [orgId, t]);
-  return rows[0] ? get(orgId, rows[0].id) : null;
+  return forSelection(orgId, { tag: t, projectIds });
 }
 /** The plan of a selection a batch is started with (`tag`, `story`, or `all` of `projectIds`), or null:
- * a batch of that selection runs by it everywhere (the page, CI, schedules). */
+ * a batch of that selection runs by it everywhere (the page, CI, schedules). The plan for exactly the
+ * projects asked comes first; a tag's or story's plan for every project serves any projects (the batch
+ * then runs its tests of those projects); "all" is only the plan of the same projects. */
 export async function forSelection(orgId, { tag = null, story = null, all = false, projectIds = null } = {}) {
-  if (tag) return forTag(orgId, tag);
-  if (!story && !all) return null;
-  const { rows } = await query('SELECT id, scope, project_ids FROM saved_batches WHERE org_id = $1 AND scope IS NOT NULL', [orgId]);
-  const asked = [...(projectIds || [])].sort();
-  for (const r of rows) {
+  if (!tag && !story && !all) return null;
+  const { rows } = await query('SELECT id, tag, scope, project_ids FROM saved_batches WHERE org_id = $1 AND (tag IS NOT NULL OR scope IS NOT NULL) ORDER BY created_at', [orgId]);
+  const asked = JSON.stringify([...(projectIds || [])].sort());
+  const of = rows.filter(r => {
     const o = r.scope || {};
-    if (story && o.kind === 'story' && String(o.story).toLowerCase() === String(story).trim().toLowerCase()) return get(orgId, r.id);
-    // "Every test" of the same projects (none named = the plan for the whole workspace).
-    if (all && o.kind === 'all' && JSON.stringify([...(r.project_ids || [])].sort()) === JSON.stringify(asked)) return get(orgId, r.id);
-  }
-  return null;
+    if (tag) return r.tag === String(tag).trim();
+    if (r.tag) return false;
+    return story ? o.kind === 'story' && String(o.story).toLowerCase() === String(story).trim().toLowerCase() : o.kind === 'all';
+  });
+  const exact = of.find(r => JSON.stringify([...(r.project_ids || [])].sort()) === asked);
+  const whole = all ? null : of.find(r => !(r.project_ids || []).length);
+  const pick = exact || whole;
+  return pick ? get(orgId, pick.id) : null;
 }
 /** The tests a plan runs now, in lines: a tag's plan takes the tag's tests at this moment; a tag test
  * in no group is a line of its own (helper tests are not run on their own). A test of a group that no

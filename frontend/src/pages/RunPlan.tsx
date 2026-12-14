@@ -215,6 +215,23 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           </>}
         </p>
 
+        {found && projects.length > 1 && (
+          <section aria-label="Projects" className="mb-5 px-4 py-3 border border-line rounded-md bg-card" data-testid="run-plan-projects">
+            <span className="block text-xs font-medium text-muted mb-1.5">Only tests of these projects (none ticked = every project)</span>
+            <div className="flex flex-wrap gap-1.5">
+              {projects.map(pr => {
+                const on = (plan.project_ids || []).includes(pr.id);
+                return (
+                  <button key={pr.id} type="button" aria-pressed={on} onClick={() => save({ projectIds: on ? (plan.project_ids || []).filter(x => x !== pr.id) : [...(plan.project_ids || []), pr.id] })}
+                    className={cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border cursor-pointer', on ? 'bg-brand-100 text-brand-700 border-brand-300' : 'bg-raised text-muted border-line')}>
+                    {on && <Check className="w-3 h-3" aria-hidden />}{pr.name}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <HowItRuns plan={plan} environments={environments} save={save} onRead={onSaved} />
 
         {/* ---------- Groups ---------- */}
@@ -328,6 +345,7 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
     finally { setReading(false); }
   }
   const sel = plan.selection;
+  const only = plan.project_names?.length ? ` for ${plan.project_names.length === 1 ? 'the project' : 'the projects'} ${plan.project_names.join(', ')}` : '';
   const chip = (on: boolean, locked = false) => cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border', locked ? 'opacity-60 cursor-not-allowed bg-raised text-muted border-line' : on ? 'cursor-pointer bg-brand-100 text-brand-700 border-brand-300' : 'cursor-pointer bg-raised text-muted border-line');
   return (
     <section aria-label="How it runs" className="mb-8 p-4 border border-line rounded-md bg-card" data-testid="run-plan-settings">
@@ -377,8 +395,8 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
         </p>
       )}
       <p className="text-xs text-muted mt-3 pt-3 border-t border-line" data-testid="run-plan-elsewhere">
-        {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}” started from your pipeline, the command line or a schedule runs by this plan.</>
-          : sel.kind === 'story' ? <>A batch of the story “{sel.story}” started from your pipeline or the command line runs by this plan.</>
+        {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}”{only} started from your pipeline, the command line or a schedule runs by this plan.</>
+          : sel.kind === 'story' ? <>A batch of the story “{sel.story}”{only} started from your pipeline or the command line runs by this plan.</>
           : sel.kind === 'all' ? (plan.project_names?.length === 1 ? <>“Run all” on the page of the project {plan.project_names[0]}, and a batch of all its tests started from your pipeline, run by this plan.</>
             : <>A batch of all tests of {plan.project_names?.length ? 'these projects' : 'every project'} started from your pipeline or the command line runs by this plan.</>)
           : <>Your pipeline, the command line and schedules start this plan by its name.</>} An environment, device or browsers named there are used instead of these.

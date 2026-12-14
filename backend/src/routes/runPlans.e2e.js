@@ -422,3 +422,40 @@ test('a plan for every test of a project, and for a story; a batch of that selec
   const re = (await api(`/runs/batch/${again.data.batchId}`, { token: C.token })).data.runs;
   assert.equal(re.length, 2); assert.ok(re.every(r => r.grid?.engine === 'firefox'));
 });
+
+test('a tag by project: the smoke tests of one project are a plan of their own, beside the tag\'s plan for every project', async () => {
+  const D = await workspace('sigma');
+  const second = (await api('/projects', { method: 'POST', token: D.token, body: { name: 'Second' } })).data.project.id;
+  const a1 = await newTest(D, 'A one', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#a'] })]);
+  const a2 = await newTest(D, 'A two', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#b'] })]);
+  const b1 = await newTest({ ...D, projectId: second }, 'B one', [step(1, 'navigate'), step(2, 'click', { locatorType: 'css', locatorValues: ['#c'] })]);
+  for (const id of [a1, a2, b1]) await query("UPDATE sessions SET tags = ARRAY['smoke'] WHERE id = $1", [id]);
+
+  const mine = await api('/saved-batches', { method: 'POST', token: D.token, body: { tag: 'smoke', projectIds: [D.projectId], lines: [[a2, a1]], groupNames: ['Pair'] } });
+  assert.equal(mine.status, 201, mine.text);
+  assert.equal(mine.data.savedBatch.name, 'smoke · sigma');
+  assert.deepEqual(mine.data.savedBatch.project_names, ['sigma']);
+  assert.deepEqual(mine.data.savedBatch.loose, [], 'the other project\'s smoke test is not this plan\'s');
+  assert.equal((await api('/saved-batches', { method: 'POST', token: D.token, body: { tag: 'smoke', projectIds: [D.projectId] } })).data.code, 'TAG_TAKEN');
+  // A test of another project cannot be put in its group.
+  const whole = await api('/saved-batches', { method: 'POST', token: D.token, body: { tag: 'smoke' } });
+  assert.equal(whole.status, 201, whole.text);
+  assert.equal(whole.data.savedBatch.name, 'smoke');
+  assert.equal(whole.data.savedBatch.loose.length, 3);
+
+  // A batch of the tag for that project runs by the project's plan; for every project, by the tag's own.
+  const one = await api('/runs/batch', { method: 'POST', token: D.token, body: { tag: 'smoke', projectIds: [D.projectId], asRecorded: true } });
+  assert.equal(one.status, 201, one.text); assert.equal(one.data.savedBatch?.id, mine.data.savedBatch.id);
+  const runs = (await api(`/runs/batch/${one.data.batchId}`, { token: D.token })).data.runs;
+  assert.deepEqual(runs.map(r => r.session_title).sort(), ['A one', 'A two']); assert.ok(runs.every(r => r.group_ref?.name === 'Pair'));
+  const every = await api('/runs/batch', { method: 'POST', token: D.token, body: { tag: 'smoke', asRecorded: true } });
+  assert.equal(every.data.savedBatch?.id, whole.data.savedBatch.id); assert.equal(every.data.queued.length, 3);
+  // The other project has no plan of its own: the tag's plan for every project serves it, with that project's tests.
+  const other = await api('/runs/batch', { method: 'POST', token: D.token, body: { tag: 'smoke', projectIds: [second], asRecorded: true } });
+  assert.equal(other.data.savedBatch?.id, whole.data.savedBatch.id); assert.deepEqual(other.data.queued, [b1]);
+  // The projects of a plan can be changed; not onto a selection another plan has.
+  const clash = await api(`/saved-batches/${whole.data.savedBatch.id}`, { method: 'PUT', token: D.token, body: { projectIds: [D.projectId] } });
+  assert.equal(clash.status, 409, clash.text);
+  const moved = await api(`/saved-batches/${whole.data.savedBatch.id}`, { method: 'PUT', token: D.token, body: { projectIds: [second] } });
+  assert.equal(moved.status, 200, moved.text); assert.deepEqual(moved.data.savedBatch.loose.map(t => t.title), ['B one']);
+});
