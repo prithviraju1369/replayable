@@ -5,7 +5,7 @@ import { downloadJunit, fetchRunBatch, rerunFailedOfBatch, rerunGroupOfBatch } f
 import type { RunBatchSummary, RunBatchRunRow, RunBatchSkipRow } from '../lib/api';
 import { groupByCause } from '../lib/runAi';
 import { FileCode2, RotateCw, Sparkles } from 'lucide-react';
-import { Button, Callout, usePageTitle, runLabel, runWhy, shownRunStatus } from '../ui';
+import { Button, Badge, StatusBadge, Callout, usePageTitle, runLabel, runWhy, shownRunStatus } from '../ui';
 import { toast } from 'sonner';
 import { plainStep } from '../lib/stepLabels';
 import { stepOutcome } from '../lib/runTrace';
@@ -250,7 +250,7 @@ export function BatchReport() {
         <tbody>
           {runs.map(r => (
             <tr key={r.id} className="border-b">
-              <td className="py-2"><Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>{r.grid && <span className="text-xs text-muted"> · {gridLabel(r.grid)}</span>}{batchScreen(runs, batch.device_profile) === EACH_AS_RECORDED && runScreen(r) && <span className="block text-xs text-muted" data-testid="batch-run-screen">{runScreen(r)}</span>}</td>
+              <td className="py-2"><Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>{r.label && <span className="text-xs text-muted"> · {r.label}</span>}{r.grid && <span className="text-xs text-muted"> · {gridLabel(r.grid)}</span>}{batchScreen(runs, batch.device_profile) === EACH_AS_RECORDED && runScreen(r) && <span className="block text-xs text-muted" data-testid="batch-run-screen">{runScreen(r)}</span>}</td>
               <td className="py-2 text-subtle">{r.project_name}</td>
               {anyStory && <td className="py-2 text-subtle">{r.stories && r.stories.length > 0 ? r.stories.join(', ') : 'None'}</td>}
               <td className="py-2">
@@ -315,35 +315,37 @@ function PlanGroups({ runs, starting, onRerun }: { runs: RunBatchRunRow[]; start
   if (!groups.size) return null;
   return (
     <section className="mb-6" aria-label="Groups" data-testid="batch-groups">
-      <h2 className="text-sm font-semibold text-ink mb-2">Groups ({groups.size})</h2>
-      <p className="text-xs text-muted mb-2">Each group ran its tests in order on one computer, in one browser.</p>
-      <div className="space-y-2">
+      <h2 className="text-sm font-semibold text-ink">Groups ({groups.size})</h2>
+      <p className="text-xs text-muted mt-0.5 mb-3">Each group ran its tests one after another in the same browser, also after a failure. Tests that ran on their own are in the list below.</p>
+      <div className="space-y-3">
         {[...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, list]) => {
           const ordered = [...list].sort((a, b) => (a.group_pos ?? 0) - (b.group_pos ?? 0));
           const ref = ordered[0].group_ref;
-          const row = ref?.copy && ordered[0].label ? ordered[0].label : null;
+          // A copy's runs are labelled "<copy> · <row>": the heading is the copy, the badge its row.
+          const label = ref?.copy ? ordered[0].label || '' : '';
+          const row = ref?.copy && label.startsWith(`${ref.copy} · `) ? label.slice(ref.copy.length + 3) : null;
           const busy = ordered.some(r => r.status === 'queued' || r.status === 'running');
           return (
-            <div key={key} className="p-3 border border-line rounded-md" data-testid="batch-group">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="font-medium text-ink">{ref?.name || 'Group'}</span>
-                {row && <span className="text-xs text-muted">· copy {row}</span>}
+            <div key={key} className="border border-line rounded-md bg-card" data-testid="batch-group">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line bg-raised/60 rounded-t-md">
+                <span className="text-sm font-semibold text-ink">{ref?.copy || ref?.name || 'Group'}</span>
+                {ref?.copy && <Badge tone="info" title={`A copy of the group “${ref.name}” with other data`}>{row ? `Data row: ${row}` : 'Copy with other data'}</Badge>}
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>
                   <RotateCw className="w-3.5 h-3.5" aria-hidden /> Run this group again
                 </Button>
               </div>
-              <ol className="text-sm space-y-0.5">
+              <ol className="divide-y divide-line">
                 {ordered.map((r, i) => {
                   const helpers = (r.left_out || []).filter(x => x.helper);
                   const steps = (r.left_out || []).filter(x => !x.helper);
                   return (
-                    <li key={r.id} className="flex flex-wrap gap-x-2">
-                      <span className="text-muted w-5 text-right">{i + 1}.</span>
+                    <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                      <span className="grid place-items-center w-6 h-6 shrink-0 rounded-full bg-raised border border-line text-xs font-medium text-muted" aria-hidden>{i + 1}</span>
                       <Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">{r.session_title}</Link>
-                      <span className={shownRunStatus(r) === 'warned' ? 'text-warning-fg' : 'text-muted'} title={runWhy(r)}>{runLabel(r)}</span>
-                      {steps.length > 0 && <span className="text-xs text-muted">· {steps.length === 1 ? `step ${steps[0].sequence} left out` : `steps ${steps.map(x => x.sequence).join(', ')} left out`}</span>}
-                      {helpers.map(h => <span key={h.sequence} className="text-xs text-muted">· “{h.helper}” left out: it ran in “{h.after}”</span>)}
-                      {r.status === 'skipped' && r.failure_reason && <span className="block w-full ml-7 text-xs text-warning-fg">{r.failure_reason}</span>}
+                      <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />
+                      {steps.length > 0 && <Badge tone="warning">{steps.length === 1 ? `Step ${steps[0].sequence} left out by the plan` : `Steps ${steps.map(x => x.sequence).join(', ')} left out by the plan`}</Badge>}
+                      {helpers.map(h => <Badge key={h.sequence} tone="neutral">“{h.helper}” skipped: it ran in “{h.after}”</Badge>)}
+                      {r.status === 'skipped' && r.failure_reason && <span className="block w-full pl-9 text-xs text-warning-fg">{r.failure_reason}</span>}
                     </li>
                   );
                 })}

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Button, Select } from '../ui';
+import { Select } from '../ui';
 import { fetchDatasets, fetchDatasetRows, fetchTestData, saveTestData, type TestDataEntry } from '../lib/api';
 
 export function TestDataList({ sessionId, environments, readOnly }: { sessionId: string; environments: { id: string; name: string }[]; readOnly?: boolean }) {
@@ -29,7 +29,7 @@ export function TestDataList({ sessionId, environments, readOnly }: { sessionId:
   const free = datasets.filter(d => !entries.some(e => e.datasetId === d.id));
   return (
     <div data-testid="test-data-list">
-      <p className="text-xs text-subtle mb-2">{entries.length ? 'A run in an environment runs once for each row of the datasets for it.' : 'Runs once, as written. Add a dataset to run once for each of its rows.'}</p>
+      <p className="text-xs text-subtle mb-2">{entries.length ? 'Runs once for each row of the datasets below, in the environments each is for. In a run plan, a copy with other data uses its own dataset instead.' : 'Runs once, as written. Add a dataset to run once for each of its rows.'}</p>
       <ul className="space-y-2">
         {entries.map((e, i) => (
           <li key={e.datasetId} className="border border-line rounded-md p-2 text-xs">
@@ -59,7 +59,7 @@ export function TestDataList({ sessionId, environments, readOnly }: { sessionId:
   );
 }
 
-export function EntryEditor({ entry, environments, onChange }: { entry: TestDataEntry; environments: { id: string; name: string }[]; onChange: (e: TestDataEntry) => void }) {
+export function EntryEditor({ entry, environments, onChange, columns }: { entry: TestDataEntry; environments: { id: string; name: string }[]; onChange: (e: TestDataEntry) => void; /** Side by side, where there is room for it. */ columns?: boolean }) {
   const [rows, setRows] = useState<{ id: string; identifier: string }[] | null>(null);
   const [rowsError, setRowsError] = useState('');
   useEffect(() => { setRowsError(''); fetchDatasetRows(entry.datasetId).then(r => setRows(r.rows)).catch((err: any) => setRowsError(err?.message || 'The rows could not be read')); }, [entry.datasetId]);
@@ -76,26 +76,30 @@ export function EntryEditor({ entry, environments, onChange }: { entry: TestData
     if (!next.length) return toast.error('Keep at least one row, or remove the dataset');
     onChange({ ...entry, rowIds: next.length === all.length ? null : next });
   };
+  const allRows = !entry.rowIds;
   return (
-    <div className="mt-2 space-y-2">
+    <div className={`mt-2 grid gap-3 text-xs ${columns ? 'sm:grid-cols-2' : ''}`} data-testid="data-entry-editor">
       <fieldset>
-        <legend className="text-muted">For</legend>
-        <label className="mr-3 inline-flex items-center gap-1"><input type="checkbox" checked={!envs} disabled={!envs} title={!envs ? 'Tick an environment to use it only there' : undefined} onChange={() => onChange({ ...entry, environmentIds: null })} /> Every environment</label>
+        <legend className="font-medium text-ink mb-1">In which environments?</legend>
+        <label className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={!envs} disabled={!envs} title={!envs ? 'Tick an environment below to use it only there' : undefined} onChange={() => onChange({ ...entry, environmentIds: null })} /> Every environment</label>
         {environments.map(env => (
-          <label key={env.id} className="mr-3 inline-flex items-center gap-1"><input type="checkbox" checked={!!envs?.includes(env.id)} onChange={ev => toggleEnv(env.id, ev.target.checked)} /> {env.name}</label>
+          <label key={env.id} className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={!!envs?.includes(env.id)} onChange={ev => toggleEnv(env.id, ev.target.checked)} /> Only in {env.name}</label>
         ))}
+        {environments.length === 0 && <p className="text-muted">You have no environments yet, so it is used in every run.</p>}
       </fieldset>
       <fieldset>
-        <legend className="text-muted">Rows</legend>
+        <legend className="font-medium text-ink mb-1">Which rows? (one run for each)</legend>
         {rowsError ? <span className="text-danger-fg">{rowsError}</span> : rows === null ? <span className="text-muted">Loading rows…</span> : rows.length === 0 ? <span className="text-muted">This dataset has no rows.</span> : (
-          <ul className="max-h-40 overflow-y-auto">
-            {rows.map(r => (
-              <li key={r.id}><label className="inline-flex items-center gap-1"><input type="checkbox" checked={!entry.rowIds || entry.rowIds.includes(r.id)} onChange={ev => toggleRow(r.id, ev.target.checked)} /> <span className="font-mono">{r.identifier}</span></label></li>
-            ))}
-          </ul>
+          <>
+            <label className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={allRows} disabled={allRows} title={allRows ? 'Untick a row below to leave it out' : undefined} onChange={() => onChange({ ...entry, rowIds: null })} /> Every row ({rows.length}), also rows added later</label>
+            <ul className="max-h-40 overflow-y-auto pl-4 border-l border-line ml-1.5">
+              {rows.map(r => (
+                <li key={r.id}><label className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={allRows || entry.rowIds!.includes(r.id)} onChange={ev => toggleRow(r.id, ev.target.checked)} /> <span className="font-mono">{r.identifier}</span></label></li>
+              ))}
+            </ul>
+          </>
         )}
       </fieldset>
-      <Button size="sm" variant="ghost" onClick={() => onChange({ ...entry, rowIds: null })} disabled={!entry.rowIds}>Every row</Button>
     </div>
   );
 }

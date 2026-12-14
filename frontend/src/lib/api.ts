@@ -507,6 +507,7 @@ export type SavedBatchInput = { name?: string; environmentId?: string | null; li
 /** A copy of a group or a test in a run plan: the same tests and steps, run once per row of its own data. */
 export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null }
 export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
+export const fetchSavedBatch = (id: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`);
 export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
 export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });
 export const deleteSavedBatch = (id: string) => apiFetch<{ ok: true }>(`/saved-batches/${id}`, { method: 'DELETE' });

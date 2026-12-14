@@ -43,7 +43,6 @@ export function Batches() {
   const tagAsked = new URLSearchParams(window.location.search).get('tag') || '';
   const [matchBy, setMatchBy] = useState<MatchBy>(tagAsked ? 'tag' : 'all');
   const [tag, setTag] = useState(tagAsked);
-  const [openPlan, setOpenPlan] = useState<{ id: string } | null>(null);
   const [story, setStory] = useState('');
   // A Jira sprint or version ("sprint:5", "version:10001"), read as this person sees Jira.
   const jira = useJira();
@@ -236,7 +235,7 @@ export function Batches() {
     <Page width="narrow">
       <PageHeader title="Batches" meta="Run several tests together and get one result for all of them." />
 
-      <RunPlans environments={environments} tags={tags} openId={openPlan} />
+      <RunPlans tags={tags} />
 
       <section aria-label="New batch" data-testid="batch-form" className="mb-8 p-4 border border-line rounded-md bg-card">
         <h2 className="text-sm font-semibold text-ink">New batch</h2>
@@ -304,7 +303,7 @@ export function Batches() {
           <p className="text-xs text-muted -mt-3 mb-4" data-testid="batch-run-plan">
             {extraEngines || enginePick.length > 1
               ? <>This tag has a run plan, but in other or several browsers at once its groups and left-out steps are not used: every test runs on its own.</>
-              : <>Runs by the tag's run plan: {counted.runPlan.groups} {counted.runPlan.groups === 1 ? 'group' : 'groups'} in order, the other tests side by side, steps left out as set. <button type="button" className="underline" onClick={() => { setOpenPlan({ id: counted.runPlan!.id }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open the plan</button></>}
+              : <>Runs by the tag's run plan: {counted.runPlan.groups} {counted.runPlan.groups === 1 ? 'group' : 'groups'} in order, the other tests side by side, steps left out as set. <Link to={`/batches/plans/${counted.runPlan.id}`} className="underline">Open the plan</Link></>}
           </p>
         )}
         {counted?.reason && (

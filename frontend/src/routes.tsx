@@ -14,6 +14,7 @@ import { MatrixReport } from './pages/MatrixReport';
 import { ReportPage } from './pages/Report';
 import { Batches } from './pages/Batches';
 import { BatchReport } from './pages/BatchReport';
+import { RunPlan } from './pages/RunPlan';
 import { JiraConnected } from './pages/JiraConnected';
 import { Traceability } from './pages/Traceability';
 import { ExportImport } from './pages/ExportImport';
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
       { path: 'runs/:runId/results', Component: RunResults },
       { path: 'runs/:runId/report', Component: ReportPage },
       { path: 'batches', Component: Batches },
+      { path: 'batches/plans/:planId', Component: RunPlan },
       { path: 'batches/:batchId', Component: BatchReport },
       { path: 'traceability', Component: Traceability },
       { path: 'jira/connected', Component: JiraConnected },
