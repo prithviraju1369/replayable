@@ -20,7 +20,7 @@ export const STEP_LABELS = {
   'remember': 'Remember',
   'assert-network-request': 'Sent or received', 'assert-network-not-called': 'Never sent',
   'visual-check': 'Visual', 'spacing-check': 'Spacing',
-  'storage-snapshot': 'Storage', 'assert-cookie': 'Cookie', 'assert-storage': 'Saved in the browser',
+  'storage-snapshot': 'Note', 'assert-cookie': 'Cookie', 'assert-storage': 'Saved in the browser',
   browser: 'Browser', element: 'Do', 'assert-browser': 'Browser check', 'assert-any': 'Either … or',
   'switch-tab': 'Switch tab', 'close-tab': 'Close tab', history: 'Back, forward or reload',
 };

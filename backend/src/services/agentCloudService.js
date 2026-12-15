@@ -57,7 +57,7 @@ export async function start({ orgId, userId, instruction, targetUrl, projectId, 
   }
   // One cloud run at a time per organization: each holds a whole browser on our servers.
   const { rows: busy } = await deps.query(`SELECT 1 FROM agent_cloud_runs WHERE org_id = $1 AND status IN ('queued', 'running') LIMIT 1`, [orgId]);
-  if (busy.length) throw bad('Your workspace already has an AI assistant run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
+  if (busy.length) throw bad('Your workspace already has an Ask Replayable run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
   // The person's previous run, if it is still on their screen, makes way for this one.
   await deps.query(`UPDATE agent_cloud_runs SET cleared_at = NOW() WHERE user_id = $1 AND org_id = $2 AND cleared_at IS NULL AND status = 'ended'`, [userId, orgId]);
   const names = Object.keys(c.variables);
@@ -70,7 +70,7 @@ export async function start({ orgId, userId, instruction, targetUrl, projectId, 
   } catch (err) {
     // The unique index (migration 044) is the real limit; the check above only gives the
     // usual case its message without an error in the log.
-    if (err.code === '23505') throw bad('Your workspace already has an AI assistant run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
+    if (err.code === '23505') throw bad('Your workspace already has an Ask Replayable run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
     throw err;
   }
   return { id: run.id, startedAt: run.created_at };

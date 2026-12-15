@@ -257,7 +257,7 @@ export async function getTraceability(orgId, { projectId = null, environmentId =
 const RUN_COLS = `r.id, r.session_id, r.status, r.started_at, r.completed_at, r.failure_reason, r.expected_steps, r.grid, r.device_profile, r.viewport, r.expected_failure, r.label, s.title, s.test_case_key, s.meta->'stories' AS stories, p.name AS project, COALESCE(e.name, r.environment_name) AS environment,
   r.triggered_by, COALESCE((SELECT NULLIF(u.name, '') FROM jobs j JOIN users u ON u.id = j.requested_by WHERE j.run_id = r.id ORDER BY j.created_at LIMIT 1), (SELECT NULLIF(u.name, '') FROM users u WHERE u.id = r.started_by)) AS started_by_name`;
 // Who or what started a run, for a results file: the person's name when a person asked for it, else the kind.
-const STARTED = { schedule: 'Schedule', ci: 'CI', batch: 'Batch', api: 'API', cli: 'Command line', mcp: 'AI assistant', agent: 'AI assistant', dashboard: 'Dashboard', extension: 'Recorder', desktop: 'Desktop app', dataset: 'Data rows' };
+const STARTED = { schedule: 'Schedule', ci: 'CI', batch: 'Batch', api: 'API', cli: 'Command line', mcp: 'AI assistant', agent: 'Ask Replayable', dashboard: 'Dashboard', extension: 'Recorder', desktop: 'Desktop app', dataset: 'Data rows' };
 const startedBy = (r) => (['schedule', 'ci', 'api'].includes(r.triggered_by) ? STARTED[r.triggered_by] : r.started_by_name || STARTED[r.triggered_by] || null);
 // What the run page says of a run without an environment, and the browser of a run that asked for none
 // (the dashboard's one list of browser names, frontend lib/browserNames.ts).

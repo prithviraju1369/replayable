@@ -1,4 +1,4 @@
-// "Start after a test" for the AI assistant: the tests a run may start after, and what the
+// "Start after a test" for Ask Replayable: the tests a run may start after, and what the
 // assistant's browser is handed.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';

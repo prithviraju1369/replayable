@@ -96,7 +96,7 @@ export function Projects() {
           <EmptyState
             icon={<FolderOpen />}
             title="No projects yet"
-            hint="A project holds the tests of one website or app, and their runs. Create one, then record a test with the Replayable Recorder in Chrome, or describe one to the AI assistant."
+            hint="A project holds the tests of one website or app, and their runs. Create one, then record a test with the Replayable Recorder in Chrome, or describe one to Ask Replayable."
             action={
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Button onClick={() => setShowForm(true)}><Plus className="w-4 h-4" /> New project</Button>

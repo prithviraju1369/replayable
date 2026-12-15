@@ -48,7 +48,7 @@ export const SETTINGS_SECTIONS: { id: string; label: string; keywords: string }[
   { id: 'members', label: 'Members', keywords: 'invite people users team editors viewers roles admin owner invitation' },
   { id: 'api-keys', label: 'API keys', keywords: 'key token ci pipeline runner computer recorder' },
   { id: 'notifications', label: 'Notifications', keywords: 'slack alerts messages webhook failed runs notify' },
-  { id: 'ai', label: 'AI assistant', keywords: 'openai key agent summary summaries limits' },
+  { id: 'ai', label: 'Ask Replayable', keywords: 'openai key agent summary summaries limits' },
   { id: 'browserstack', label: 'BrowserStack', keywords: 'real devices phones browsers cross-browser' },
   { id: 'jira', label: 'Jira', keywords: 'stories bugs tickets atlassian' },
   { id: 'zephyr', label: 'Zephyr', keywords: 'test cases test cycles executions' },

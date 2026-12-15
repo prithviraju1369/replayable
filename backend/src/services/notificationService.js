@@ -131,7 +131,7 @@ export function buildBatchMessage({ batch, runs, skipped = [], base = dashboardU
 // Who or what started a run, as the dashboard's "Started by" says it (frontend lib/startedBy.ts).
 const personFrom = (from) => `a person, from ${from}`;
 const STARTED_BY = { dashboard: personFrom('the dashboard'), manual: personFrom('the dashboard'), extension: personFrom('the recorder'), desktop: personFrom('the desktop app'), cli: personFrom('the command line'),
-  dataset: 'a person, once per data row', schedule: 'a schedule', ci: 'CI (a pipeline)', batch: 'a batch', api: 'the API', mcp: 'an AI assistant', agent: 'an AI assistant' };
+  dataset: 'a person, once per data row', schedule: 'a schedule', ci: 'CI (a pipeline)', batch: 'a batch', api: 'the API', mcp: 'an AI assistant', agent: 'Ask Replayable' };
 export const startedByWords = (trigger) => { const t = String(trigger || ''); return STARTED_BY[t] || (t.startsWith('claude') ? STARTED_BY.mcp : t); };
 
 async function orgIdForRun(runId) {

@@ -69,7 +69,7 @@ export const ACTIONS = {
   'settings.ai_key_removed': { group: 'Settings', label: 'AI key removed', fields: { provider: 's' }, say: (e) => `Removed the ${e.details?.provider === 'anthropic' ? 'Claude' : e.details?.provider === 'google' ? 'Gemini' : 'OpenAI'} key` },
   'settings.ai_analysis_changed': { group: 'Settings', label: 'AI analysis default changed', fields: { from: 's', to: 's' },
     say: (e) => `Changed automatic AI analysis${fromTo(e.details, (v) => AI_ANALYSIS[v] || v)}` },
-  'settings.ai_limits_changed': { group: 'Settings', label: 'AI limits changed', fields: { stepCap: 'n', monthlyRunCap: 'n', monthlyTokenCap: 'n', cleared: 'names', claudeModel: 's', defaultModel: 's' }, say: (e) => (e.details?.defaultModel ? `Made ${e.details.defaultModel} the AI assistant's default model` : e.details?.claudeModel ? `Chose ${e.details.claudeModel} for the AI assistant` : 'Changed the limits of the AI assistant') },
+  'settings.ai_limits_changed': { group: 'Settings', label: 'AI limits changed', fields: { stepCap: 'n', monthlyRunCap: 'n', monthlyTokenCap: 'n', cleared: 'names', claudeModel: 's', defaultModel: 's' }, say: (e) => (e.details?.defaultModel ? `Made ${e.details.defaultModel} Ask Replayable's default model` : e.details?.claudeModel ? `Chose ${e.details.claudeModel} for Ask Replayable` : 'Changed the limits of Ask Replayable') },
   'settings.browserstack_saved': { group: 'Settings', label: 'BrowserStack account saved', fields: {}, say: () => 'Saved the BrowserStack account' },
   'settings.browserstack_removed': { group: 'Settings', label: 'BrowserStack account removed', fields: {}, say: () => 'Removed the BrowserStack account' },
 

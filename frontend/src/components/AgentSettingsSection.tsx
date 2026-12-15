@@ -77,8 +77,8 @@ export function AgentSettingsSection() {
   if (!canManage) return null;
   return (
     <section className="space-y-2" id="ai">
-      <h2 className="font-medium text-ink">AI assistant</h2>
-      <p className="text-sm text-muted">The AI assistant can create a test from a sentence, explain why a run failed, and answer questions about a run.</p>
+      <h2 className="font-medium text-ink">Ask Replayable</h2>
+      <p className="text-sm text-muted">Ask Replayable can create a test from a sentence, explain why a run failed, and answer questions about a run.</p>
       <p className="text-xs text-muted">
         It works with your own Claude (Anthropic), OpenAI or Gemini (Google) account: paste the key it gives you below. You pay Anthropic, OpenAI or Google directly for what it uses; no key is supplied for you. The default model below decides which key is used.
       </p>
@@ -115,12 +115,12 @@ export function AgentSettingsSection() {
               {models.map(m => <option key={m.id} value={m.id}>{(m.label || m.id) + (MODEL_NOTE[m.id] || '')}</option>)}
             </select>
           </div>
-          <p className="text-xs text-subtle">Used for every new test the AI assistant creates, unless the person starting it picks another model on the form.</p>
+          <p className="text-xs text-subtle">Used for every new test Ask Replayable creates, unless the person starting it picks another model on the form.</p>
         </div>
       )}
       {!byok && <div className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-muted" role="status">No AI key is saved for this workspace, so the AI features are not available to its members yet.</div>}
       <div className="flex gap-2 items-center">
-        <label className="text-sm text-muted" htmlFor="ai-step-cap">Most steps the AI assistant may take to create one test</label>
+        <label className="text-sm text-muted" htmlFor="ai-step-cap">Most steps Ask Replayable may take to create one test</label>
         <input id="ai-step-cap" className={`${input} w-24`} type="number" min={1} max={100} value={stepCap} onChange={e => setStepCap(e.target.value === '' ? '' : Number(e.target.value))} placeholder="usual" />
         <button className={`${btn} border border-line-strong text-ink`} onClick={() => save({ stepCap: stepCap === '' ? null : stepCap })}>Save</button>
       </div>
@@ -146,7 +146,7 @@ export function AgentSettingsSection() {
         {!byok && <p className="text-xs text-warning-fg">No AI key is saved for this workspace, so no summary is written yet.</p>}
         <p className="text-xs text-subtle">Each test can override this on its page, and "off" on a test always wins, also over a batch started with summaries. A passing run reuses the note written for that version of the test, and a run failing the same way as an earlier one (same environment, screen and place it ran) reuses its analysis unless someone marked it wrong, so most runs ask the AI nothing new. What the AI reads and writes counts against the monthly limit above.</p>
       </div>
-      <p className="text-xs text-subtle">When a limit is reached, the AI assistant stops until the next month starts or an owner or admin raises the limit.</p>
+      <p className="text-xs text-subtle">When a limit is reached, Ask Replayable stops until the next month starts or an owner or admin raises the limit.</p>
     </section>
   );
 }

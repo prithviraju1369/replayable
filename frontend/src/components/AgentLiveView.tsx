@@ -1,9 +1,9 @@
-// The picture of the AI assistant's browser on "Create a test with AI": the latest still picture,
+// The picture of Ask Replayable's browser on "Create a test with AI": the latest still picture,
 // the live stream laid over it while there is one (lib/agentLive.ts), and a caption saying
-// what the AI assistant is doing this moment. The caption and the "Live" mark are drawn by this
+// what Ask Replayable is doing this moment. The caption and the "Live" mark are drawn by this
 // page, on top of the picture: they are in no still, no stream and no recorded test.
 import { useEffect, useRef, useState } from 'react';
-import { Badge, StatusDot } from '../ui';
+import { Badge } from '../ui';
 import type { Caption } from '../lib/agentRun';
 import type { LiveStream } from '../lib/agentLive';
 import type { AgentShot } from '../lib/desktop';
@@ -61,13 +61,13 @@ export function AgentLiveView({ still, stream, caption, waitingText, pointer }: 
   return (
     <div className={`relative overflow-hidden rounded-sm border bg-raised ${pointer ? 'border-brand-500 ring-2 ring-brand-300' : 'border-line'}`} data-live={playing ? 'stream' : 'stills'} data-pointer={pointer?.mode || undefined}>
       {still
-        ? <img ref={stillRef} src={still.data_url} alt="What the AI assistant’s browser shows now" className="block w-full h-auto" data-testid="agent-still" />
+        ? <img ref={stillRef} src={still.data_url} alt="What Ask Replayable’s browser shows now" className="block w-full h-auto" data-testid="agent-still" />
         : <div className="aspect-[16/10] flex items-center justify-center text-sm text-subtle">{waitingText}</div>}
       {stream?.src && (
         <img ref={streamRef} src={stream.src} onLoad={stream.onLoad} onError={stream.onError} alt="" aria-hidden={!playing} data-testid="agent-stream"
           className={`absolute inset-0 w-full h-full object-contain bg-raised ${playing ? '' : 'invisible'}`} />
       )}
-      {/* While the AI assistant reads the page and decides what to do (a model call can take many
+      {/* While Ask Replayable reads the page and decides what to do (a model call can take many
           seconds and nothing in the browser moves meanwhile), the picture says so by moving:
           a band sweeps down it and its edge glows. Drawn by this page only. */}
       {caption && (caption.kind === 'thinking' || caption.kind === 'looking' || caption.kind === 'checking') && (
@@ -81,13 +81,12 @@ export function AgentLiveView({ still, stream, caption, waitingText, pointer }: 
       )}
       {pointer && (still || playing) && (
         // Pointer only: the keys and typing have their own controls beside the picture.
-        <div data-testid="agent-pointer" onClick={click} title={pointer.mode === 'show' ? 'Click the right element' : 'Click to click here in the AI assistant’s browser'}
+        <div data-testid="agent-pointer" onClick={click} title={pointer.mode === 'show' ? 'Click the right element' : 'Click to click here in Ask Replayable’s browser'}
           className={`absolute inset-0 ${pointer.disabled ? 'cursor-wait' : 'cursor-crosshair'}`}>
           {mark && <span key={mark.key} aria-hidden="true" className="qa-agent-click pointer-events-none absolute -ml-3 -mt-3 h-6 w-6 rounded-full border-2 border-brand-500 bg-brand-400/30" style={{ left: mark.left, top: mark.top }} />}
         </div>
       )}
       {pointer && <Badge tone="brand" pill className="absolute top-2 left-2 pointer-events-none">{pointer.mode === 'show' ? 'Click the right element' : 'You’re in control'}</Badge>}
-      {playing && <Badge tone="success" pill className="absolute top-2 right-2 gap-1.5"><StatusDot state="running" /> Live</Badge>}
       {caption && (
         <div role="status" aria-live="polite" data-testid="agent-caption" data-kind={caption.kind}
           className="pointer-events-none absolute left-2 bottom-2 max-w-[calc(100%-1rem)] truncate rounded-md border border-line bg-card/95 px-2.5 py-1 text-xs font-medium text-ink shadow-sm">

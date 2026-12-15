@@ -1,7 +1,7 @@
-// The AI assistant's checklist in the run view: what it took the instruction to mean, which items
+// Ask Replayable's checklist in the run view: what it took the instruction to mean, which items
 // the page has shown to be done, and what the page said. Compact: one line per item.
 // While the run goes on, a ticked item can be sent back ("Not done", with an optional
-// reason): the AI assistant then keeps working on it.
+// reason): Ask Replayable then keeps working on it.
 import { useState } from 'react';
 import { Check, Circle, X, RotateCcw, Loader2 } from 'lucide-react';
 import { Section, Badge, Button, Input } from '../ui';
@@ -28,7 +28,7 @@ function ReopenForm({ item, onReopen, onDone }: { item: ChecklistItem; onReopen:
         <Button type="submit" size="sm" disabled={busy}>{busy ? 'Sending…' : 'Mark not done'}</Button>
         <Button size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
       </div>
-      <p className="text-xs text-subtle">The AI assistant is told and keeps working on it.</p>
+      <p className="text-xs text-subtle">Ask Replayable is told and keeps working on it.</p>
       {refused && <p role="alert" className="text-xs text-danger-fg">{refused}</p>}
     </form>
   );
@@ -44,7 +44,7 @@ export function AgentChecklist({ items, review = false, pending = false, onReope
       <Section className={className} title="Checklist" description="Made from your instruction. An item is ticked only when the page shows it.">
         <p className="flex items-center gap-2 text-sm text-muted" role="status" data-testid="agent-checklist-pending">
           <Loader2 className="w-4 h-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-          The AI assistant is reading the page and your instruction. The items appear here in a few seconds.
+          Ask Replayable is reading the page and your instruction. The items appear here in a few seconds.
         </p>
         <div className="mt-3 space-y-2" aria-hidden="true">
           {['w-3/4', 'w-2/3', 'w-1/2'].map(w => <div key={w} className="flex items-center gap-2"><span className="w-4 h-4 rounded-full border border-line shrink-0" /><span className={`h-2.5 rounded-full bg-raised motion-safe:animate-pulse ${w}`} /></div>)}
@@ -77,7 +77,7 @@ export function AgentChecklist({ items, review = false, pending = false, onReope
                     <span className="sr-only"> ({i.state === 'done' ? 'done' : i.state === 'failed' ? 'could not be done' : now ? 'working on this now' : 'not done'})</span>
                   </span>
                   {onReopen && i.state === 'done' && reopening !== i.id && (
-                    <button type="button" className="shrink-0 inline-flex items-center gap-1 text-xs text-subtle hover:text-ink" onClick={() => setReopening(i.id)} aria-label={`Not done: ${i.text}`} title="If this is not really done, send it back: the AI assistant keeps working on it.">
+                    <button type="button" className="shrink-0 inline-flex items-center gap-1 text-xs text-subtle hover:text-ink" onClick={() => setReopening(i.id)} aria-label={`Not done: ${i.text}`} title="If this is not really done, send it back: Ask Replayable keeps working on it.">
                       <RotateCcw className="w-3 h-3" aria-hidden="true" /> Mark as not done
                     </button>
                   )}

@@ -41,7 +41,7 @@ const PASSWORD_MIN = 8;   // the server's rule, said before it refuses
 // this person (their role) are listed.
 const SECTIONS: [string, string][] = [
   ['profile', 'Your profile'], ['usage', 'Usage'], ['workspace', 'Workspace'], ['members', 'Members'], ['api-keys', 'API keys'], ['notifications', 'Notifications'],
-  ['ai', 'AI assistant'], ['browserstack', 'BrowserStack'], ['jira', 'Jira'], ['zephyr', 'Zephyr'], ['connected-apps', 'Connected apps'],
+  ['ai', 'Ask Replayable'], ['browserstack', 'BrowserStack'], ['jira', 'Jira'], ['zephyr', 'Zephyr'], ['connected-apps', 'Connected apps'],
   ['sso', 'Single sign-on'], ['audit-log', 'Audit log'], ['new-workspace', 'New workspace'], ['delete-account', 'Delete my account'],
 ];
 const looksLikeEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s.trim());

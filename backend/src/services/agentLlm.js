@@ -150,7 +150,7 @@ export const model = (env = process.env) => env.AGENT_OPENAI_MODEL || 'gpt-4o';
 export const baseUrl = (env = process.env) => String(env.AGENT_OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const imageDetail = (env = process.env) => (['low', 'high', 'auto'].includes(env.AGENT_IMAGE_DETAIL) ? env.AGENT_IMAGE_DETAIL : 'low');
 
-// Every model the AI assistant can be asked with. A model is offered
+// Every model Ask Replayable can be asked with. A model is offered
 // (`listed`) only once it completes the harder tasks, real sites included (scripts/validate/agent-bench
 // --set complex). Haiku was taken off the list for looping on one real site; it still answers the
 // quick yes/no checks (modelForCall). Not yet listed: the current OpenAI and Google flagships, until
@@ -222,7 +222,7 @@ export async function checkClaudeKey(key, modelName = DEFAULT_CLAUDE_MODEL) {
   } catch (err) {
     const said = short(err?.error?.error?.message || err?.message || '', 200);
     if (err instanceof Anthropic.AuthenticationError) return { ok: false, message: `Anthropic does not accept this key. ${said}`.trim() };
-    if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError) return { ok: false, message: `This key cannot use the model the AI assistant needs (${modelName}). ${said}`.trim() };
+    if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError) return { ok: false, message: `This key cannot use the model Ask Replayable needs (${modelName}). ${said}`.trim() };
     return { ok: null };
   }
 }

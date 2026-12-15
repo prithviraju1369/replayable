@@ -1,8 +1,8 @@
-// "Create a test with AI": describe what to test in words, and the AI assistant does it in a real
+// "Create a test with AI": describe what to test in words, and Ask Replayable does it in a real
 // browser on this computer, recording each step as a normal Replayable test. It runs in the
 // desktop app (the browser must be on the person's own machine and network); on the web
 // this page explains that. Four rules of this screen:
-//   1. what the AI assistant is doing, and why, is always visible;
+//   1. what Ask Replayable is doing, and why, is always visible;
 //   2. the person can step in at any moment (stop, tell it something, continue, undo or
 //      fix a step, send a checklist item back, take control of a cloud browser);
 //   3. nothing is saved unseen: every recorded step is listed and can be left out;
@@ -28,13 +28,13 @@ import { AgentChecklist } from '../components/AgentChecklist';      // [agent-gu
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../ui/confirm';
 import { DESKTOP_DOWNLOAD_URL } from '../lib/links';
-import { Page, PageHeader, Section, Callout, Badge, Button, IconButton, Input, Select, Textarea, Field, Segmented, EmptyState, usePageTitle, type Tone } from '../ui';
+import { Page, PageHeader, Section, Callout, Badge, Button, IconButton, Input, Select, Textarea, Field, Segmented, EmptyState, StatusDot, usePageTitle, type Tone } from '../ui';
 import { Duration } from '../ui/format';
 
 // Read from the browser itself: a desktop app old enough to need this message reports no platform.
 const ON_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
 const PHASE_TONE: Record<Phase, Tone> = { starting: 'info', working: 'info', paused: 'warning', review: 'brand', saving: 'info', saved: 'success', discarded: 'neutral', error: 'danger' };
-const ENDED: Record<string, string> = { done: 'The AI assistant finished what you asked.', stopped: 'You stopped the run.', step_limit: 'The AI assistant used all the actions a run may take.', time: 'The run reached its time limit.' };
+const ENDED: Record<string, string> = { done: 'Ask Replayable finished what you asked.', stopped: 'You stopped the run.', step_limit: 'Ask Replayable used all the actions a run may take.', time: 'The run reached its time limit.' };
 
 type Action = { type: 'reset'; state?: AgentRunState } | { type: 'event'; event: AgentEvent; at: number };
 const reducer = (s: AgentRunState, a: Action): AgentRunState => (a.type === 'reset' ? a.state || emptyRun() : applyEvent(s, a.event, a.at));
@@ -48,7 +48,7 @@ function NotHere({ outdated }: { outdated: boolean }) {
   const link = 'font-medium text-brand-700 hover:underline';
   return (
     <Page width="narrow">
-      <PageHeader title="Create a test with AI" meta="Describe what to test in plain words. The AI assistant does it in a real browser and records each step as a normal test." />
+      <PageHeader title="Ask Replayable" meta="Describe what to test in plain words. Ask Replayable does it in a real browser and records each step as a normal test." />
       {outdated ? (
         <Callout tone="info" title="Update the desktop app to use this">
           <p>{ON_WINDOWS ? 'Your desktop app is an older version. On Windows it does not update itself yet: download the current version and install it over this one. Your sign-in and schedules are kept.' : 'Your desktop app is an older version. Quit it from its menu bar icon and open it again: it updates itself when a newer version has been downloaded. If it still says this, download the current version.'}</p>
@@ -60,11 +60,11 @@ function NotHere({ outdated }: { outdated: boolean }) {
             <li>
               <b>Add your own Claude, OpenAI or Gemini key</b> {hasKey ? <Badge tone="success">Done</Badge> : null}{' '}
               {hasKey ? 'Your workspace has one.' : canManage
-                ? <>in <Link to="/settings#ai" className={link}>Settings → AI assistant</Link>. The AI assistant runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.</>
-                : <>Ask an owner or admin of this workspace to add it under Settings → AI assistant. The AI assistant runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.</>}
+                ? <>in <Link to="/settings#ai" className={link}>Settings → Ask Replayable</Link>. Ask Replayable runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.</>
+                : <>Ask an owner or admin of this workspace to add it under Settings → Ask Replayable. Ask Replayable runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.</>}
             </li>
             <li>
-              <b>Run it on your computer with the desktop app</b>, a small free program that opens the browser the AI assistant works in, so it can reach every site you can, also ones only your company can open.{' '}
+              <b>Run it on your computer with the desktop app</b>, a small free program that opens the browser Ask Replayable works in, so it can reach every site you can, also ones only your company can open.{' '}
               <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Download the desktop app</a>, sign in, and open this page there. Already installed? <a href="replayable://open" className={link}>Open the desktop app</a>.
             </li>
           </ol>
@@ -73,7 +73,7 @@ function NotHere({ outdated }: { outdated: boolean }) {
       <Section className="mt-4" title="How it works">
         <ol className="list-decimal pl-5 space-y-1.5 text-sm text-muted">
           <li>You write what to test in plain words: “Sign in, add a backpack to the cart, check it is in the cart.”</li>
-          <li>The AI assistant opens a browser, works through it step by step, and shows you each step and why.</li>
+          <li>Ask Replayable opens a browser, works through it step by step, and shows you each step and why.</li>
           <li>You can stop it or tell it something at any moment. When it finishes you choose which steps to keep.</li>
           <li>It is saved as an ordinary test: run it, schedule it and edit it like one you recorded yourself.</li>
         </ol>
@@ -109,7 +109,7 @@ function KeepOrDelete({ sessionId, steps }: { sessionId: string; steps: number }
   return (
     <div data-testid="agent-keep-or-delete">
       <Callout tone="warning" title={`Keep the ${count} as a test?`}>
-        <p>The AI assistant recorded {steps === 1 ? 'it' : 'them'} before the run stopped. Kept, {steps === 1 ? 'it is' : 'they are'} an ordinary test in the project that you can finish by hand. Deleted, nothing of this run is left.</p>
+        <p>Ask Replayable recorded {steps === 1 ? 'it' : 'them'} before the run stopped. Kept, {steps === 1 ? 'it is' : 'they are'} an ordinary test in the project that you can finish by hand. Deleted, nothing of this run is left.</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button size="sm" disabled={busy} onClick={keep}>Keep as a test</Button>
           <Button size="sm" variant="secondary" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : `Delete the ${steps === 1 ? 'step' : 'steps'}`}</Button>
@@ -201,7 +201,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
   }
 
   if (projects.length === 0) {
-    return <EmptyState icon={<Sparkles className="w-6 h-6" />} title="Create a project first" hint="A test the AI assistant creates is saved into a project." action={<Link to="/projects?new=1" className="text-sm font-medium text-brand-700 hover:underline">Go to projects</Link>} />;
+    return <EmptyState icon={<Sparkles className="w-6 h-6" />} title="Create a project first" hint="A test Ask Replayable creates is saved into a project." action={<Link to="/projects?new=1" className="text-sm font-medium text-brand-700 hover:underline">Go to projects</Link>} />;
   }
   const noKey = hasKey === false;
   const startWhy = busy || noKey ? null
@@ -212,7 +212,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
     : badName ? 'Correct the name of the private value first.' : null;
   return (
     <form onSubmit={start} className="space-y-4">
-      <Section title="What should the AI assistant test?">
+      <Section title="What should Ask Replayable test?">
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">
             <Field label="Save the test in"><Select value={projectId} onChange={e => { setProjectId(e.target.value); const p = projects.find(x => x.id === e.target.value); if (p?.base_url && !targetUrl) setTargetUrl(p.base_url); }}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
@@ -237,7 +237,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
           )}
           {startTest && (
             <p className="text-xs text-muted" data-testid="agent-start-after-says">
-              “{startTest.title}” runs first in the AI assistant’s browser ({startTest.steps} {startTest.steps === 1 ? 'step' : 'steps'}{pagePath(startTest.endsAt) ? `, ends on ${pagePath(startTest.endsAt)}` : ''}). The new test keeps it as one step, “Run the steps of {startTest.title}”, and records only what comes after it.
+              “{startTest.title}” runs first in Ask Replayable’s browser ({startTest.steps} {startTest.steps === 1 ? 'step' : 'steps'}{pagePath(startTest.endsAt) ? `, ends on ${pagePath(startTest.endsAt)}` : ''}). The new test keeps it as one step, “Run the steps of {startTest.title}”, and records only what comes after it.
             </p>
           )}
           {models.length > 1 && (
@@ -253,7 +253,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
         </div>
       </Section>
 
-      <Section title="Sign-in details and other private values" description="Give each a name and use the name in the instruction, like {{LOGIN_PASSWORD}}. The AI assistant types the real value into the page; the AI model is told only the name, and the saved test keeps the value encrypted. One limit: the model sees pictures of the page, so a value typed into an ordinary box (a user name) is visible to it there. A password box hides what is typed."
+      <Section title="Sign-in details and other private values" description="Give each a name and use the name in the instruction, like {{LOGIN_PASSWORD}}. Ask Replayable types the real value into the page; the AI model is told only the name, and the saved test keeps the value encrypted. One limit: the model sees pictures of the page, so a value typed into an ordinary box (a user name) is visible to it there. A password box hides what is typed."
         actions={<Button variant="secondary" size="sm" onClick={() => setPairs([...pairs, { name: pairs.length === 0 ? 'LOGIN_EMAIL' : pairs.length === 1 ? 'LOGIN_PASSWORD' : '', value: '' }])}><Plus className="w-3.5 h-3.5" /> Add a value</Button>}>
         {pairs.length === 0 ? <p className="text-sm text-subtle">None. Add one if the site needs a login, a card number or a code.</p> : (
           <div className="space-y-2">
@@ -265,7 +265,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
               </div>
             ))}
             {badName && <p className="text-xs text-danger-fg">For a name, {VARIABLE_NAME_HELP}.</p>}
-            {unused.length > 0 && <p className="text-xs text-warning-fg">Not mentioned in the instruction yet: {unused.map(p => `{{${p.name}}}`).join(', ')}. The AI assistant only uses a value when the instruction names it.</p>}
+            {unused.length > 0 && <p className="text-xs text-warning-fg">Not mentioned in the instruction yet: {unused.map(p => `{{${p.name}}}`).join(', ')}. Ask Replayable only uses a value when the instruction names it.</p>}
           </div>
         )}
       </Section>
@@ -276,16 +276,16 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
       {noKey && (
         <p id="agent-start-why" className="text-sm text-warning-fg" data-testid="agent-no-key">
           {canManage
-            ? <><Link to="/settings#ai" className="font-medium underline hover:no-underline">Add a Claude, OpenAI or Gemini key first</Link> under Settings → AI assistant.</>
-            : <>Add a Claude, OpenAI or Gemini key first: ask an owner or admin of this workspace to add it under Settings → AI assistant.</>}
+            ? <><Link to="/settings#ai" className="font-medium underline hover:no-underline">Add a Claude, OpenAI or Gemini key first</Link> under Settings → Ask Replayable.</>
+            : <>Add a Claude, OpenAI or Gemini key first: ask an owner or admin of this workspace to add it under Settings → Ask Replayable.</>}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy || noKey || !!startWhy} aria-describedby={startWhy || noKey ? 'agent-start-why' : undefined}><Sparkles className="w-4 h-4" /> {busy ? (remote ? 'Starting…' : 'Preparing the browser…') : startTest ? `Start after “${startTest.title.length > 30 ? `${startTest.title.slice(0, 30)}…` : startTest.title}”` : 'Start'}</Button>
         <p className="text-xs text-subtle">
-          {remote ? 'The AI assistant works in a browser in our cloud and you watch it here. It cannot reach a site that only your company’s network can open: use the desktop app for those.' : inApp ? 'The AI assistant works in a browser on this computer and you watch it here.' : 'A browser window opens on this computer.'} Nothing is saved until you review the steps.{' '}
+          {remote ? 'Ask Replayable works in a browser in our cloud and you watch it here. It cannot reach a site that only your company’s network can open: use the desktop app for those.' : inApp ? 'Ask Replayable works in a browser on this computer and you watch it here.' : 'A browser window opens on this computer.'} Nothing is saved until you review the steps.{' '}
           {/* The one sentence about cost on this page. */}
-          The AI assistant runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.
+          Ask Replayable runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.
         </p>
       </div>
     </form>
@@ -293,7 +293,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
 }
 
 // A refusal as the person reads it. A desktop app from before a command says "Unknown command".
-const refusalText = (error: string | undefined) => (/^unknown command$/i.test(error || '') ? 'This desktop app does not do that yet: update it to use it.' : error || 'The AI assistant did not take that');
+const refusalText = (error: string | undefined) => (/^unknown command$/i.test(error || '') ? 'This desktop app does not do that yet: update it to use it.' : error || 'Ask Replayable did not take that');
 
 function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: { agent: AgentBridge; remote: boolean; inApp: boolean; meta: AgentRunSnapshot; state: AgentRunState; shot: AgentShot | null; active: boolean; onClear: () => void }) {
   const confirm = useConfirm();
@@ -341,7 +341,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
   // The newest action is kept in sight inside its own list. Never by scrolling the page: that
   // took the status at the top out of view while the person was reading it.
   useEffect(() => { const list = endRef.current?.parentElement; if (live && tab === 'activity' && !looking && list) list.scrollTop = list.scrollHeight; }, [state.turns.length, state.steps.length, live, tab, looking]);
-  // The tab title says so while the AI assistant waits for a person.
+  // The tab title says so while Ask Replayable waits for a person.
   useEffect(() => {
     if (phase !== 'paused' && phase !== 'review') return;
     const prev = document.title; document.title = `(Needs you) ${prev}`;
@@ -384,7 +384,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
   async function showIt(x: number, y: number) {
     setPauseRefused(null);
     const err = await ask({ cmd: 'input', kind: 'click', x, y, show: true });
-    if (err) setPauseRefused(err); else { setShowing(false); toast.success('Shown to the AI assistant'); }
+    if (err) setPauseRefused(err); else { setShowing(false); toast.success('Shown to Ask Replayable'); }
   }
 
   // The review: redundant steps start unticked, the person decides.
@@ -428,7 +428,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
   const lateControl = lateFor('handback');
   const position = (id: string | null | undefined) => { const i = state.steps.findIndex(s => s.clientId === id); return i < 0 ? null : i + 1; };
 
-  // The live view: a stream of the AI assistant's browser over the latest still picture, for as
+  // The live view: a stream of Ask Replayable's browser over the latest still picture, for as
   // long as that browser is open (the review included). Where there is none (an older
   // desktop app or runner, a stream that stopped) the still pictures show, as they always did.
   const source = useMemo(() => (agent.live ? agent.live(meta.id) : state.liveUrl ? loopbackSource(state.liveUrl) : null), [agent, meta.id, state.liveUrl]);
@@ -447,8 +447,8 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         action={stage === 'work' ? (state.turns.length === 0 || state.turns[state.turns.length - 1].done ? turn + 1 : turn) : 0} limit={state.stepLimit} checklist={state.checklist.length > 0 ? { done: state.checklist.filter(i => i.state === 'done').length, total: state.checklist.length } : null} recorded={state.steps.length} startedAt={meta.startedAt || null} alert={headRefused || lateHead || null}
         actions={live && active ? (
           <>
-        {canUndo && <Button variant="secondary" disabled={undoing} onClick={undoLast} title="Takes the last recorded step out of the test. The AI assistant is told and continues from the page as it is."><Undo2 className="w-3.5 h-3.5" /> {undoing ? 'Undoing…' : 'Undo last step'}</Button>}
-        {canTake && phase !== 'paused' && <Button variant="secondary" disabled={taking} onClick={takeControl} title="Pause the AI assistant and click and type in its browser yourself. What you do is recorded as steps."><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
+        {canUndo && <Button variant="secondary" disabled={undoing} onClick={undoLast} title="Takes the last recorded step out of the test. Ask Replayable is told and continues from the page as it is."><Undo2 className="w-3.5 h-3.5" /> {undoing ? 'Undoing…' : 'Undo last step'}</Button>}
+        {canTake && phase !== 'paused' && <Button variant="secondary" disabled={taking} onClick={takeControl} title="Pause Ask Replayable and click and type in its browser yourself. What you do is recorded as steps."><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
         <Button variant="secondary" disabled={stopping} onClick={async () => { setStopping(true); if (!(await send({ cmd: 'stop' }))) setStopping(false); }} title="The run ends now and goes to review. Nothing is saved yet."><Square className="w-3.5 h-3.5" /> {stopping ? 'Stopping…' : 'Stop'}</Button>
           </>
         ) : undefined} />
@@ -459,26 +459,26 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         <div role="status" aria-live="polite">
           {state.rewind.status === 'rewinding' && (
             <Callout tone="info" title={`Putting the page back to before step ${state.rewind.position ?? ''}`.trim()}>
-              <p className="flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" /> Replaying {state.rewind.kept != null ? `the ${state.rewind.kept} step${state.rewind.kept === 1 ? '' : 's'}` : 'the steps'} before it in a fresh browser. The AI assistant then redoes it from there.</p>
+              <p className="flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" /> Replaying {state.rewind.kept != null ? `the ${state.rewind.kept} step${state.rewind.kept === 1 ? '' : 's'}` : 'the steps'} before it in a fresh browser. Ask Replayable then redoes it from there.</p>
             </Callout>
           )}
-          {state.rewind.status === 'rewound' && <Callout tone="success" title={`Back to before step ${state.rewind.position ?? ''}`.trim()}>The page is as it was then, and the step and the ones after it are out of the test. The AI assistant is redoing it with your note.</Callout>}
-          {state.rewind.status === 'failed' && <Callout tone="danger" title="The page could not be put back">{(state.rewind.error || '').replace(/^the browser could not be put back:\s*/i, '').replace(/\s*the steps are as they were\.?$/i, '')} Nothing changed: the steps are as they were{phase === 'paused' ? ' and the AI assistant is waiting for you' : ''}.</Callout>}
+          {state.rewind.status === 'rewound' && <Callout tone="success" title={`Back to before step ${state.rewind.position ?? ''}`.trim()}>The page is as it was then, and the step and the ones after it are out of the test. Ask Replayable is redoing it with your note.</Callout>}
+          {state.rewind.status === 'failed' && <Callout tone="danger" title="The page could not be put back">{(state.rewind.error || '').replace(/^the browser could not be put back:\s*/i, '').replace(/\s*the steps are as they were\.?$/i, '')} Nothing changed: the steps are as they were{phase === 'paused' ? ' and Ask Replayable is waiting for you' : ''}.</Callout>}
         </div>
       )}
 
       {phase === 'paused' && state.pause && !inControl && (
-        <Callout tone="warning" title={state.pause.kind === 'site_blocked' ? 'The site is blocking the automated browser' : state.pause.kind === 'check' ? 'A check is not true right now' : state.pause.kind === 'step_failed' ? 'A step did not work' : 'The AI assistant needs you'}>
+        <Callout tone="warning" title={state.pause.kind === 'site_blocked' ? 'The site is blocking the automated browser' : state.pause.kind === 'check' ? 'A check is not true right now' : state.pause.kind === 'step_failed' ? 'A step did not work' : 'Ask Replayable needs you'}>
           <p className="break-words">{state.pause.reason}</p>
           {state.pause.kind === 'site_blocked' && remote && <CloudAddressNote />}
-          <p className="mt-1 text-xs">{inApp ? 'Tell the AI assistant what to do below, then continue. Or show it: point at the right element in the picture, or take control and click and type in its browser yourself. If it needs something only you have (a code sent to your phone), take control for that.' + (remote ? ' A pause nobody answers for 10 minutes ends the run.' : '') : 'You can fix it in the AI assistant’s browser window yourself (solve the captcha, close the pop-up), or tell the AI assistant what to do below, then continue.'}</p>
+          <p className="mt-1 text-xs">{inApp ? 'Write what it should do in the message box below, then continue. Or show it: point at the right element in the picture, or take control and click and type in its browser yourself. If it needs something only you have (a code sent to your phone), take control for that.' + (remote ? ' A pause nobody answers for 10 minutes ends the run.' : '') : 'You can fix it in Ask Replayable’s browser window yourself (solve the captcha, close the pop-up), or tell Ask Replayable what to do below, then continue.'}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => send({ cmd: 'resume', ...(note.trim() ? { note: note.trim() } : {}) }).then(ok => ok && setNote(''))}>Continue</Button>
             {inApp && active && <Button size="sm" variant="secondary" aria-pressed={showing} onClick={() => { setShowing(!showing); setPauseRefused(null); }}><Crosshair className="w-3.5 h-3.5" /> {showing ? 'Cancel showing' : 'Show it'}</Button>}
             {inApp && active && <Button size="sm" variant="secondary" disabled={taking} onClick={takeControl}><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
             <Button size="sm" variant="secondary" disabled={stopping} onClick={async () => { setStopping(true); if (!(await send({ cmd: 'stop' }))) setStopping(false); }}>{stopping ? 'Stopping…' : 'Stop and review'}</Button>
           </div>
-          {showing && <p className="mt-2 text-xs font-medium">Click the right element in the picture of the browser. It is recorded as a step and the AI assistant is told it is the right one.</p>}
+          {showing && <p className="mt-2 text-xs font-medium">Click the right element in the picture of the browser. It is recorded as a step and Ask Replayable is told it is the right one.</p>}
           {[...new Set([pauseRefused, latePause, state.inputError].filter(Boolean))].map(m => <p key={m} role="alert" className="mt-2 text-xs text-danger-fg">{m}</p>)}
         </Callout>
       )}
@@ -491,7 +491,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
       {phase === 'error' && <Callout tone="danger" title="The run stopped">{state.error}</Callout>}
       {/* What became of the steps it had recorded: asked when a test holds them, said when the run removed it. */}
       {phase === 'error' && state.sessionId && state.steps.length > 0 && <KeepOrDelete key={state.sessionId} sessionId={state.sessionId} steps={state.steps.length} />}
-      {phase === 'error' && state.sessionId === null && state.steps.length > 0 && <Callout tone="info" title="Nothing was kept">The run stopped before the AI assistant had done anything on the page, so no test was left in the project.</Callout>}
+      {phase === 'error' && state.sessionId === null && state.steps.length > 0 && <Callout tone="info" title="Nothing was kept">The run stopped before Ask Replayable had done anything on the page, so no test was left in the project.</Callout>}
       {phase === 'error' && state.sessionId === undefined && state.steps.length > 1 && <Callout tone="info">The steps recorded before that may have been kept as a test in the project. You can delete it there.</Callout>}
       {phase === 'saved' && state.result && (
         <Callout tone="success" title="Saved as a test">
@@ -505,7 +505,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
           {ENDED[state.summary.ended] || ''} It took <Duration ms={state.summary.elapsed_ms} /> and recorded {state.steps.length} step{state.steps.length === 1 ? '' : 's'}. Untick any step you do not want in the test, then save.
           {redundant.length > 0 && (
             <p className="mt-1.5" data-testid="cleaned-line">
-              {cleaned.length > 0 ? `Cleaned up ${cleaned.length} step${cleaned.length === 1 ? '' : 's'} the AI assistant redid` : `You kept the ${redundant.length} step${redundant.length === 1 ? '' : 's'} the AI assistant redid`}
+              {cleaned.length > 0 ? `Cleaned up ${cleaned.length} step${cleaned.length === 1 ? '' : 's'} Ask Replayable redid` : `You kept the ${redundant.length} step${redundant.length === 1 ? '' : 's'} Ask Replayable redid`}
               {' · '}<button type="button" className="font-medium text-brand-700 hover:underline" aria-expanded={showCleaned} onClick={() => setShowCleaned(!showCleaned)}>{showCleaned ? 'Hide' : 'Show'}</button>
             </p>
           )}
@@ -537,12 +537,12 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={kept === 0} onClick={() => send({ cmd: 'confirm', exclude: [...excluded] })}>Save {kept} step{kept === 1 ? '' : 's'} as a test</Button>
             {active && <Button size="sm" variant="secondary" disabled={replay?.status === 'running' || kept === 0} onClick={startReplay} title="Plays the kept steps in a fresh browser, as a saved test would run, and shows which work."><Play className="w-3.5 h-3.5" /> {replay?.status === 'running' ? 'Replaying…' : replay ? 'Replay again' : 'Replay before saving'}</Button>}
-            {active && continuing == null && <Button size="sm" variant="secondary" onClick={() => setContinuing('')} title="The AI assistant goes on from here with the steps recorded so far."><RotateCw className="w-3.5 h-3.5" /> Continue the run</Button>}
+            {active && continuing == null && <Button size="sm" variant="secondary" onClick={() => setContinuing('')} title="Ask Replayable goes on from here with the steps recorded so far."><RotateCw className="w-3.5 h-3.5" /> Continue the run</Button>}
             <Button size="sm" variant="secondary" onClick={discard}>Discard</Button>
           </div>
           {continuing != null && (
             <form onSubmit={continueRun} className="mt-2 flex flex-wrap items-center gap-2" data-testid="continue-form">
-              <div className="flex-1 min-w-[12rem]"><Input autoFocus value={continuing} onChange={e => setContinuing(e.target.value)} maxLength={1000} placeholder="What the AI assistant should do next (optional)" aria-label="Note for the AI assistant when it continues" /></div>
+              <div className="flex-1 min-w-[12rem]"><Input autoFocus value={continuing} onChange={e => setContinuing(e.target.value)} maxLength={1000} placeholder="What Ask Replayable should do next (optional)" aria-label="Note for Ask Replayable when it continues" /></div>
               <Button type="submit" size="sm">Continue</Button>
               <Button size="sm" variant="ghost" onClick={() => setContinuing(null)}>Cancel</Button>
             </form>
@@ -552,8 +552,9 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
       )}
 
       <div className="grid gap-4 xl:grid-cols-5">
-        <Section className="xl:col-span-3" title={looking ? `The browser at action ${looking.step}` : remote ? 'The AI assistant’s browser, in the cloud' : 'The AI assistant’s browser'} description={(looking?.shot || shot)?.url || undefined}
-          actions={looking ? <Button variant="secondary" size="sm" onClick={() => setLooking(null)}>Back to live</Button> : undefined}>
+        <Section className="xl:col-span-3" title={looking ? `The browser at action ${looking.step}` : remote ? 'Ask Replayable’s browser, in the cloud' : 'Ask Replayable’s browser'} description={(looking?.shot || shot)?.url || undefined}
+          actions={looking ? <Button variant="secondary" size="sm" onClick={() => setLooking(null)}>Back to live</Button>
+            : stream?.src && stream.playing ? <Badge tone="success" pill className="gap-1.5" data-testid="agent-live-badge"><StatusDot state="running" /> Live</Badge> : undefined}>
           {looking && <img src={looking.shot.data_url} alt={`The page at action ${looking.step}`} className="w-full h-auto rounded-sm border border-line" />}
           {/* Kept in the page while a past turn is looked at, so "Back to live" is at once. */}
           <div ref={viewRef} className={looking ? 'hidden' : undefined}>
@@ -567,11 +568,11 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
           )}
           {live && active && !inControl && (
             <form onSubmit={sendNote} className="mt-3 flex flex-wrap items-center gap-2">
-              <div className="flex-1 min-w-[14rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder={phase === 'paused' ? 'Tell the AI assistant what to do, then continue' : 'Tell the AI assistant something (it reads it before its next action)'} aria-label="Message to the AI assistant" /></div>
+              <div className="flex-1 min-w-[14rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder={phase === 'paused' ? 'Write what Ask Replayable should do, then continue' : 'Message Ask Replayable (it reads it before its next action)'} aria-label="Message to Ask Replayable" /></div>
               <Button type="submit" variant="secondary" disabled={!note.trim()}><Send className="w-3.5 h-3.5" /> {phase === 'paused' ? 'Send and continue' : 'Send'}</Button>
             </form>
           )}
-          {!inApp && live && active && <p className="mt-2 text-xs text-subtle">The AI assistant’s browser is the window it opened on your screen: to do something in it yourself, click and type in that window while the AI assistant is waiting for you.</p>}
+          {!inApp && live && active && <p className="mt-2 text-xs text-subtle">Ask Replayable’s browser is the window it opened on your screen: to do something in it yourself, click and type in that window while Ask Replayable is waiting for you.</p>}
         </Section>
 
         <div className="xl:col-span-2 space-y-4 min-w-0">
@@ -585,12 +586,12 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
                   <p className="text-sm font-medium text-ink">{state.startAfter.status === 'done' ? `Started after “${state.startAfter.title}”` : `Running “${state.startAfter.title}” first`}</p>
                   <p className="text-xs text-muted mt-1">
                     {state.startAfter.status === 'done'
-                      ? `Its ${state.startAfter.steps} ${state.startAfter.steps === 1 ? 'step' : 'steps'} ran in this browser before the AI assistant began. The test keeps them as one step and records only what comes after.`
-                      : `Step ${Math.min(state.startAfter.done + 1, state.startAfter.steps)} of ${state.startAfter.steps}. The AI assistant begins when it has finished.`}
+                      ? `Its ${state.startAfter.steps} ${state.startAfter.steps === 1 ? 'step' : 'steps'} ran in this browser before Ask Replayable began. The test keeps them as one step and records only what comes after.`
+                      : `Step ${Math.min(state.startAfter.done + 1, state.startAfter.steps)} of ${state.startAfter.steps}. Ask Replayable begins when it has finished.`}
                   </p>
                 </div>
               )}
-              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">Each action of the AI assistant appears here as it happens, with its reason.</p>}
+              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">Each action of Ask Replayable appears here as it happens, with its reason.</p>}
               {state.turns.length > 0 && (
                 <ol className="relative ml-2 border-l border-line" data-testid="agent-timeline">
                   {state.turns.map(t => {
@@ -615,7 +616,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
                   })}
                 </ol>
               )}
-              {state.notes.length > 0 && <div className="text-xs text-muted border-t border-line pt-2">You told the AI assistant: {state.notes.map((n, i) => <span key={i} className="block mt-0.5 text-ink">“{n}”</span>)}</div>}
+              {state.notes.length > 0 && <div className="text-xs text-muted border-t border-line pt-2">You told Ask Replayable: {state.notes.map((n, i) => <span key={i} className="block mt-0.5 text-ink">“{n}”</span>)}</div>}
               <div ref={endRef} />
             </div>
           ) : (
@@ -631,7 +632,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         </div>
       </div>
 
-      {!active && live && <Callout tone="danger">The AI assistant is no longer running. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={onClear}>Start again</button></Callout>}
+      {!active && live && <Callout tone="danger">Ask Replayable is no longer running. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={onClear}>Start again</button></Callout>}
       {phase === 'error' && <Button variant="secondary" onClick={onClear}>Start again</Button>}
       {picture && <ShotDialog title={picture.title} src={picture.src} onClose={() => setPicture(null)} />}
     </div>
@@ -639,16 +640,16 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
 }
 
 export function Agent() {
-  usePageTitle('Create a test with AI');
+  usePageTitle('Ask Replayable');
   const d = desktop();
   const { org } = useAuth();
-  // In the desktop app the AI assistant runs on this computer. In a browser tab it runs in the
+  // In the desktop app Ask Replayable runs on this computer. In a browser tab it runs in the
   // cloud.
   const cloudAllowed = !d && !!org;
   const cloud = useMemo(() => (cloudAllowed ? createCloudAgent() : null), [cloudAllowed]);
   const agent = d?.agent || cloud;
   const remote = !d?.agent && !!cloud;
-  // The AI assistant's browser is only in this page (the cloud, a desktop app that runs it headless).
+  // Ask Replayable's browser is only in this page (the cloud, a desktop app that runs it headless).
   const inApp = remote || !!d?.agent?.inApp;
   const [state, dispatch] = useReducer(reducer, undefined, emptyRun);
   const [meta, setMeta] = useState<AgentRunSnapshot | null>(null);
@@ -680,10 +681,10 @@ export function Agent() {
   }, [agent, load]);
 
   if (!agent) return <NotHere outdated={!!d} />;
-  if (!loaded) return <Page><PageHeader title="Create a test with AI" /><p className="text-sm text-subtle">Loading…</p></Page>;
+  if (!loaded) return <Page><PageHeader title="Ask Replayable" /><p className="text-sm text-subtle">Loading…</p></Page>;
   return (
     <Page>
-      <PageHeader title="Create a test with AI" meta={remote ? 'Describe what to test. The AI assistant does it in a browser in the cloud and records each step as a normal test.' : 'Describe what to test. The AI assistant does it in a browser on this computer and records each step as a normal test.'} />
+      <PageHeader title="Ask Replayable" meta={remote ? 'Describe what to test. Ask Replayable does it in a browser in the cloud and records each step as a normal test.' : 'Describe what to test. Ask Replayable does it in a browser on this computer and records each step as a normal test.'} />
       {meta
         ? <RunView agent={agent} remote={remote} inApp={inApp} meta={meta} state={state} shot={shot} active={active} onClear={async () => { const r = await agent.clear(); if (!r.ok) { toast.error(r.error || 'The run is still going'); return; } await load(); }} />
         : <StartForm agent={agent} remote={remote} inApp={inApp} onStarted={load} />}

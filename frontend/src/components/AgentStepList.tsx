@@ -1,7 +1,7 @@
 // The recorded steps of an AI agent run, live and in the review. Each step reads in plain
 // words (lib/agentRun.ts describeRecorded) with its selectors behind "Details". The person
 // corrects the recording from here: undo the latest step, "Fix this step…" (the browser is
-// put back to before it and the AI assistant redoes it), and in the review untick steps (the
+// put back to before it and Ask Replayable redoes it), and in the review untick steps (the
 // redundant ones start unticked), look at each step's picture and see the replay's verdict.
 import { useState } from 'react';
 import { Undo2, Wrench, ImageIcon, CheckCircle2, XCircle, User } from 'lucide-react';
@@ -45,7 +45,7 @@ function FixForm({ position, later, onRewind, onDone }: { position: number; late
       <label className="block text-xs font-medium text-ink" htmlFor={`fix-${position}`}>What is wrong with step {position}?</label>
       <Textarea id={`fix-${position}`} autoFocus rows={2} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="For example: it typed into the wrong field, use the one under “Shipping”" />
       <p className="text-xs text-muted">
-        Step {position}{later > 0 ? ` and the ${later} after it` : ''} {later > 0 ? 'are' : 'is'} taken out. The steps before it are replayed in a fresh browser, so the page is exactly as it was before step {position}; then the AI assistant redoes it from there with your note.
+        Step {position}{later > 0 ? ` and the ${later} after it` : ''} {later > 0 ? 'are' : 'is'} taken out. The steps before it are replayed in a fresh browser, so the page is exactly as it was before step {position}; then Ask Replayable redoes it from there with your note.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy}>{busy ? 'Sending…' : 'Put the page back and redo'}</Button>

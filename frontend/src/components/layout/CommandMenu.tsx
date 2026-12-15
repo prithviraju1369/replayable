@@ -61,7 +61,7 @@ function MenuBox({ pages, onClose }: { pages: CommandItem[]; onClose: () => void
   const actions: CommandItem[] = [
     { id: 'new-project', label: 'New project', group: 'Actions', icon: <Plus />, to: '/projects?new=1', keywords: 'create add' },
     { id: 'recorder', label: 'Record a test: add or connect the recorder', group: 'Actions', icon: <Chrome />, run: () => { window.location.href = '/welcome'; }, keywords: 'extension install add to chrome record this site connect recorder' },
-    { id: 'ai-test', label: 'Create a test with the AI assistant', group: 'Actions', icon: <Sparkles />, to: '/agent', keywords: 'agent generate new test ai' },
+    { id: 'ai-test', label: 'Create a test with Ask Replayable', group: 'Actions', icon: <Sparkles />, to: '/agent', keywords: 'agent generate new test ai' },
     { id: 'theme', label: 'Switch theme (system, light, dark)', group: 'Actions', icon: <SunMoon />, run: () => setTheme(nextTheme(readTheme())), keywords: 'dark light mode appearance' },
     { id: 'rail', label: 'Collapse or expand the sidebar', group: 'Actions', icon: <PanelLeft />, run: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: '\\', metaKey: true, ctrlKey: true })), keywords: 'sidebar rail navigation' },
   ];

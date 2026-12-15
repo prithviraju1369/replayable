@@ -1,7 +1,7 @@
-// Taking control of the AI assistant's browser in the cloud: while the person is in control the
+// Taking control of Ask Replayable's browser in the cloud: while the person is in control the
 // agent is paused, the live picture takes clicks (AgentLiveView `pointer`), and this bar
 // types text, presses the keys a form needs and scrolls. Everything the person does is
-// recorded as steps, like the AI assistant's. "Hand back" resumes the AI assistant, with a note if wanted.
+// recorded as steps, like Ask Replayable's. "Hand back" resumes Ask Replayable, with a note if wanted.
 import { useState } from 'react';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, CornerDownLeft, Delete, ChevronsUp, ChevronsDown, Hand, Send } from 'lucide-react';
 import { Button, Callout, IconButton, Input } from '../ui';
@@ -53,11 +53,11 @@ export function AgentTakeControl({ onInput, onHandBack, inputError }: { onInput:
   const problem = refused || inputError;
 
   return (
-    <Callout tone="brand" title="You are in control: the AI assistant is paused" className="mt-3">
+    <Callout tone="brand" title="You are in control: Ask Replayable is paused" className="mt-3">
       <div data-testid="take-control" className="space-y-3">
-        <p>Click in the picture to click there. Type below to type into the field that has focus. Each thing you do is recorded as a step, like the AI assistant’s.</p>
+        <p>Click in the picture to click there. Type below to type into the field that has focus. Each thing you do is recorded as a step, like Ask Replayable’s.</p>
         <form onSubmit={type} className="flex flex-wrap items-center gap-2">
-          <div className="flex-1 min-w-[12rem]"><Input value={text} onChange={e => setText(e.target.value)} maxLength={2000} placeholder="Text to type into the focused field" aria-label="Text to type in the AI assistant’s browser" autoComplete="off" /></div>
+          <div className="flex-1 min-w-[12rem]"><Input value={text} onChange={e => setText(e.target.value)} maxLength={2000} placeholder="Text to type into the focused field" aria-label="Text to type in Ask Replayable’s browser" autoComplete="off" /></div>
           <Button type="submit" variant="secondary" disabled={busy || !text}><Send className="w-3.5 h-3.5" /> Type it</Button>
         </form>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Keys and scrolling">
@@ -70,8 +70,8 @@ export function AgentTakeControl({ onInput, onHandBack, inputError }: { onInput:
         </div>
         {problem && <p role="alert" className="text-xs text-danger-fg">{problem}</p>}
         <form onSubmit={handBack} className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <div className="flex-1 min-w-[12rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Anything the AI assistant should know (optional)" aria-label="Note for the AI assistant when you hand back" /></div>
-          <Button type="submit" disabled={handing}><Hand className="w-4 h-4" /> {handing ? 'Handing back…' : 'Hand back to the AI assistant'}</Button>
+          <div className="flex-1 min-w-[12rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Anything Ask Replayable should know (optional)" aria-label="Note for Ask Replayable when you hand back" /></div>
+          <Button type="submit" disabled={handing}><Hand className="w-4 h-4" /> {handing ? 'Handing back…' : 'Hand back to Ask Replayable'}</Button>
         </form>
       </div>
     </Callout>

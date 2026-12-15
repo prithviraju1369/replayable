@@ -73,7 +73,7 @@ function EmptyTests({ projectId }: { projectId?: string }) {
       <div className="px-6 pt-10 pb-6 text-center border-b border-line bg-raised/40">
         <div className="mx-auto mb-4 grid place-items-center w-12 h-12 rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100"><ListChecks className="w-6 h-6" aria-hidden /></div>
         <h2 className="text-lg font-semibold text-ink">Your first test is one recording away</h2>
-        <p className="mt-1 text-sm text-muted max-w-lg mx-auto">A test is a list of steps replayed in a real browser, with checks that fail when the page breaks. Record one by using your site, describe it and let the AI assistant build it, or bring the tests you have in code.</p>
+        <p className="mt-1 text-sm text-muted max-w-lg mx-auto">A test is a list of steps replayed in a real browser, with checks that fail when the page breaks. Record one by using your site, describe it and let Ask Replayable build it, or bring the tests you have in code.</p>
       </div>
       <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-line">
         <div className="p-6">
@@ -91,13 +91,13 @@ function EmptyTests({ projectId }: { projectId?: string }) {
           </a>
         </div>
         <div className="p-6">
-          <div className="flex items-center gap-2 text-sm font-semibold text-ink"><Sparkles className="w-4 h-4 text-brand-600" aria-hidden /> Describe it to the AI assistant</div>
-          <p className="mt-4 text-sm text-muted">Write what a person would do and what they should see. The AI assistant opens your site, works out the steps and saves them as a test you can edit.</p>
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink"><Sparkles className="w-4 h-4 text-brand-600" aria-hidden /> Describe it to Ask Replayable</div>
+          <p className="mt-4 text-sm text-muted">Write what a person would do and what they should see. Ask Replayable opens your site, works out the steps and saves them as a test you can edit.</p>
           <div className="mt-3 rounded-lg border border-line bg-raised/60 px-3 py-2.5 text-sm text-ink">
             <span className="text-subtle">For example: </span>sign in as a returning customer, add a product to the cart and check that the total updates.
           </div>
           <Link to="/agent" className="mt-5 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md border border-line bg-card text-ink text-sm font-medium hover:bg-raised shadow-sm">
-            <Sparkles className="w-4 h-4" aria-hidden /> Ask the AI assistant
+            <Sparkles className="w-4 h-4" aria-hidden /> Ask Ask Replayable
           </Link>
         </div>
       </div>
@@ -346,7 +346,7 @@ export function Sessions() {
       {/* A test is not typed in here: it starts as a recording of your own clicks, a description, or code you have. */}
       <p className="px-3 pt-1.5 pb-2 text-xs text-muted border-b border-line mb-1">A test starts in one of three ways. There is no empty test to fill in by hand: steps are added to a test once it exists.</p>
       <NewTestWay icon={<Chrome />} to="/welcome?step=record" title="Record it in your browser" hint="Use your site once with the Replayable Recorder; every click and typed word becomes a step." />
-      <NewTestWay icon={<Sparkles />} to="/agent" title="Describe it to the AI assistant" hint="Write what a customer does and should see; the assistant builds the steps." />
+      <NewTestWay icon={<Sparkles />} to="/agent" title="Describe it to Ask Replayable" hint="Write what a customer does and should see; the assistant builds the steps." />
       <NewTestWay icon={<FileCode2 />} to={`/from-code?project=${projectId}`} title="Bring tests from code" hint="For tests you already have in Playwright, Selenium or Cypress." />
     </Menu>
   );

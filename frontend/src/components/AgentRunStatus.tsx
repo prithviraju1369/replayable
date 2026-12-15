@@ -10,7 +10,7 @@ import type { Caption } from '../lib/agentRun';
 export type Stage = 'open' | 'plan' | 'work' | 'review' | 'saved';
 const STAGES: { id: Exclude<Stage, 'saved'>; label: string; hint: string }[] = [
   { id: 'open', label: 'Open the page', hint: 'A browser opens the address.' },
-  { id: 'plan', label: 'Make a checklist', hint: 'The AI assistant reads the page and turns your instruction into items to get done.' },
+  { id: 'plan', label: 'Make a checklist', hint: 'Ask Replayable reads the page and turns your instruction into items to get done.' },
   { id: 'work', label: 'Do it in the browser', hint: 'It clicks and types, one action at a time. Each one is recorded as a step.' },
   { id: 'review', label: 'Review and save', hint: 'You look at the recorded steps and save them as a test.' },
 ];
@@ -59,12 +59,12 @@ export interface RunStatusProps {
   badge: { tone: Tone; label: string };
   instruction: string;
   privateNames: string[];
-  /** What the AI assistant is doing this moment; null when it is not working. */
+  /** What Ask Replayable is doing this moment; null when it is not working. */
   caption: Caption | null;
   live: boolean;
   /** The run waits for the person: 'control' they are driving its browser, 'paused' it asked for them. */
   waiting: 'control' | 'paused' | null;
-  /** How many actions the AI assistant has begun, and after how many the run stops by itself. */
+  /** How many actions Ask Replayable has begun, and after how many the run stops by itself. */
   action: number;
   limit: number | null;
   /** The checklist's count; null while there is no list. */
@@ -108,8 +108,8 @@ export function AgentRunStatus({ stage, badge, instruction, privateNames, captio
               {working && seconds >= 1 && <span className="shrink-0 rounded-full bg-card border border-brand-200 px-2.5 py-0.5 text-sm font-medium text-brand-700 tabular-nums" data-testid="agent-now-seconds">{seconds} s</span>}
             </div>
             <p className="mt-1.5 pl-8 text-xs text-muted tabular-nums">
-              {waiting === 'control' ? 'The AI assistant goes on when you hand back. '
-                : waiting === 'paused' ? 'The AI assistant goes on when you answer below. ' : ''}
+              {waiting === 'control' ? 'Ask Replayable goes on when you hand back. '
+                : waiting === 'paused' ? 'Ask Replayable goes on when you answer below. ' : ''}
               {/* One measure of how far it is: the checklist. The count of actions is only said
                   when the run is close to the number at which it stops by itself. */}
               {checklist && <>{checklist.done === checklist.total ? `All ${checklist.total} checklist items done, finishing` : `${checklist.done} of ${checklist.total} checklist items done`} · </>}

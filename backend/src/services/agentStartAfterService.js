@@ -1,4 +1,4 @@
-// "Start after a test" for the AI assistant (owner 2026-12-14). A ticket such as "test the checkout
+// "Start after a test" for Ask Replayable (owner 2026-12-14). A ticket such as "test the checkout
 // page" does not say how to get there. So before the assistant starts, a test the project already has
 // (sign in, add to cart …) is run in the assistant's own browser, and the assistant goes on from the
 // page it ends on. The new test keeps that as ONE step, "Run the steps of <that test>" (a `run-test`

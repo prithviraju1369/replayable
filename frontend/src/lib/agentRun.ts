@@ -300,7 +300,7 @@ export function describeIntent(d: Turn['doing']): string {
 // Activity card where the step type has one, stepLabels.ts for the rest.
 export function describeRecorded(step: RecordedStep): string {
   const t = step.actionType;
-  if (t === 'storage-snapshot') return 'Keep the browser’s saved sign-in and settings (storage)';
+  if (t === 'storage-snapshot') return 'Note what the site saved in the browser (does nothing when the test runs)';
   if (t === 'navigate') return `Go to ${step.url || step.value || 'the page'}`;
   if (t === 'run-test') return `Run the steps of “${step.label || 'another test'}” first`;
   const own = describeStep({ action_type: t, value: step.value, url: step.url });

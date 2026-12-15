@@ -109,7 +109,7 @@ export function ProjectLayout() {
           <div className="flex flex-wrap items-center gap-2">
             {/* The reason a greyed "Run all" is greyed, in sight (a tooltip is not seen on a phone or by keyboard). */}
             {!viewOnly && stats && ready.length === 0 && <span className="text-xs text-muted" data-testid="run-all-why">“Run all” works once a test is recorded.</span>}
-            {!viewOnly && <Button variant="ghost" onClick={() => navigate('/agent')} aria-label="Create a test with the AI assistant" title="Describe a test in words and the AI assistant builds its steps"><Sparkles /> <span className="hidden sm:inline">AI assistant</span></Button>}
+            {!viewOnly && <Button variant="ghost" onClick={() => navigate('/agent')} aria-label="Create a test with Ask Replayable" title="Describe a test in words and Ask Replayable builds its steps"><Sparkles /> <span className="hidden sm:inline">Ask Replayable</span></Button>}
             {!viewOnly && <Button variant="secondary" onClick={runAll} disabled={starting || ready.length === 0} title={ready.length === 0 ? 'No test of this project is recorded yet' : `Run the ${ready.length === 1 ? 'recorded test' : `${ready.length} recorded tests`} of this project together, as one batch`}><Play /> {starting ? 'Starting…' : 'Run all'}</Button>}
             <RecordMenu projectName={project?.name} />
           </div>

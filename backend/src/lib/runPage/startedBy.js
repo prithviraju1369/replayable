@@ -18,7 +18,7 @@ const KINDS = {
   batch: { filter: 'A batch', header: (name) => (name ? `Batch (started by ${name})` : 'Batch') },
   api: { filter: 'The API', header: () => 'API' },
   mcp: { filter: 'An AI assistant', header: (name) => (name ? `AI assistant (for ${name})` : 'AI assistant') },
-  agent: { filter: 'An AI assistant', header: (name) => (name ? `AI assistant (for ${name})` : 'AI assistant') },
+  agent: { filter: 'Ask Replayable', header: (name) => (name ? `Ask Replayable (for ${name})` : 'Ask Replayable') },
 };
 const kindOf = (trigger) => KINDS[trigger] || (trigger.startsWith('claude') ? KINDS.mcp : { filter: trigger.charAt(0).toUpperCase() + trigger.slice(1).replace(/[_-]/g, ' '), header: () => trigger.charAt(0).toUpperCase() + trigger.slice(1).replace(/[_-]/g, ' ') });
 

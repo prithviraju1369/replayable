@@ -125,7 +125,7 @@ export function AppShell() {
     { to: '/batches', label: 'Batches', icon: <Layers3 />, active: path.startsWith('/batches') },
     { to: '/traceability', label: 'Traceability', icon: <ListTree />, active: path.startsWith('/traceability') },
     // Recording is the main way in; creating a test with AI stays reachable, lower down.
-    ...(viewOnly ? [] : [{ to: '/agent', label: 'AI assistant', icon: <Sparkles />, active: path.startsWith('/agent') }]),
+    ...(viewOnly ? [] : [{ to: '/agent', label: 'Ask Replayable', icon: <Sparkles />, active: path.startsWith('/agent') }]),
   ];
   // The projects themselves, newest first; the open one is always listed.
   const short = useShortWindow();

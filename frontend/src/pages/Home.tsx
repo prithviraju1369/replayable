@@ -92,7 +92,7 @@ function EmptyWorkspace({ name, onNew }: { name: string; onNew: () => void }) {
           ))}
         </ol>
       </div>
-      <p className="mt-4 text-center text-xs text-subtle">Rather describe a test in words? <Link to="/agent" className="text-muted hover:text-ink hover:underline">Ask the AI assistant</Link></p>
+      <p className="mt-4 text-center text-xs text-subtle">Rather describe a test in words? <Link to="/agent" className="text-muted hover:text-ink hover:underline">Ask Ask Replayable</Link></p>
       <p className="mt-1.5 text-center text-xs text-subtle">Already have tests in Playwright, Selenium, Cypress or another framework? <Link to="/from-code" className="text-muted hover:text-ink hover:underline">Bring tests from code</Link></p>
     </Page>
   );
@@ -172,7 +172,7 @@ export function Home() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!viewOnly && <Button variant="ghost" onClick={() => navigate('/agent')} title="Describe a test in words and the AI assistant builds its steps"><Sparkles /> AI assistant</Button>}
+          {!viewOnly && <Button variant="ghost" onClick={() => navigate('/agent')} title="Describe a test in words and Ask Replayable builds its steps"><Sparkles /> Ask Replayable</Button>}
           <RecordMenu />
         </div>
       </header>
