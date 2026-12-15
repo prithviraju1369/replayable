@@ -36,49 +36,59 @@ function ReopenForm({ item, onReopen, onDone }: { item: ChecklistItem; onReopen:
 
 /** `pending`: the run has started and the list is still being made. The section is shown at
     once, saying so, instead of appearing out of nowhere half a minute into the run. */
-export function AgentChecklist({ items, review = false, pending = false, onReopen }: { items: ChecklistItem[]; review?: boolean; pending?: boolean; onReopen?: Reopen | null }) {
+export function AgentChecklist({ items, review = false, pending = false, onReopen, className }: { items: ChecklistItem[]; review?: boolean; pending?: boolean; onReopen?: Reopen | null; className?: string }) {
   const [reopening, setReopening] = useState<number | null>(null);
   if (items.length === 0) {
     if (!pending) return null;
     return (
-      <Section title="What the AI assistant is doing" description="A checklist made from your instruction. An item is ticked only when the page shows it.">
+      <Section className={className} title="Checklist" description="Made from your instruction. An item is ticked only when the page shows it.">
         <p className="flex items-center gap-2 text-sm text-muted" role="status" data-testid="agent-checklist-pending">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          Opening the page and reading your instruction. The checklist appears here in a few seconds.
+          <Loader2 className="w-4 h-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+          The AI assistant is reading the page and your instruction. The items appear here in a few seconds.
         </p>
+        <div className="mt-3 space-y-2" aria-hidden="true">
+          {['w-3/4', 'w-2/3', 'w-1/2'].map(w => <div key={w} className="flex items-center gap-2"><span className="w-4 h-4 rounded-full border border-line shrink-0" /><span className={`h-2.5 rounded-full bg-raised motion-safe:animate-pulse ${w}`} /></div>)}
+        </div>
       </Section>
     );
   }
   const { done, failed, total } = checklistCount(items);
-  const current = items.find(i => i.state === 'open');
+  const current = review ? undefined : items.find(i => i.state === 'open');
   return (
-    <Section title="What the AI assistant is doing" description={review ? 'Each item is ticked only when the page showed it. Check the ones that are not before you save.' : 'Made from your instruction. An item is ticked only when the page shows it.'}
+    <Section className={className} title="Checklist" description={review ? 'An item is ticked only when the page showed it. Look at the unticked ones before you save.' : 'Made from your instruction. An item is ticked only when the page shows it.'}
       actions={<Badge tone={done === total ? 'success' : failed > 0 || review ? 'warning' : 'info'}>{done} of {total} done</Badge>}>
+      <div className="mb-3 flex gap-1" aria-hidden="true" data-testid="agent-checklist-bar">
+        {items.map(i => <span key={i.id} className={`h-1.5 flex-1 rounded-full ${i.state === 'done' ? 'bg-success-fg' : i.state === 'failed' ? 'bg-danger-fg' : current?.id === i.id ? 'bg-brand-400 motion-safe:animate-pulse' : 'bg-line'}`} />)}
+      </div>
       <ul className="space-y-1">
-        {items.map(i => (
-          <li key={i.id} className="flex items-start gap-2 text-sm">
-            <span className="mt-0.5 shrink-0" aria-hidden="true">
-              {i.state === 'done' ? <Check className="w-4 h-4 text-success-fg" /> : i.state === 'failed' ? <X className="w-4 h-4 text-danger-fg" /> : <Circle className={`w-4 h-4 ${!review && current?.id === i.id ? 'text-brand-600' : 'text-subtle'}`} />}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-start justify-between gap-x-2">
-                <span className="min-w-0">
-                  <span className={`break-words ${i.state === 'open' ? 'text-ink' : 'text-muted'}`}>{i.text}</span>
-                  <span className="sr-only"> ({i.state === 'done' ? 'done' : i.state === 'failed' ? 'could not be done' : 'not done'})</span>
-                  {!review && current?.id === i.id && <Badge tone="info" className="ml-2">now</Badge>}
-                </span>
-                {onReopen && i.state === 'done' && reopening !== i.id && (
-                  <button type="button" className="shrink-0 inline-flex items-center gap-1 text-xs text-muted hover:text-ink" onClick={() => setReopening(i.id)} aria-label={`Not done: ${i.text}`}>
-                    <RotateCcw className="w-3 h-3" aria-hidden="true" /> Not done
-                  </button>
-                )}
+        {items.map(i => {
+          const now = current?.id === i.id;
+          return (
+            <li key={i.id} className={`flex items-start gap-2 text-sm rounded-md px-2 py-1.5 -mx-2 ${now ? 'bg-brand-50' : ''}`} data-state={now ? 'now' : i.state}>
+              <span className="mt-0.5 shrink-0" aria-hidden="true">
+                {i.state === 'done' ? <span className="grid place-items-center w-4 h-4 rounded-full bg-success-bg"><Check className="w-3 h-3 text-success-fg" /></span>
+                  : i.state === 'failed' ? <span className="grid place-items-center w-4 h-4 rounded-full bg-danger-bg"><X className="w-3 h-3 text-danger-fg" /></span>
+                    : now ? <Loader2 className="w-4 h-4 text-brand-600 motion-safe:animate-spin" /> : <Circle className="w-4 h-4 text-subtle" />}
               </span>
-              {i.evidence && <span className="block text-xs text-subtle break-words">{i.state === 'failed' ? 'Could not be done: ' : i.state === 'done' ? 'The page: ' : 'So far: '}{i.evidence}</span>}
-              {i.assumed && <span className="block text-xs text-warning-fg break-words">{i.assumed}</span>}
-              {onReopen && reopening === i.id && <ReopenForm item={i} onReopen={onReopen} onDone={() => setReopening(null)} />}
-            </span>
-          </li>
-        ))}
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-start justify-between gap-x-2">
+                  <span className="min-w-0">
+                    <span className={`break-words ${i.state === 'done' ? 'text-muted' : now ? 'font-medium text-ink' : 'text-ink'}`}>{i.text}</span>
+                    <span className="sr-only"> ({i.state === 'done' ? 'done' : i.state === 'failed' ? 'could not be done' : now ? 'working on this now' : 'not done'})</span>
+                  </span>
+                  {onReopen && i.state === 'done' && reopening !== i.id && (
+                    <button type="button" className="shrink-0 inline-flex items-center gap-1 text-xs text-subtle hover:text-ink" onClick={() => setReopening(i.id)} aria-label={`Not done: ${i.text}`} title="If this is not really done, send it back: the AI assistant keeps working on it.">
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" /> Mark as not done
+                    </button>
+                  )}
+                </span>
+                {i.evidence && <span className="block text-xs text-subtle break-words">{i.state === 'failed' ? 'Could not be done: ' : i.state === 'done' ? 'Confirmed: ' : 'So far: '}{i.evidence}</span>}
+                {i.assumed && <span className="block text-xs text-muted break-words">Assumed: {i.assumed}</span>}
+                {onReopen && reopening === i.id && <ReopenForm item={i} onReopen={onReopen} onDone={() => setReopening(null)} />}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </Section>
   );

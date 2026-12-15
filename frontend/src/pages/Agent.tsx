@@ -16,7 +16,8 @@ import { apiFetch, fetchProjects, fetchSession, deleteSession } from '../lib/api
 import { desktop, useDesktopStatus, type AgentBridge, type AgentCommand, type AgentEvent, type AgentShot, type AgentRunSnapshot } from '../lib/desktop';
 import { createCloudAgent } from '../lib/agentCloud';
 import { loopbackSource, useLiveStream } from '../lib/agentLive';
-import { AgentLiveView, CaptionText, type LivePointer } from '../components/AgentLiveView';
+import { AgentLiveView, type LivePointer } from '../components/AgentLiveView';
+import { AgentRunStatus, type Stage } from '../components/AgentRunStatus';
 import { AgentStepList, ShotDialog } from '../components/AgentStepList';
 import { AgentTakeControl } from '../components/AgentTakeControl';
 import { findRedundant, excludedSteps, replayVerdict, REDUNDANT_TEXT } from '../lib/agentReview';
@@ -33,7 +34,7 @@ import { Duration } from '../ui/format';
 // Read from the browser itself: a desktop app old enough to need this message reports no platform.
 const ON_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
 const PHASE_TONE: Record<Phase, Tone> = { starting: 'info', working: 'info', paused: 'warning', review: 'brand', saving: 'info', saved: 'success', discarded: 'neutral', error: 'danger' };
-const ENDED: Record<string, string> = { done: 'The AI assistant finished what you asked.', stopped: 'You stopped the run.', step_limit: 'The AI assistant used all the turns a run may take.', time: 'The run reached its time limit.' };
+const ENDED: Record<string, string> = { done: 'The AI assistant finished what you asked.', stopped: 'You stopped the run.', step_limit: 'The AI assistant used all the actions a run may take.', time: 'The run reached its time limit.' };
 
 type Action = { type: 'reset'; state?: AgentRunState } | { type: 'event'; event: AgentEvent; at: number };
 const reducer = (s: AgentRunState, a: Action): AgentRunState => (a.type === 'reset' ? a.state || emptyRun() : applyEvent(s, a.event, a.at));
@@ -324,13 +325,22 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
   const turn = state.turns.length;
   const inControl = phase === 'paused' && state.pause?.kind === 'takeover';
   const rewinding = state.rewind?.status === 'rewinding';
+  // Where the run is in its four stages (the row at the top). The checklist stage is the time
+  // between the page being open and the first item or action; a run that ended without a
+  // review (an error, discarded) shows no stages.
+  const stage: Stage | null = phase === 'saved' ? 'saved' : phase === 'review' || phase === 'saving' ? 'review'
+    : phase === 'error' || phase === 'discarded' ? null
+      : state.turns.length > 0 || state.checklist.length > 0 ? 'work'
+        : state.caption && state.caption.kind !== 'opening' ? 'plan' : 'open';
 
   useEffect(() => { if (phase === 'review') setTab('steps'); }, [phase]);
   useEffect(() => { if (!live) setStopping(false); }, [live]);
   useEffect(() => { if (phase !== 'paused' || inControl) setShowing(false); }, [phase, inControl]);
   // Taking control (or "Show it") puts the picture in front of the person: on a phone it is below the checklist.
   useEffect(() => { if (inControl) setLooking(null); if (inControl || showing) viewRef.current?.scrollIntoView({ block: 'nearest' }); }, [inControl, showing]);
-  useEffect(() => { if (live && tab === 'activity' && !looking) endRef.current?.scrollIntoView({ block: 'nearest' }); }, [state.turns.length, state.steps.length, live, tab, looking]);
+  // The newest action is kept in sight inside its own list. Never by scrolling the page: that
+  // took the status at the top out of view while the person was reading it.
+  useEffect(() => { const list = endRef.current?.parentElement; if (live && tab === 'activity' && !looking && list) list.scrollTop = list.scrollHeight; }, [state.turns.length, state.steps.length, live, tab, looking]);
   // The tab title says so while the AI assistant waits for a person.
   useEffect(() => {
     if (phase !== 'paused' && phase !== 'review') return;
@@ -431,35 +441,17 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
 
   return (
     <div className="space-y-4">
-      <div className="bg-card border border-line rounded-md px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={stopping && live ? 'warning' : inControl ? 'brand' : PHASE_TONE[phase]} pill>{stopping && live ? 'Stopping' : inControl ? 'You’re in control' : PHASE_LABEL[phase]}</Badge>
-              {live && state.stepLimit != null && <span className="text-sm text-muted tabular-nums">Turn {Math.max(1, turn)} of {state.stepLimit}</span>}
-              <span className="text-sm text-muted tabular-nums">{state.steps.length} step{state.steps.length === 1 ? '' : 's'} recorded</span>
-            </div>
-            <p className="text-sm text-ink mt-1 break-words">{meta.instruction}</p>
-            {/* What is going on this moment, where the eye is: the same sentence as on the picture
-                below, which is small and easy to miss. A count that goes up says the run is alive. */}
-            {live && !inControl && state.caption && (
-              <p className="mt-1.5 flex items-center gap-2 text-sm font-medium text-ink" data-testid="agent-now">
-                {state.caption.kind !== 'waiting' && <Loader2 className="w-4 h-4 shrink-0 animate-spin text-brand-600" aria-hidden="true" />}
-                <span className="min-w-0 break-words">Now: <CaptionText caption={state.caption} /></span>
-              </p>
-            )}
-            {meta.variableNames.length > 0 && <p className="text-xs text-subtle mt-0.5">Private values given: {meta.variableNames.map(n => `{{${n}}}`).join(', ')}</p>}
-          </div>
-          {live && active && (
-            <div className="flex flex-wrap items-center gap-2">
-              {canUndo && <Button variant="secondary" disabled={undoing} onClick={undoLast} title="Takes the last recorded step out of the test. The AI assistant is told and continues from the page as it is."><Undo2 className="w-3.5 h-3.5" /> {undoing ? 'Undoing…' : 'Undo last step'}</Button>}
-              {canTake && phase !== 'paused' && <Button variant="secondary" disabled={taking} onClick={takeControl} title="Pause the AI assistant and click and type in its browser yourself. What you do is recorded as steps."><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
-              <Button variant="secondary" disabled={stopping} onClick={async () => { setStopping(true); if (!(await send({ cmd: 'stop' }))) setStopping(false); }} title="The run ends now and goes to review. Nothing is saved yet."><Square className="w-3.5 h-3.5" /> {stopping ? 'Stopping…' : 'Stop'}</Button>
-            </div>
-          )}
-        </div>
-        {(headRefused || lateHead) && <p role="alert" className="mt-2 text-xs text-danger-fg">{headRefused || lateHead}</p>}
-      </div>
+      <AgentRunStatus stage={stage} badge={{ tone: stopping && live ? 'warning' : inControl ? 'brand' : PHASE_TONE[phase], label: stopping && live ? 'Stopping' : inControl ? 'You’re in control' : PHASE_LABEL[phase] }}
+        instruction={meta.instruction} privateNames={meta.variableNames} caption={state.caption} live={live}
+        waiting={inControl ? 'control' : phase === 'paused' ? 'paused' : null}
+        action={stage === 'work' ? (state.turns.length === 0 || state.turns[state.turns.length - 1].done ? turn + 1 : turn) : 0} limit={state.stepLimit} checklist={state.checklist.length > 0 ? { done: state.checklist.filter(i => i.state === 'done').length, total: state.checklist.length } : null} recorded={state.steps.length} startedAt={meta.startedAt || null} alert={headRefused || lateHead || null}
+        actions={live && active ? (
+          <>
+        {canUndo && <Button variant="secondary" disabled={undoing} onClick={undoLast} title="Takes the last recorded step out of the test. The AI assistant is told and continues from the page as it is."><Undo2 className="w-3.5 h-3.5" /> {undoing ? 'Undoing…' : 'Undo last step'}</Button>}
+        {canTake && phase !== 'paused' && <Button variant="secondary" disabled={taking} onClick={takeControl} title="Pause the AI assistant and click and type in its browser yourself. What you do is recorded as steps."><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
+        <Button variant="secondary" disabled={stopping} onClick={async () => { setStopping(true); if (!(await send({ cmd: 'stop' }))) setStopping(false); }} title="The run ends now and goes to review. Nothing is saved yet."><Square className="w-3.5 h-3.5" /> {stopping ? 'Stopping…' : 'Stop'}</Button>
+          </>
+        ) : undefined} />
 
       {state.notices.map((n, i) => <Callout key={i} tone="info">{n}</Callout>)}
 
@@ -510,7 +502,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
       {phase === 'discarded' && <Callout tone="info" title="Discarded">Nothing was saved. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={onClear}>Create another</button></Callout>}
       {phase === 'review' && state.summary && (
         <Callout tone="info" title="Review what was recorded">
-          {ENDED[state.summary.ended] || ''} {state.summary.step_count} turn{state.summary.step_count === 1 ? '' : 's'} in <Duration ms={state.summary.elapsed_ms} />. Untick any step you do not want in the test, then save.
+          {ENDED[state.summary.ended] || ''} It took <Duration ms={state.summary.elapsed_ms} /> and recorded {state.steps.length} step{state.steps.length === 1 ? '' : 's'}. Untick any step you do not want in the test, then save.
           {redundant.length > 0 && (
             <p className="mt-1.5" data-testid="cleaned-line">
               {cleaned.length > 0 ? `Cleaned up ${cleaned.length} step${cleaned.length === 1 ? '' : 's'} the AI assistant redid` : `You kept the ${redundant.length} step${redundant.length === 1 ? '' : 's'} the AI assistant redid`}
@@ -559,13 +551,10 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         </Callout>
       )}
 
-      {/* [agent-guide] the checklist: live while it works, and beside the recorded steps in the review */}
-      <AgentChecklist items={state.checklist} review={!live} pending={live && (state.phase === 'starting' || state.phase === 'working') && state.turns.length === 0} onReopen={live && active && !rewinding ? (item, reason) => ask({ cmd: 'reopen', item, ...(reason ? { reason } : {}) }) : null} />
-
       <div className="grid gap-4 xl:grid-cols-5">
-        <Section className="xl:col-span-3" title={looking ? `The browser at turn ${looking.step}` : remote ? 'The AI assistant’s browser, in the cloud' : 'The AI assistant’s browser'} description={(looking?.shot || shot)?.url || undefined}
+        <Section className="xl:col-span-3" title={looking ? `The browser at action ${looking.step}` : remote ? 'The AI assistant’s browser, in the cloud' : 'The AI assistant’s browser'} description={(looking?.shot || shot)?.url || undefined}
           actions={looking ? <Button variant="secondary" size="sm" onClick={() => setLooking(null)}>Back to live</Button> : undefined}>
-          {looking && <img src={looking.shot.data_url} alt={`The page at turn ${looking.step}`} className="w-full h-auto rounded-sm border border-line" />}
+          {looking && <img src={looking.shot.data_url} alt={`The page at action ${looking.step}`} className="w-full h-auto rounded-sm border border-line" />}
           {/* Kept in the page while a past turn is looked at, so "Back to live" is at once. */}
           <div ref={viewRef} className={looking ? 'hidden' : undefined}>
             <AgentLiveView still={shot} stream={stream} caption={live && !inControl ? state.caption : null} pointer={pointer} waitingText={remote && state.phase === 'starting' ? 'Waiting for a computer in the cloud…' : 'Opening the browser…'} />
@@ -576,12 +565,21 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
               onInput={input => ask({ cmd: 'input', ...input })}
               onHandBack={note => ask({ cmd: 'handback', ...(note ? { note } : {}) })} />
           )}
+          {live && active && !inControl && (
+            <form onSubmit={sendNote} className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="flex-1 min-w-[14rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder={phase === 'paused' ? 'Tell the AI assistant what to do, then continue' : 'Tell the AI assistant something (it reads it before its next action)'} aria-label="Message to the AI assistant" /></div>
+              <Button type="submit" variant="secondary" disabled={!note.trim()}><Send className="w-3.5 h-3.5" /> {phase === 'paused' ? 'Send and continue' : 'Send'}</Button>
+            </form>
+          )}
           {!inApp && live && active && <p className="mt-2 text-xs text-subtle">The AI assistant’s browser is the window it opened on your screen: to do something in it yourself, click and type in that window while the AI assistant is waiting for you.</p>}
         </Section>
 
-        <Section className="xl:col-span-2" title={<Segmented value={tab} onChange={setTab} options={[{ value: 'activity', label: 'Activity' }, { value: 'steps', label: `Recorded steps (${state.steps.length})` }]} />}>
+        <div className="xl:col-span-2 space-y-4 min-w-0">
+        {/* [agent-guide] the checklist: live while it works, and beside the recorded steps in the review */}
+        <AgentChecklist items={state.checklist} review={!live} pending={live && (state.phase === 'starting' || state.phase === 'working') && state.turns.length === 0} onReopen={live && active && !rewinding ? (item, reason) => ask({ cmd: 'reopen', item, ...(reason ? { reason } : {}) }) : null} />
+        <Section title={<Segmented value={tab} onChange={setTab} options={[{ value: 'activity', label: 'What it did' }, { value: 'steps', label: `Recorded steps (${state.steps.length})` }]} />}>
           {tab === 'activity' ? (
-            <div className="space-y-2 max-h-[34rem] overflow-y-auto pr-1">
+            <div className="space-y-3 max-h-[26rem] overflow-y-auto pr-1">
               {state.startAfter && (
                 <div className="border border-line rounded-md p-3 bg-raised" data-testid="agent-start-after">
                   <p className="text-sm font-medium text-ink">{state.startAfter.status === 'done' ? `Started after “${state.startAfter.title}”` : `Running “${state.startAfter.title}” first`}</p>
@@ -592,22 +590,31 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
                   </p>
                 </div>
               )}
-              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">Each thing the AI assistant does appears here as it happens, with its reason.</p>}
-              {state.turns.map(t => (
-                <div key={t.step} className="border border-line rounded-md p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <button type="button" className="text-left text-sm font-medium text-ink hover:text-brand-700" onClick={() => lookAt(t.step)} title="Show the browser as it was at this turn">
-                      <span className="text-subtle tabular-nums mr-1.5">{t.step}.</span>{describeIntent(t.doing)}
-                    </button>
-                    {!t.done && live && <Badge tone="info">now</Badge>}
-                  </div>
-                  {t.plan && <p className="text-xs text-muted mt-1 break-words">{t.plan}</p>}
-                  {t.reasoning && <button type="button" className="text-xs text-brand-700 hover:underline mt-1" aria-expanded={why === t.step} onClick={() => setWhy(why === t.step ? null : t.step)}>{why === t.step ? 'Hide why' : 'Why'}</button>}
-                  {why === t.step && <p className="text-xs text-muted mt-1 break-words whitespace-pre-wrap">{t.reasoning}</p>}
-                  {t.recorded.length > 0 && <p className="text-xs text-subtle mt-1.5">Recorded: {t.recorded.map(r => stepLabel(r.actionType)).join(', ')}</p>}
-                  {t.done && t.recorded.length === 0 && <p className="text-xs text-subtle mt-1.5">Nothing recorded this turn</p>}
-                </div>
-              ))}
+              {state.turns.length === 0 && !(state.startAfter && state.startAfter.status !== 'done') && <p className="text-sm text-subtle">Each action of the AI assistant appears here as it happens, with its reason.</p>}
+              {state.turns.length > 0 && (
+                <ol className="relative ml-2 border-l border-line" data-testid="agent-timeline">
+                  {state.turns.map(t => {
+                    const current = !t.done && live;
+                    return (
+                      <li key={t.step} className="relative pl-5 pb-4 last:pb-1" data-state={current ? 'now' : 'done'}>
+                        <span aria-hidden="true" className={`absolute -left-[9px] top-0.5 grid place-items-center w-[18px] h-[18px] rounded-full border ${current ? 'bg-brand-600 border-brand-600 text-white' : 'bg-card border-line text-success-fg'}`}>
+                          {current ? <Loader2 className="w-3 h-3 motion-safe:animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                        </span>
+                        <button type="button" className={`text-left text-sm font-medium hover:text-brand-700 ${current ? 'text-ink' : 'text-ink'}`} onClick={() => lookAt(t.step)} title="Show the browser as it was at this action">
+                          <span className="text-subtle tabular-nums mr-1.5">{t.step}.</span>{describeIntent(t.doing)}{current && <span className="sr-only"> (now)</span>}
+                        </button>
+                        {t.plan && <p className="text-xs text-muted mt-0.5 break-words">{t.plan}</p>}
+                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
+                          {t.recorded.length > 0 && <span title={t.recorded.map(r => stepLabel(r.actionType)).join(', ')}>{t.recorded.length} step{t.recorded.length === 1 ? '' : 's'} recorded</span>}
+                          {t.done && t.recorded.length === 0 && <span>Nothing recorded</span>}
+                          {t.reasoning && <button type="button" className="text-brand-700 hover:underline" aria-expanded={why === t.step} onClick={() => setWhy(why === t.step ? null : t.step)}>{why === t.step ? 'Hide the reason' : 'Why it did this'}</button>}
+                        </p>
+                        {why === t.step && <p className="text-xs text-muted mt-1 break-words whitespace-pre-wrap rounded-md bg-raised px-2.5 py-2">{t.reasoning}</p>}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
               {state.notes.length > 0 && <div className="text-xs text-muted border-t border-line pt-2">You told the AI assistant: {state.notes.map((n, i) => <span key={i} className="block mt-0.5 text-ink">“{n}”</span>)}</div>}
               <div ref={endRef} />
             </div>
@@ -621,14 +628,9 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
             </div>
           )}
         </Section>
+        </div>
       </div>
 
-      {live && active && !inControl && (
-        <form onSubmit={sendNote} className="flex flex-wrap items-center gap-2">
-          <div className="flex-1 min-w-[14rem]"><Input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder={phase === 'paused' ? 'Tell the AI assistant what to do, then continue' : 'Tell the AI assistant something (it reads it on its next turn)'} aria-label="Message to the AI assistant" /></div>
-          <Button type="submit" variant="secondary" disabled={!note.trim()}><Send className="w-3.5 h-3.5" /> {phase === 'paused' ? 'Send and continue' : 'Send'}</Button>
-        </form>
-      )}
       {!active && live && <Callout tone="danger">The AI assistant is no longer running. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={onClear}>Start again</button></Callout>}
       {phase === 'error' && <Button variant="secondary" onClick={onClear}>Start again</Button>}
       {picture && <ShotDialog title={picture.title} src={picture.src} onClose={() => setPicture(null)} />}
