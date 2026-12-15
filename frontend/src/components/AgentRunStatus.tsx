@@ -117,7 +117,7 @@ export function AgentRunStatus({ stage, badge, instruction, privateNames, captio
               {Number.isFinite(started) && <> · {clock(now - started)} since the start</>}
               {left != null && left <= 5 && <> · it stops by itself after {left} more action{left === 1 ? '' : 's'}</>}
             </p>
-            {working && <p className="mt-1 pl-8 text-xs text-subtle">Nothing is needed from you unless it asks.</p>}
+            {working && <p className="mt-1 pl-8 text-xs text-subtle">Nothing is needed from you unless it asks. You can work in another window: it calls you when it does.</p>}
             {slow && <p className="mt-1 pl-8 text-xs text-muted" data-testid="agent-now-slow">Still waiting for the AI model’s answer. A large page takes longer to read.</p>}
           </div>
         </div>

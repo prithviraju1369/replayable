@@ -10,7 +10,7 @@
 import { CloudAddressNote } from '../components/CloudAddressNote';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Sparkles, Square, Send, Plus, X, Undo2, MousePointerClick, Crosshair, Loader2, Play, RotateCw, CheckCircle2, XCircle } from 'lucide-react';
+import { Sparkles, Square, Send, Plus, X, Undo2, MousePointerClick, Crosshair, Loader2, Play, RotateCw, CheckCircle2, XCircle, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, fetchProjects, fetchSession, deleteSession } from '../lib/api';
 import { desktop, useDesktopStatus, type AgentBridge, type AgentCommand, type AgentEvent, type AgentShot, type AgentRunSnapshot } from '../lib/desktop';
@@ -23,6 +23,7 @@ import { AgentTakeControl } from '../components/AgentTakeControl';
 import { findRedundant, excludedSteps, replayVerdict, REDUNDANT_TEXT } from '../lib/agentReview';
 import { applyEvent, emptyRun, describeIntent, describeRecorded, PHASE_LABEL, type AgentRunState, type Phase, type RecordedStep } from '../lib/agentRun';
 import { stepLabel } from '../lib/stepLabels';
+import { needsYouKind, needsYouWords, chime, notify, askToNotify, soundOn, setSoundOn } from '../lib/needsYou';
 import { isVariableName, VARIABLE_NAME_HELP } from '../lib/agentRules';
 import { AgentChecklist } from '../components/AgentChecklist';      // [agent-guide]
 import { useAuth } from '../context/AuthContext';
@@ -194,6 +195,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
     if (badName) return;
     setBusy(true);
     const variables = Object.fromEntries(pairs.filter(p => p.name && p.value).map(p => [p.name, p.value]));
+    askToNotify();   // at the click: so a question can reach them in another window
     const r = await agent.start(startTest ? { instruction: instruction.trim(), projectId, variables, startAfter: startTest.id } : { instruction: instruction.trim(), targetUrl: targetUrl.trim(), projectId, variables });
     setBusy(false);
     if (!r.ok) { toast.error(r.error || 'Could not start'); return; }
@@ -341,12 +343,28 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
   // The newest action is kept in sight inside its own list. Never by scrolling the page: that
   // took the status at the top out of view while the person was reading it.
   useEffect(() => { const list = endRef.current?.parentElement; if (live && tab === 'activity' && !looking && list) list.scrollTop = list.scrollHeight; }, [state.turns.length, state.steps.length, live, tab, looking]);
-  // The tab title says so while Ask Replayable waits for a person.
+  // Ask Replayable waits for a person (a question, or the review): a short sound, a
+  // notification of the browser when this tab is not in front, and a tab title that blinks
+  // until they are back. A run nobody answered was lost on 2026-12-15.
+  const needs = needsYouKind(phase, inControl);
+  const pauseReason = state.pause?.reason || '';
+  const [sound, setSound] = useState(soundOn);
+  const soundRef = useRef(sound); soundRef.current = sound;
   useEffect(() => {
-    if (phase !== 'paused' && phase !== 'review') return;
-    const prev = document.title; document.title = `(Needs you) ${prev}`;
-    return () => { document.title = prev; };
-  }, [phase]);
+    if (!needs) return;
+    const words = needsYouWords(needs, 'Ask Replayable', pauseReason);
+    if (soundRef.current) chime();
+    let close = notify(words.title, words.body);
+    const prev = document.title; const said = `(Needs you) ${prev}`;
+    document.title = said;
+    let on = true;
+    const blink = setInterval(() => { on = !on; document.title = document.hidden && !on ? `● ${words.title}` : said; }, 1000);
+    // Still nobody after two minutes: once more, then quiet.
+    const again = setTimeout(() => { if (document.hidden) { if (soundRef.current) chime(); close = close || notify(words.title, words.body); } }, 120000);
+    const back = () => { if (!document.hidden) { close?.(); close = null; } };
+    document.addEventListener('visibilitychange', back);
+    return () => { clearInterval(blink); clearTimeout(again); document.removeEventListener('visibilitychange', back); close?.(); document.title = prev; };
+  }, [needs, pauseReason]);
 
   // → the refusal, or null when the run took it.
   const ask = async (cmd: AgentCommand): Promise<string | null> => { const r = await agent.command(cmd); return r.ok ? null : refusalText(r.error); };
@@ -447,6 +465,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
         action={stage === 'work' ? (state.turns.length === 0 || state.turns[state.turns.length - 1].done ? turn + 1 : turn) : 0} limit={state.stepLimit} checklist={state.checklist.length > 0 ? { done: state.checklist.filter(i => i.state === 'done').length, total: state.checklist.length } : null} recorded={state.steps.length} startedAt={meta.startedAt || null} alert={headRefused || lateHead || null}
         actions={live && active ? (
           <>
+        <Button variant="ghost" aria-pressed={sound} data-testid="agent-sound" onClick={() => { setSoundOn(!sound); setSound(!sound); if (!sound) chime(); }} title={sound ? 'A sound plays when Ask Replayable needs you. Click to turn it off.' : 'No sound when Ask Replayable needs you. Click to turn it on.'}>{sound ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />} <span className="sr-only">{sound ? 'Sound on' : 'Sound off'}</span></Button>
         {canUndo && <Button variant="secondary" disabled={undoing} onClick={undoLast} title="Takes the last recorded step out of the test. Ask Replayable is told and continues from the page as it is."><Undo2 className="w-3.5 h-3.5" /> {undoing ? 'Undoing…' : 'Undo last step'}</Button>}
         {canTake && phase !== 'paused' && <Button variant="secondary" disabled={taking} onClick={takeControl} title="Pause Ask Replayable and click and type in its browser yourself. What you do is recorded as steps."><MousePointerClick className="w-3.5 h-3.5" /> {taking ? 'Taking control…' : 'Take control'}</Button>}
         <Button variant="secondary" disabled={stopping} onClick={async () => { setStopping(true); if (!(await send({ cmd: 'stop' }))) setStopping(false); }} title="The run ends now and goes to review. Nothing is saved yet."><Square className="w-3.5 h-3.5" /> {stopping ? 'Stopping…' : 'Stop'}</Button>
