@@ -215,7 +215,7 @@ export function Section({ title, description, actions, children, className }: { 
     <section className={cx('bg-card border border-line rounded-lg shadow-sm', className)}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
-          <div>
+          <div className="min-w-0">
             {title && <h2 className="text-sm font-semibold text-ink">{title}</h2>}
             {description && <p className="text-xs text-muted mt-0.5">{description}</p>}
           </div>

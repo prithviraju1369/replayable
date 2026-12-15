@@ -552,7 +552,7 @@ function RunView({ agent, remote, inApp, meta, state, shot, active, onClear }: {
       )}
 
       <div className="grid gap-4 xl:grid-cols-5">
-        <Section className="xl:col-span-3" title={looking ? `The browser at action ${looking.step}` : remote ? 'Ask Replayable’s browser, in the cloud' : 'Ask Replayable’s browser'} description={(looking?.shot || shot)?.url || undefined}
+        <Section className="xl:col-span-3 min-w-0" title={looking ? `The browser at action ${looking.step}` : remote ? 'Ask Replayable’s browser, in the cloud' : 'Ask Replayable’s browser'} description={(looking?.shot || shot)?.url ? <span className="block truncate" title={(looking?.shot || shot)?.url || undefined} data-testid="agent-page-address">{(looking?.shot || shot)?.url}</span> : undefined}
           actions={looking ? <Button variant="secondary" size="sm" onClick={() => setLooking(null)}>Back to live</Button>
             : stream?.src && stream.playing ? <Badge tone="success" pill className="gap-1.5" data-testid="agent-live-badge"><StatusDot state="running" /> Live</Badge> : undefined}>
           {looking && <img src={looking.shot.data_url} alt={`The page at action ${looking.step}`} className="w-full h-auto rounded-sm border border-line" />}
