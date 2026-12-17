@@ -92,7 +92,7 @@ function EmptyWorkspace({ name, onNew }: { name: string; onNew: () => void }) {
           ))}
         </ol>
       </div>
-      <p className="mt-4 text-center text-xs text-subtle">Rather describe a test in words? <Link to="/agent" className="text-muted hover:text-ink hover:underline">Ask Ask Replayable</Link></p>
+      <p className="mt-4 text-center text-xs text-subtle">Rather describe a test in words? <Link to="/agent" className="text-muted hover:text-ink hover:underline">Use Ask Replayable</Link></p>
       <p className="mt-1.5 text-center text-xs text-subtle">Already have tests in Playwright, Selenium, Cypress or another framework? <Link to="/from-code" className="text-muted hover:text-ink hover:underline">Bring tests from code</Link></p>
     </Page>
   );

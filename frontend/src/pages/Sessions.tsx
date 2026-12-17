@@ -97,7 +97,7 @@ function EmptyTests({ projectId }: { projectId?: string }) {
             <span className="text-subtle">For example: </span>sign in as a returning customer, add a product to the cart and check that the total updates.
           </div>
           <Link to="/agent" className="mt-5 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md border border-line bg-card text-ink text-sm font-medium hover:bg-raised shadow-sm">
-            <Sparkles className="w-4 h-4" aria-hidden /> Ask Ask Replayable
+            <Sparkles className="w-4 h-4" aria-hidden /> Open Ask Replayable
           </Link>
         </div>
       </div>
