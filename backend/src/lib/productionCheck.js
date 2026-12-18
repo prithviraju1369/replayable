@@ -23,8 +23,7 @@ export function productionCheck(env = process.env) {
   if (!has('TRUST_PROXY')) warnings.push('TRUST_PROXY is not set: behind a load balancer or nginx every client shares one rate-limit bucket (set it to the number of proxies, usually 1)');
 
   if (!has('STAFF_EMAILS')) warnings.push('STAFF_EMAILS is not set: nobody can open the admin page');
-  if (accessMode({ ...env, NODE_ENV: 'production' }) === 'open') warnings.push('ACCESS_MODE=open: anybody who signs up can use the service without approval');
-  else if (!has('STAFF_EMAILS')) errors.push('The service is invite only and STAFF_EMAILS is not set: nobody could let anybody in');
+  if (accessMode(env) === 'invite' && !has('STAFF_EMAILS')) errors.push('The service is invite only and STAFF_EMAILS is not set: nobody could let anybody in');
 
   // Mail: verification, password reset and invitations all depend on it.
   const mail = (env.EMAIL_PROVIDER || '').toLowerCase() === 'log' ? null : (has('RESEND_API_KEY') ? 'resend' : has('POSTMARK_SERVER_TOKEN') ? 'postmark' : null);

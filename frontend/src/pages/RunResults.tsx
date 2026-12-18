@@ -84,7 +84,7 @@ export function RunResults() {
   const [runStatus, setRunStatus] = useState<string>('queued');
   // The run it waits for and starts from (a helper's run: backend services/runOrderService.js).
   const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string; group?: boolean } | null>(null);
-  // Steps its run plan left out (shown "turned off" in the steps): said here with the plan's name.
+  // Steps its batch plan left out (shown "turned off" in the steps): said here with the plan's name.
   const [planLeftOut, setPlanLeftOut] = useState<{ steps: number[]; plan: string | null; helpers: { sequence: number; helper: string; after: string; afterRun: string; afterStatus: string | null }[] } | null>(null);
   const [device, setDevice] = useState<string | null>(null);
   const [execution, setExecution] = useState<string | null>(null);
@@ -105,7 +105,7 @@ export function RunResults() {
   const [deleting, setDeleting] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [expectedAll, setExpectedSteps] = useState<number | null>(null);
-  // A helper its group ran already (run plans, "once in this group"): its steps were not done in this
+  // A helper its group ran already (batch plans, "once in this group"): its steps were not done in this
   // run, so they are not listed (owner 2026-12-14); the note above the steps says which and where it ran.
   // A step the plan or the test turns off stays listed as "Left out".
   const helperAt = useMemo(() => new Set((planLeftOut?.helpers || []).map(h => Number(h.sequence))), [planLeftOut]);
@@ -159,7 +159,7 @@ export function RunResults() {
         setFailureReason(runData.run.failure_reason || null);
         setStartsFrom(runData.run.starts_from && typeof runData.run.starts_from === 'object' ? { ...runData.run.starts_from, group: !!runData.run.group_key } : null);
         setPlanLeftOut(Array.isArray(runData.run.left_out) && runData.run.left_out.length
-          ? { steps: runData.run.left_out.filter((s: any) => !s.helper).map((s: any) => Number(s.sequence)).filter(Number.isFinite), helpers: runData.run.left_out.filter((s: any) => s.helper), plan: runData.run.run_plan?.tag ? `the run plan of the tag “${runData.run.run_plan.tag}”` : runData.run.run_plan?.name ? `the run plan “${runData.run.run_plan.name}”` : null }
+          ? { steps: runData.run.left_out.filter((s: any) => !s.helper).map((s: any) => Number(s.sequence)).filter(Number.isFinite), helpers: runData.run.left_out.filter((s: any) => s.helper), plan: runData.run.run_plan?.tag ? `the batch plan of the tag “${runData.run.run_plan.tag}”` : runData.run.run_plan?.name ? `the batch plan “${runData.run.run_plan.name}”` : null }
           : null);
         setRerouted(runData.run.rerouted || null);
         setRetried(Array.isArray(runData.run.retried) && runData.run.retried.length ? runData.run.retried : null);
@@ -480,7 +480,7 @@ export function RunResults() {
         )}
         {planLeftOut && planLeftOut.steps.length > 0 && (
           <Callout tone="info" className="no-print" title={`${planLeftOut.steps.length} ${planLeftOut.steps.length === 1 ? 'step was' : 'steps were'} left out in this batch`}>
-            <span data-testid="run-plan-left-out">{planLeftOut.plan ? `${planLeftOut.plan[0].toUpperCase()}${planLeftOut.plan.slice(1)}` : 'Its run plan'} leaves out step{planLeftOut.steps.length === 1 ? '' : 's'} {planLeftOut.steps.join(', ')}, so {planLeftOut.steps.length === 1 ? 'it shows' : 'they show'} as turned off below. The test run on its own does every step.</span>
+            <span data-testid="run-plan-left-out">{planLeftOut.plan ? `${planLeftOut.plan[0].toUpperCase()}${planLeftOut.plan.slice(1)}` : 'Its batch plan'} leaves out step{planLeftOut.steps.length === 1 ? '' : 's'} {planLeftOut.steps.join(', ')}, so {planLeftOut.steps.length === 1 ? 'it shows' : 'they show'} as turned off below. The test run on its own does every step.</span>
           </Callout>
         )}
         {startsFrom?.group && (

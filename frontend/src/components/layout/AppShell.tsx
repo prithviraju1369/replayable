@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation, useMatch } from 'react-router';
-import { FolderOpen, ListTree, Database, Table2, Wand2, Layers3, ArrowLeftRight, Settings as SettingsIcon, LogOut, Monitor, Menu, X, BookOpen, Activity, Sparkles, Search, Sun, Moon, SunMoon, Home as HomeIcon, PanelLeftClose, PanelLeftOpen, Plus, ChevronDown } from 'lucide-react';
+import { FolderOpen, ListTree, Database, Table2, Crosshair, Wand2, Layers3, ArrowLeftRight, Settings as SettingsIcon, LogOut, Monitor, Menu, X, BookOpen, Activity, Sparkles, Search, Sun, Moon, SunMoon, Home as HomeIcon, PanelLeftClose, PanelLeftOpen, Plus, ChevronDown } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NowhereToRunNotice } from '../NowhereToRunNotice';
 import { useApp } from '../../context/AppContext';
@@ -25,6 +25,7 @@ const PAGE_WORDS: Record<string, string> = {
   '/agent': 'ai assistant create a test describe',
   '/environments': 'staging live website address base url variables secrets sign-ins',
   '/datasets': 'data rows table csv data-driven',
+  '/page-elements': 'page element elements selector selectors locator locators xpath css button field object repository page object shared',
   '/dynamic-placeholders': 'dynamic placeholder placeholders variable variables date today tomorrow random number letters email unique timestamp braces',
   '/export-import': 'backup move copy json file',
   '/workers': 'computer computers runner desktop app cloud schedules schedule',
@@ -136,6 +137,7 @@ export function AppShell() {
     { to: '/environments', label: 'Environments', icon: <Database />, active: path.startsWith('/environments') },
     { to: '/datasets', label: 'Datasets', icon: <Table2 />, active: path.startsWith('/datasets') },
     { to: '/dynamic-placeholders', label: 'Dynamic placeholders', icon: <Wand2 />, active: path.startsWith('/dynamic-placeholders') },
+    { to: '/page-elements', label: 'Page elements', icon: <Crosshair />, active: path.startsWith('/page-elements') },
     { to: '/export-import', label: 'Export and import', icon: <ArrowLeftRight />, active: path.startsWith('/export-import') },
   ];
   const bottom: NavItem[] = [

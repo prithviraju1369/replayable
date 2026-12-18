@@ -142,7 +142,7 @@ test('the batch is named by its keys wherever it is named, and its failed ones r
   const junit = await api(`/runs/batch/${r.data.batchId}/junit?format=xml`, { token: A.token }); assert.match(junit.text, /name="Jira version"/);
 });
 
-test('a run plan for a sprint: made as a person, it keeps the stories as read and runs anywhere by that reading', async () => {
+test('a batch plan for a sprint: made as a person, it keeps the stories as read and runs anywhere by that reading', async () => {
   const byKey = await api('/saved-batches', { method: 'POST', token: A.ci, body: { jira: { sprint: '5' } } });
   assert.equal(byKey.status, 403, byKey.text); // a key makes no plans at all (KEY_SCOPE)
   // Stories sent by hand are not taken: only what Jira shows the person.

@@ -51,7 +51,7 @@ export function IconButton({ label, className, size = 'md', tone = 'default', ch
 }
 
 // ---------- Form controls ----------
-const CONTROL = 'w-full h-9 px-3 text-sm bg-card text-ink border rounded-md shadow-sm placeholder:text-subtle disabled:opacity-50 transition-[border-color,box-shadow] duration-150 focus:outline-none focus:border-brand-500 focus:ring-[3px] focus:ring-brand-glow';
+export const CONTROL = 'w-full h-9 px-3 text-sm bg-card text-ink border rounded-md shadow-sm placeholder:text-subtle disabled:opacity-50 transition-[border-color,box-shadow] duration-150 focus:outline-none focus:border-brand-500 focus:ring-[3px] focus:ring-brand-glow';
 export function Input({ className, invalid, ...rest }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
   return <input {...rest} className={cx(CONTROL, invalid ? 'border-danger-solid' : 'border-line-strong', className)} />;
 }

@@ -1,4 +1,4 @@
-// The tests of one group of a run plan (owner 2026-12-14) run one after another on this computer, in
+// The tests of one group of a batch plan (owner 2026-12-14) run one after another on this computer, in
 // one browser kept open between them. Each test starts with everything the one before it ended with:
 // the cookies and stored values of every site, each tab's session storage, the page it was on and the
 // values it remembered. Nothing of it leaves this computer (the platform gives the group's next test

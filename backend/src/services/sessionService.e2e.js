@@ -81,6 +81,19 @@ test('updateAction: can set input_type, used to toggle assert-element-visible be
   assert.equal(rows[0].input_type, 'validate');
 });
 
+// The owner, 2026-12-16: every one of a step's seven locators can be changed, not the first alone.
+test('updateAction: each of the seven locators is saved, emptied and given back', async () => {
+  const proj = await query(`INSERT INTO projects (name) VALUES ('Seven locators') RETURNING id`);
+  cleanupProjectIds.push(proj.rows[0].id);
+  const { rows: [s] } = await query(`INSERT INTO sessions (project_id, title, status) VALUES ($1, 'S1', 'completed') RETURNING id`, [proj.rows[0].id]);
+  const { rows: [a] } = await query(`INSERT INTO actions (session_id, sequence, action_type, locator_value_1, locator_value_2) VALUES ($1, 1, 'click', '#a', '#b') RETURNING id`, [s.id]);
+  const saved = await updateAction(a.id, { locator_value_3: '#c{{DAY}}', locator_value_7: '#g' });
+  assert.deepEqual([1, 2, 3, 4, 7].map(i => saved[`locator_value_${i}`]), ['#a', '#b', '#c{{DAY}}', null, '#g']);
+  const emptied = await updateAction(a.id, { locator_value_2: '' });
+  assert.deepEqual([emptied.locator_value_1, emptied.locator_value_2, emptied.locator_value_3], ['#a', null, '#c{{DAY}}']);
+  await assert.rejects(updateAction(a.id, { locator_value_4: { no: 1 } }), /A locator is a text/);
+});
+
 // Review of 2026-12-07: the tests list showed "78 steps" for a test of 26 after it was copied three
 // times. Each copy writes a lineage row that names the test as its parent, and the list counted the
 // steps over those joined rows.

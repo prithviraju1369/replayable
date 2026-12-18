@@ -8,6 +8,7 @@
 // that brings it, in the same change. stepVersions.test.js fails when a kind is in neither
 // KNOWN nor NEEDS.
 import { mayBeErrorPage } from './failWhen.js';
+import { placeNames } from './selectorVariables.js';
 
 export const FIRST_REPORTED = '1.1.32';
 
@@ -257,6 +258,13 @@ function needsScriptClick6(a, type) {
 export const TURNED_OFF_APP = '1.1.41';
 export const turnedOff = (a) => !!a && (a.turned_off === true || a.turnedOff === true) && (a.action_type ?? a.actionType) !== 'condition';
 
+// 1.1.47: a variable in what a step looks for ({{DAY}} in a selector, in the frame it is in, in the
+// headers of one "Go to"; runner engine/selectorVariables.js). 1.1.46 looks for the letters "{{DAY}}",
+// finds nothing, and goes by the step's other selectors: the element of the day it was recorded.
+// Read from the steps as they are WRITTEN: with their values in, nothing of it is left to see.
+export const SELECTOR_VARIABLES_APP = '1.1.47';
+export const variableInPlace = (a) => placeNames(a).size > 0;
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -288,6 +296,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (needsNewer5(a, type)) take(CODE_APP_5);
     if (needsNewer6(a, type, { failWhen })) take(CODE_APP_6);
     if (turnedOff(a)) take(TURNED_OFF_APP);
+    else if (variableInPlace(a)) take(SELECTOR_VARIABLES_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }
@@ -308,8 +317,10 @@ export const failsWhen = (failWhen) => !!failWhen && typeof failWhen === 'object
  * `fail_when`; the engine of 1.1.38 would not watch). The one rule of both places that pick a
  * computer: the test page's "where it runs" (GET /run-route) and sending a run out (dispatchRun).
  */
-export function neededAppFor(actions, { failWhen = null, filled = false } = {}) {
-  const need = neededApp(actions, NEEDS, { filled, failWhen });
+export function neededAppFor(actions, { failWhen = null, filled = false, written = null } = {}) {
+  let need = neededApp(actions, NEEDS, { filled, failWhen });
+  // `written`: the same steps before their values were put in.
+  if ((written || []).some(a => !turnedOff(a) && variableInPlace(a)) && (!need || olderThan(need, SELECTOR_VARIABLES_APP))) need = SELECTOR_VARIABLES_APP;
   return failsWhen(failWhen) && (!need || olderThan(need, CODE_APP_5)) ? CODE_APP_5 : need;
 }
 

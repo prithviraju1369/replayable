@@ -136,7 +136,7 @@ test('a run whose page did not move on after sign-in: the file names that as the
     S(6, 'failed', { action_type: 'assert-element-has', value: JSON.stringify({ target: 'the badge of “Cart”', rules: [{ kind: 'text', op: 'equals', value: '2' }] }), error_message: 'Element not found within 10000ms with any of 7 selectors' }),
   ];
   const cause = junitCause({ status: 'failed', expected_steps: 6, failure_reason: null }, results);
-  assert.deepEqual(cause, { headline: 'Sign-in did not work: the page did not move on after step 4 (Click “Login”). Check the saved password under “Recorded secrets”.', note: '2 of 6 steps failed after it: they ran on the wrong page.' });
+  assert.deepEqual(cause, { headline: 'Sign-in did not work: the page did not move on after step 4 (Click “Login”). Check the saved password under “Recorded secrets”.', headlineStep: 4, note: '2 of 6 steps failed after it: they ran on the wrong page.' });
   const out = junitXml({ name: 'x', cases: [{ title: 'Buy', outcome: 'failed', ...cause, problems: results.filter(r => r.status === 'failed').map(junitProblem) }] });
   assert.match(out, /<failure message="Sign-in did not work: the page did not move on after step 4 \(Click “Login”\)\. Check the saved password under “Recorded secrets”\.">2 of 6 steps failed after it: they ran on the wrong page\.\n\nStep 5, Click “Add to cart” in “Sauce Labs Onesie”: The button or link “Add to cart” in “Sauce Labs Onesie” was not on the page \(waited 15 s\)\n\nStep 6, Check that the badge of “Cart” says “2”: The badge of “Cart” was not on the page \(waited 10 s\)\nExpected: The badge of “Cart” says “2”<\/failure>/);
   assert.ok(!/Failed at step|Start with step|The step can be done|standard_user/.test(out), out);
@@ -154,4 +154,19 @@ test('a test that ran and checks nothing is a passed test with checks="0", never
   assert.match(out, /<testcase name="No checks"[^>]*>\n      <properties>[\s\S]*?<property name="checks" value="0"\/>[\s\S]*?<\/properties>\n      <system-out>The test ran and passed, but it has no check: it passes whenever its steps can be done\.<\/system-out>\n    <\/testcase>/);
   assert.equal(out.split('<skipped').length - 1, 1); assert.match(out, /<skipped message="Known issue: “BUG-77”"\/>/); assert.ok(out.includes('<property name="known_issue" value="BUG-77"/>'));
   assert.ok(junitXml({ name: 'x', cases: [{ title: 'n', outcome: 'notChecked' }] }).includes('<property name="checks" value="0"/>'));
+});
+
+// Harness and other CI servers show this text and no pictures (owner 2026-12-17): each failed step links to its screenshot.
+test('a failed step in the file links to the run page opened at that step, where its screenshot is', () => {
+  const url = 'http://localhost:3000/runs/r1/results';
+  const problems = [{ step: 9, text: 'Click “New York”', error: 'Covered' }, { step: 11, text: 'Click “Done”', error: 'Not found' }];
+  const out = junitXml({ name: 'x', cases: [{ title: 'Search', outcome: 'failed', url, problems, moreProblems: 3 }] });
+  assert.match(out, /Screenshot: http:\/\/localhost:3000\/runs\/r1\/results#step-9/);
+  assert.match(out, /Step 11, Click “Done”: Not found\nScreenshot: http:\/\/localhost:3000\/runs\/r1\/results#step-11/);
+  assert.match(out, /3 more failed steps are in the run: http:\/\/localhost:3000\/runs\/r1\/results/);
+  // The first cause's own step when the page did not move on after an earlier step.
+  const caused = junitXml({ name: 'x', cases: [{ title: 'Search', outcome: 'failed', url, headline: 'Sign-in did not work', headlineStep: 4, problems }] });
+  assert.match(caused, /<failure message="Sign-in did not work">Screenshot: http:\/\/localhost:3000\/runs\/r1\/results#step-4/);
+  // Without the dashboard's address there is no link, and the text is as before.
+  assert.doesNotMatch(junitXml({ name: 'x', cases: [{ title: 'Search', outcome: 'failed', problems }] }), /Screenshot:/);
 });

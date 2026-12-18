@@ -26,6 +26,8 @@ const server = app.listen(config.port, async () => {
   import('./services/runAiService.js').then(m => m.startAiWorker()).catch(err => logger.warn('ai worker not started', { error: err.message }));
   // Figma tokens saved before migration 088 are plain text; encrypt them now (idempotent).
   import('./services/projectService.js').then(m => m.encryptPlainFigmaTokens()).then(r => r.found && logger.info('figma tokens encrypted', { encrypted: r.encrypted, cleared: r.cleared })).catch(err => logger.warn('figma token encryption failed', { error: err.message }));
+  // Tests recorded before page elements existed get theirs (services/pageElementService.js; nothing to do after the first time).
+  import('./services/pageElementService.js').then(m => m.linkEveryWorkspace()).then(n => n && logger.info('page elements linked', { steps: n })).catch(err => logger.warn('page elements not linked', { error: err.message }));
   // What became of the emails the app sent (services/emailDelivery.js).
   if (process.env.EMAIL_DELIVERY !== 'off') import('./services/emailDelivery.js').then(m => m.startEmailDelivery()).catch(err => logger.warn('email delivery not started', { error: err.message }));
   // Analytics events are kept for about 13 months.

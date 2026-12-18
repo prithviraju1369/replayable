@@ -4,7 +4,7 @@
 //   POST /workers/:id/heartbeat { draining? } → { ok }   (draining: it takes no more jobs)
 //   POST /workers/:id/deregister      → { ok }  the worker is gone for good (409 while it holds a job)
 //   POST /workers/jobs/:jobId/release → { job } hands a job in flight back to the queue (needs the fence)
-//   POST /workers/:id/lease { runId? } → { job } or 204 when nothing is queued (job.attempts = this attempt)
+//   POST /workers/:id/lease { runId?, pinnedOnly? } → { job } or 204 when nothing is queued (job.attempts = this attempt)
 //   POST /workers/jobs/:jobId/start   → { job }
 //   POST /workers/jobs/:jobId/heartbeat
 //   POST /workers/jobs/:jobId/screenshots/:filename  (raw image body) → { url, key }
@@ -147,7 +147,8 @@ router.post('/:id/lease', requireWorkerCredential, async (req, res) => {
     await jobs.touchWorker(worker.id);
     const runId = req.body?.runId || null;
     if (runId && !/^[0-9a-f-]{36}$/i.test(String(runId))) return res.status(400).json({ ok: false, error: 'runId must be a run id' });
-    const job = await jobs.leaseNext(worker, { runId });
+    // `pinnedOnly`: only a job held for this computer (a pipeline running its own batch here).
+    const job = await jobs.leaseNext(worker, { runId, pinnedOnly: req.body?.pinnedOnly === true });
     if (!job) return res.status(204).end();
     // Helpers and batch order (services/handoverService.js): a run that the next one starts
     // from is told to hand on; a run that starts from another gets that run's handover, here,

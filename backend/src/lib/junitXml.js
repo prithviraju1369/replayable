@@ -64,9 +64,15 @@ export function junitXml({ name, cases, timestamp = new Date(), strict = false }
     // The one line most tools show: the run's first cause (`headline`, when the page did not move on after an
     // earlier step), else the first failed step.
     const headline = (c.headline || (first ? line(first) : c.reason || 'A step failed')).split('\n')[0];
-    const told = (p) => [line(p), ...(p.expected ? [`Expected: ${p.expected}`] : [])].join('\n');
-    const more = Number(c.moreProblems) > 0 ? `${c.moreProblems} more failed ${Number(c.moreProblems) === 1 ? 'step is' : 'steps are'} in the run.` : null;
-    const problems = [c.note, !c.headline && first?.expected ? `Expected: ${first.expected}` : null, ...list.filter(p => c.headline || p !== first).map(told), more].filter(Boolean).join('\n\n');
+    // A CI server shows this text and no pictures (Harness, owner 2026-12-17): each failed step links to the run
+    // page opened at that step (#step-N), where its screenshot is. The page asks for sign-in, so nothing is exposed.
+    const shot = (n) => (c.url && Number.isInteger(n) ? `Screenshot: ${c.url}#step-${n}` : null);
+    const told = (p) => [line(p), ...(p.expected ? [`Expected: ${p.expected}`] : []), ...(shot(p.step) ? [shot(p.step)] : [])].join('\n');
+    const more = Number(c.moreProblems) > 0 ? `${c.moreProblems} more failed ${Number(c.moreProblems) === 1 ? 'step is' : 'steps are'} in the run${c.url ? `: ${c.url}` : '.'}` : null;
+    // The headline's own step (the first cause, else the first failed step) comes first, with its screenshot.
+    const lead = c.headline ? shot(c.headlineStep) : first ? [first.expected ? `Expected: ${first.expected}` : null, shot(first.step)].filter(Boolean).join('\n') || null : null;
+    const runLink = !list.length && c.url ? `The run: ${c.url}` : null;
+    const problems = [c.note, lead, ...list.filter(p => c.headline || p !== first).map(told), more, runLink].filter(Boolean).join('\n\n');
     if (c.outcome === 'failed') lines.push(`      <failure message="${xml(headline.slice(0, 300))}">${body(problems)}</failure>`);
     else if (c.outcome === 'blocked') lines.push(`      <error message="${xml((c.reason || (first ? line(first) : '') || 'The run could not be judged').split('\n')[0].slice(0, 300))}">${body(list.map(told).join('\n\n') || c.reason || '')}</error>`);
     // Ran and passed with no check in it: a passed test, and the file says in words that nothing was verified.

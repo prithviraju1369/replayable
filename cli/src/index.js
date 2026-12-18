@@ -82,7 +82,7 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
   }
 
   const { makeReporter, evidenceDir } = await import('./worker.js');
-  const { summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED } = await import('./summary.js');
+  const { summarizeRun, leaseRun, runsToTake, checksNothing, NOTHING_CHECKED } = await import('./summary.js');
   const dir = evidenceDir(); fs.mkdirSync(dir, { recursive: true });
   process.env.SCREENSHOTS_DIR = dir;
   if (headed) process.env.HEADLESS = 'false';
@@ -96,7 +96,25 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
   // The run is created only once this worker exists: an organization whose first worker is
   // this command (a fresh CI setup on a plan without hosted runs) would otherwise be told
   // "No worker is registered" before it had the chance to register one.
-  const { run } = await apiJson(apiUrl, key, 'POST', `/sessions/${sessionId}/run`, { execution: 'local', triggeredBy: 'cli', ...(environmentId && { environmentId }) });
+  const made = await apiJson(apiUrl, key, 'POST', `/sessions/${sessionId}/run`, { execution: 'local', triggeredBy: 'cli', ...(environmentId && { environmentId }) });
+  // One test can be several runs: the helper it starts from first, and one run per row of its data.
+  const runs = runsToTake(made);
+  const one = (run) => takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor });
+  if (runs.length === 1) return one(runs[0]);
+  let failed = 0;
+  for (const [i, run] of runs.entries()) {
+    console.log(`${i ? '\n' : ''}${i + 1} of ${runs.length}: ${run.name}`);
+    const code = await one(run);
+    if (code) failed++;
+    // What starts from the helper cannot run when the helper did not pass: the platform skips it.
+    if (code && run.helper) { console.error(`Error: “${run.name}” did not pass, and the test starts from it.`); return code; }
+  }
+  console.log(`\n${runs.length - failed} of ${runs.length} runs passed`);
+  return failed ? EXIT.failed : EXIT.ok;
+}
+
+// Takes exactly this run and runs it here; its exit code.
+async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor }) {
   console.log(`Run ${run.id} queued for local execution`);
 
   // Lease our own run and nothing else: other runs waiting for a local worker are not ours
@@ -181,9 +199,11 @@ async function main() {
   if (command === 'run-file') return cmdRunFile(options);
   if (command === 'run-session') return cmdRunSession(options);
   if (command === 'run-batch') {
-    const { runBatch } = await import('./runBatch.js');
+    const { runBatch, runBatchHere } = await import('./runBatch.js');
     const { timeoutMinutes, ...rest } = options;
-    return runBatch({ ...rest, ...(timeoutMinutes ? { timeoutMs: timeoutMinutes * 60_000 } : {}) });
+    const opts = { ...rest, ...(timeoutMinutes ? { timeoutMs: timeoutMinutes * 60_000 } : {}) };
+    if (opts.here) { process.env.QA_BROWSER_INSTALL_HINT = 'cli'; return runBatchHere(opts); }
+    return runBatch(opts);
   }
   return EXIT.usage;
 }

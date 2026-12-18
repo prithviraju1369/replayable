@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runBatch } from './runBatch.js';
+import { runBatch, runBatchHere } from './runBatch.js';
 
 function mockFetchSequence(responses) {
   let call = 0;
@@ -162,4 +162,76 @@ test('a saved batch by name: only its name is sent', async () => {
   };
   await runBatch({ apiUrl: 'http://x', apiKey: 'k', savedBatch: 'Checkout flow', pollIntervalMs: 1, fetchImpl });
   assert.deepEqual(sent[0].body, { savedBatch: 'Checkout flow' });
+  sent.length = 0;
+  await runBatch({ apiUrl: 'http://x', apiKey: 'k', savedBatch: 'Checkout flow', environmentName: 'UAT03', pollIntervalMs: 1, fetchImpl });
+  assert.deepEqual(sent[0].body, { savedBatch: 'Checkout flow', environmentName: 'UAT03' }, 'in another environment');
+});
+
+test('each result line names the data row and the browser of its run', async () => {
+  const lines = []; const log = console.log; console.log = (l) => lines.push(l);
+  const answers = [{ ok: true, batchId: 'b1', queued: ['s1'], skipped: [] }, { ok: true, batch: { id: 'b1', status: 'failed' }, skipped: [], runs: [
+    { session_title: 'Search', project_name: 'Hotels', status: 'completed', label: 'Cities · London' },
+    { session_title: 'Search', project_name: 'Hotels', status: 'failed', failure_reason: 'no', label: 'Cities · Paris', grid: { label: 'Firefox' } },
+    { session_title: 'Footer', project_name: 'Hotels', status: 'completed' }] }];
+  try { await runBatch({ apiUrl: 'http://x', apiKey: 'k', savedBatch: 'P', pollIntervalMs: 1, fetchImpl: mockFetchSequence(answers) }); } finally { console.log = log; }
+  assert.ok(lines.includes('  Search [Cities · London] (Hotels): completed'));
+  assert.ok(lines.includes('  Search [Cities · Paris] [Firefox] (Hotels): failed — no'));
+  assert.ok(lines.includes('  Footer (Hotels): completed'));
+});
+
+// --here: the batch is started for this computer, which takes only its own runs and leaves the list at the end.
+test('runBatchHere: starts the batch held for this computer, takes only its runs, leaves when it ended', async () => {
+  const calls = { worker: null, batch: null, deregistered: null, slots: [] };
+  const runWorkerImpl = async (opts) => {
+    calls.slots.push(opts.name);
+    if (!calls.worker) calls.worker = opts;
+    opts.loop.onWorker?.({ id: 'w-1' }, { deregister: async (id) => { calls.deregistered = id; } });
+    await new Promise(r => opts.loop.signal.addEventListener('abort', r));
+    return { id: 'w-1' };
+  };
+  const runBatchImpl = async (o) => { calls.batch = o; o.outcome.finished = true; return 0; };
+  const code = await runBatchHere({ here: { evidence: 'cloud' }, apiUrl: 'http://fake', apiKey: 'k', tag: 'smoke', environmentName: 'Staging', runWorkerImpl, runBatchImpl, onSignal: () => {}, log: { log() {}, error() {} } });
+  assert.equal(code, 0);
+  assert.equal(calls.worker.kind, 'ci');
+  assert.deepEqual(calls.worker.loop.leaseOptions, { pinnedOnly: true });
+  assert.match(calls.worker.name, / pipeline [0-9a-f]{1,4}$/);
+  assert.equal(calls.batch.onWorker, 'w-1');
+  assert.equal(calls.batch.tag, 'smoke');
+  assert.equal(calls.deregistered, 'w-1');
+  assert.equal(calls.slots.length, 2, 'two tests at a time by default');
+  assert.equal(new Set(calls.slots).size, 1, 'every slot is the same computer');
+});
+
+test('runBatchHere: --parallel 3 runs three slots', async () => {
+  let n = 0;
+  const runWorkerImpl = async (opts) => { n++; opts.loop.onWorker?.({ id: 'w' }, { deregister: async () => {} }); await new Promise(r => opts.loop.signal.addEventListener('abort', r)); };
+  await runBatchHere({ here: { parallel: 3 }, apiUrl: 'x', apiKey: 'k', tag: 't', environmentName: 'e', runWorkerImpl, runBatchImpl: async (o) => { o.outcome.finished = true; return 0; }, onSignal: () => {}, log: { log() {}, error() {} } });
+  assert.equal(n, 3);
+});
+
+test('runBatchHere: a batch that did not end keeps the computer listed (the platform skips its runs)', async () => {
+  let deregistered = false;
+  const runWorkerImpl = async (opts) => { opts.loop.onWorker?.({ id: 'w-2' }, { deregister: async () => { deregistered = true; } }); await new Promise(r => opts.loop.signal.addEventListener('abort', r)); };
+  const code = await runBatchHere({ here: {}, apiUrl: 'http://fake', apiKey: 'k', tag: 't', environmentName: 'e', runWorkerImpl, runBatchImpl: async () => 1, onSignal: () => {}, log: { log() {}, error() {} } });
+  assert.equal(code, 1);
+  assert.equal(deregistered, false);
+});
+
+test('runBatch: onWorker goes with the batch it starts', async () => {
+  let body = null;
+  const fetchImpl = async (url, opts) => {
+    if (opts?.method === 'POST') { body = JSON.parse(opts.body); return { ok: true, json: async () => ({ ok: true, batchId: 'b9', queued: ['s'], skipped: [] }) }; }
+    return { ok: true, json: async () => ({ ok: true, batch: { id: 'b9', status: 'completed' }, runs: [], skipped: [] }) };
+  };
+  await runBatch({ apiUrl: 'http://fake', tag: 'smoke', environmentName: 'S', pollIntervalMs: 1, fetchImpl, onWorker: 'w-9' });
+  assert.equal(body.onWorker, 'w-9');
+});
+
+test('runBatchHere: a key the server refuses ends the command at once and says which key it needs', async () => {
+  const said = []; const was = console.error; console.error = (m) => said.push(m);
+  try {
+    const code = await runBatchHere({ here: {}, apiUrl: 'http://fake', apiKey: 'k', tag: 't', environmentName: 'e', runWorkerImpl: async (o) => { assert.equal(o.loop.stopWhenRefused, true); throw Object.assign(new Error('Unauthorized'), { status: 401 }); }, runBatchImpl: async () => { throw new Error('must not start'); }, onSignal: () => {}, log: { log() {}, error() {} } });
+    assert.equal(code, 1);
+  } finally { console.error = was; }
+  assert.match(said[0], /did not accept the key.*kind "ci"/);
 });

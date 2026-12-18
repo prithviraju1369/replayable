@@ -1,4 +1,4 @@
-// The tests of a run plan's group go on in one browser on this computer, each from what the one
+// The tests of a batch plan's group go on in one browser on this computer, each from what the one
 // before it ended with, sessionStorage too, through the whole run loop (groupSession.js).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

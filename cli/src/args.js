@@ -11,15 +11,18 @@ export const EXIT = { ok: 0, failed: 1, usage: 2 };
 // The local server. `--api-url` or QA_API_URL point the runner at another server.
 export const DEFAULT_API_URL = 'http://localhost:5001';
 
+// The command's name as people type it: `replayable` from the npm package (bin/replayable.js says so),
+// `qa-runner` inside the Replayable repository and the desktop app.
+export const NAME = /^[a-z][a-z0-9-]{0,30}$/.test(process.env.QA_CLI_NAME || '') ? process.env.QA_CLI_NAME : 'qa-runner';
 export const COMMANDS = ['worker', 'run', 'run-batch', 'browsers'];
 
 // The browser engines `qa-runner browsers install` knows.
 export const BROWSERS = ['chromium', 'firefox', 'webkit'];
 
-const GENERAL = `qa-runner: run Replayable tests on this computer or in a build pipeline.
+const GENERAL = `${NAME}: run Replayable tests on this computer or in a build pipeline.
 
 Usage
-  qa-runner <command> [options]
+  ${NAME} <command> [options]
 
 Commands
   worker      Stay connected and run the tests your organization sends to this computer
@@ -29,7 +32,7 @@ Commands
 
 Options for every command
   --api-url <url>   The Replayable server (default ${DEFAULT_API_URL}, or QA_API_URL)
-  -h, --help        Show help; "qa-runner <command> --help" for one command
+  -h, --help        Show help; "${NAME} <command> --help" for one command
   -v, --version     Show the version
 
 Exit codes
@@ -39,10 +42,10 @@ Exit codes
 Keys are created in the dashboard under Settings → API keys.`;
 
 const HELP = {
-  worker: `qa-runner worker: stay connected and run the tests your organization sends to this computer.
+  worker: `${NAME} worker: stay connected and run the tests your organization sends to this computer.
 
 Usage
-  qa-runner worker --worker-key <key> [options]
+  ${NAME} worker --worker-key <key> [options]
 
 It registers this computer under "Where tests run" in the dashboard and takes the
 organization's test runs until you stop it (Ctrl+C).
@@ -59,19 +62,20 @@ Options
   --install-browsers      Download Firefox or WebKit the first time a test needs one
                           (a few hundred MB each on disk; or QA_INSTALL_BROWSERS=1).
                           Without it such a test is refused until you run
-                          "qa-runner browsers install"
+                          "${NAME} browsers install"
   --proxy <url>           Send the browser's traffic through a proxy, for example
                           http://user:password@host:8080 (or QA_PROXY_URL)
   --kind local|ci         How this runner is labelled in the dashboard (default local)
   --api-url <url>         The Replayable server (default ${DEFAULT_API_URL}, or QA_API_URL)`,
 
-  run: `qa-runner run: run one test on this computer and exit with its verdict.
+  run: `${NAME} run: run one test on this computer and exit with its verdict.
 
 Usage
-  qa-runner run <test id> --worker-key <key> [options]
-  qa-runner run --file <exported.json> [--test <title or number>] [--set NAME=value] [--headed] [--output <folder>]
+  ${NAME} run <test id> --worker-key <key> [options]
+  ${NAME} run --file <exported.json> [--test <title or number>] [--set NAME=value] [--headed] [--output <folder>]
 
 The test id is in the address of the test's page in the dashboard (/sessions/<test id>).
+A test with a dataset runs once for each of its rows; the command fails when any of them fails.
 With --file, the tests of an exported file run without contacting the server at all: every
 test of the file one after another, or the one --test names.
 
@@ -93,22 +97,29 @@ Exit codes
      every step with a known issue passed (the issue looks fixed)
   2  the command line was wrong`,
 
-  'run-batch': `qa-runner run-batch: start a batch of tests, wait for it and exit with its verdict.
+  'run-batch': `${NAME} run-batch: start a batch of tests, wait for it and exit with its verdict.
 
 Usage
-  qa-runner run-batch (--tag <tag> | --story <story>) --env <environment name> --api-key <key> [options]
-  qa-runner run-batch --saved <name> --api-key <key> [options]
+  ${NAME} run-batch (--tag <tag> | --story <story>) --env <environment name> --api-key <key> [options]
+  ${NAME} run-batch --plan <name> [--env <environment name>] --api-key <key> [options]
 
-The tests run where your organization's runs normally go (a connected computer, or the
-cloud on plans that include it); this command only starts the batch and waits.
+Without --here the tests run where your organization's runs normally go (a connected
+computer, or the cloud on plans that include it); this command only starts the batch and
+waits. With --here they run on this computer, two at a time (--parallel), and nowhere else: the
+build machine of your pipeline (it needs Chromium: npx playwright@1.62.1 install --with-deps chromium).
 
 Options
   --api-key <key>         A key of kind "ci" (or QA_CI_KEY)                       required
-  --tag <tag>             Every finished test with this tag                       one of the two
+  --tag <tag>             Every finished test with this tag                       one of the three
   --story <story>         Every finished test of this story                       is required
-  --env <name>            The environment whose variables the tests use           required
-  --saved <name>          A saved batch: its own tests, order and environment     (instead of the three above)
+  --plan <name>           A batch plan: its own tests, order and data               (also: --saved)
+  --env <name>            The environment to run in. Required with --tag and --story; with --plan
+                          the plan's own unless given (the plan's tab for that environment runs)
   --project-ids <a,b>     Only tests of these projects
+  --here                  Run the tests on this computer only (never another computer or the cloud)
+  --parallel <n>          With --here: tests at once on this computer, 1 to 8 (default 2, or QA_PARALLEL);
+                          a batch plan's group takes one and runs its tests in order
+  --evidence cloud|device With --here: keep screenshots online (default) or on this computer
   --junit <file>          Write the results there as JUnit XML (Zephyr, Xray, TestRail, CI servers)
   --timeout <minutes>     Give up after this long (default 60, or QA_BATCH_TIMEOUT_MINUTES)
   --api-url <url>         The Replayable server (default ${DEFAULT_API_URL}, or QA_API_URL)
@@ -118,23 +129,23 @@ Exit codes
   1  a run failed, nothing was started, or the batch did not finish in time
   2  the command line was wrong`,
 
-  browsers: `qa-runner browsers: show or install the browsers tests can run in on this computer.
+  browsers: `${NAME} browsers: show or install the browsers tests can run in on this computer.
 
 Usage
-  qa-runner browsers                             Show which browsers are installed
-  qa-runner browsers install <browser> [...]     Download one or more: chromium, firefox, webkit
+  ${NAME} browsers                             Show which browsers are installed
+  ${NAME} browsers install <browser> [...]     Download one or more: chromium, firefox, webkit
 
 Tests run in Chromium unless a run asks for Firefox or WebKit. Those two are downloaded
 only when you ask: each takes a few hundred MB on disk. They are Playwright's own builds,
 the same ones Replayable's cloud uses, on Mac, Windows and Linux alike. WebKit is the engine
 Safari is built on, not Safari itself.
 
-A running "qa-runner worker" notices a newly installed browser by itself; the dashboard
+A running "${NAME} worker" notices a newly installed browser by itself; the dashboard
 then offers it for runs on this computer.
 
 Examples
-  qa-runner browsers install firefox webkit
-  qa-runner browsers install chromium
+  ${NAME} browsers install firefox webkit
+  ${NAME} browsers install chromium
 
 Exit codes
   0  done      1  a download failed      2  the command line was wrong`,
@@ -205,10 +216,10 @@ export function resolve(argv, env = {}) {
     const rest = args.slice(1).filter(a => typeof a === 'string' && !a.startsWith('-'));
     // --json: one line `{"installed":[…]}` for the desktop app, which asks this way.
     if (rest.length === 0) return { kind: 'command', command: 'browsers-list', options: { json: hasFlag(args, '--json') } };
-    if (rest[0] !== 'install') return usage('browsers', `Unknown action "${rest[0]}": use "qa-runner browsers" or "qa-runner browsers install <browser>".`);
+    if (rest[0] !== 'install') return usage('browsers', `Unknown action "${rest[0]}": use "${NAME} browsers" or "${NAME} browsers install <browser>".`);
     const asked = [...new Set(rest.slice(1).map(b => b.toLowerCase()))];
     if (asked.length === 0) return usage('browsers', `Say which browser to install: ${BROWSERS.join(', ')}.`);
-    if (asked.includes('safari')) return usage('browsers', 'Safari itself cannot be installed. "webkit" is the engine Safari is built on: qa-runner browsers install webkit');
+    if (asked.includes('safari')) return usage('browsers', `Safari itself cannot be installed. "webkit" is the engine Safari is built on: ${NAME} browsers install webkit`);
     const unknown = asked.filter(b => !BROWSERS.includes(b));
     if (unknown.length) return usage('browsers', `Unknown browser "${unknown[0]}". Known: ${BROWSERS.join(', ')}.`);
     return { kind: 'command', command: 'browsers-install', options: { engines: asked } };
@@ -241,18 +252,26 @@ export function resolve(argv, env = {}) {
     const apiKey = getArg(args, '--api-key') || env.QA_CI_KEY || null;
     if (!apiKey) return usage('run-batch', 'No key given: pass --api-key or set QA_CI_KEY.');
     const tag = getArg(args, '--tag'), story = getArg(args, '--story'), environmentName = getArg(args, '--env');
-    const savedBatch = getArg(args, '--saved');
-    if (savedBatch && (tag || story || environmentName || getArg(args, '--project-ids'))) return usage('run-batch', 'A saved batch names its own tests and environment: give --saved alone, without --tag, --story, --env or --project-ids.');
+    const savedBatch = getArg(args, '--plan') || getArg(args, '--saved');
+    if (!savedBatch && args.some(a => /^--(plan|saved)(=|$)/.test(a))) return usage('run-batch', 'Give --plan the name of the batch plan, for example --plan "Checkout flow".');
+    if (savedBatch && (tag || story || getArg(args, '--project-ids'))) return usage('run-batch', 'A batch plan names its own tests: give --plan without --tag, --story or --project-ids.');
     if (!savedBatch && tag && story) return usage('run-batch', 'Give --tag or --story, not both.');
-    if (!savedBatch && !tag && !story) return usage('run-batch', 'Give --tag, --story or --saved to say which tests to run.');
+    if (!savedBatch && !tag && !story) return usage('run-batch', 'Give --tag, --story or --plan to say which tests to run.');
     if (!savedBatch && !environmentName) return usage('run-batch', 'Give --env with the name of the environment to run against.');
     // Asked for and without a name: never left out silently, a build would be green without its results.
     const asksJunit = args.some(a => a === '--junit' || a.startsWith('--junit=')), junit = getArg(args, '--junit');
     if (asksJunit && (!junit || !junit.trim() || junit.startsWith('--'))) return usage('run-batch', 'Give --junit the name of the file to write, for example --junit results.xml.');
     const projectIdsArg = getArg(args, '--project-ids');
     const timeoutMinutes = Number(getArg(args, '--timeout') || env.QA_BATCH_TIMEOUT_MINUTES) || null;
+    const here = hasFlag(args, '--here');
+    const parallelArg = getArg(args, '--parallel') ?? env.QA_PARALLEL;
+    const parallel = parallelArg == null || parallelArg === '' ? 2 : Number(parallelArg);
+    if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) return usage('run-batch', `--parallel must be a whole number from 1 to 8, not "${parallelArg}".`);
+    const evidence = getArg(args, '--evidence') || env.QA_EVIDENCE || 'cloud';
+    if (!['device', 'cloud'].includes(evidence)) return usage('run-batch', `--evidence must be device or cloud, not "${evidence}".`);
     return { kind: 'command', command: 'run-batch', options: {
       apiUrl, apiKey, tag, story, environmentName, ...(savedBatch ? { savedBatch } : {}),
+      ...(here ? { here: { evidence, headed, proxyUrl: env.QA_PROXY_URL || null, parallel } } : {}),
       pollIntervalMs: Number(getArg(args, '--poll-interval')) || 2000,
       timeoutMinutes,
       ...(junit ? { junit } : {}),

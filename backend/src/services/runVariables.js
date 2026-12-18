@@ -10,7 +10,7 @@ import * as datasetService from './datasetService.js';
 import * as sessionSecrets from './sessionSecrets.js';
 import { scopeVariables } from './runService.js';
 import { layerSources, SOURCE } from '../lib/browserRunSecrets.js';
-import { rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep } from '../lib/variables.js';
+import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep } from '../lib/variables.js';
 import { generateValues, namesToMake, madeUpProblem, madeForReader, runTimezone, isGeneratedName } from '../lib/generatedValues.js';
 import { NAME_RULE, KINDS, SECRET_KINDS, makeValue, newRunId, namesInTemplate, fillTemplate, isReservedForRuns } from '../lib/placeholderFormat.js';
 import { cycleProblem, takeCounter } from './dynamicPlaceholderService.js';
@@ -77,6 +77,19 @@ export function unresolvedMessage(missing, { environmentUsed = false } = {}) {
   return parts.join(' ');
 }
 
+// {{USERNAME}) and {{{{DAY}}}} are no variable to a run: it would type those letters, or look for
+// them, and may even pass. Refused when the name is one this run knows (a page whose own text is
+// tested may be given "{{FIRST_NAME" on purpose); braces written twice are never meant.
+async function wronglyWritten(actions, variables, sessionId) {
+  const found = variablesWrittenWrong(actions);
+  if (!found.length) return found;
+  const remembered = new Set((actions || []).flatMap(a => rememberedByStep(a)));
+  const unsure = found.filter(w => !w.doubled && !Object.prototype.hasOwnProperty.call(variables, w.name) && !remembered.has(w.name) && !isGeneratedName(w.name));
+  const own = new Set(unsure.length && sessionId ? ((await deps.placeholdersFor(sessionId, [...new Set(unsure.map(w => w.name))])) || []).map(r => r.name) : []);
+  return found.filter(w => !unsure.includes(w) || own.has(w.name));
+}
+const wrongMessage = (wrong) => wrong.slice(0, 5).map(w => `Step ${w.step} has a variable that is not written right: ${w.text}. Write it as {{${w.name}}}.`).join(' ');
+
 // Everything a run needs before it is dispatched, for single runs, batches, browser runs
 // and dataset runs alike: the variables (all layers), the step addresses moved to the
 // environment's BASE_URL, and a refusal naming every placeholder that no layer defines
@@ -108,6 +121,8 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const secretCondition = secretConditionRefusal(rewritten.actions, sources);
   if (secretCondition) throw secretCondition;
   const forSteps = stepVariables(variables);
+  const wrong = await wronglyWritten(rewritten.actions, forSteps, sessionId);
+  if (wrong.length) throw Object.assign(unresolved(wrongMessage(wrong)), { variables: wrong.map(w => ({ name: w.name, steps: [w.step] })) });
   const missing = unresolvedVariables(rewritten.actions, forSteps);
   if (missing.length) {
     throw Object.assign(unresolved(unresolvedMessage(missing, { environmentUsed: !!environmentId })), { variables: missing });

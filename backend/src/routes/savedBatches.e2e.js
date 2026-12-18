@@ -77,7 +77,7 @@ test('what may be saved: tests of this workspace, each once, a unique name', asy
   const theirs = await newTest(B, 'Theirs', [step(1, 'navigate')]);
   assert.equal((await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Other', lines: [[theirs]] } })).status, 404);
   assert.equal((await api(`/saved-batches/${made.data.savedBatch.id}`, { token: B.token })).status, 404, 'another workspace does not see it');
-  // A test with data may be first in a line: it is marked, and runs once there (run plans, part 4).
+  // A test with data may be first in a line: it is marked, and runs once there (batch plans, part 4).
   const ds = (await api('/datasets', { method: 'POST', token: A.token, body: { name: 'Rows', columns: [{ name: 'ITEM' }] } })).data.dataset;
   await query('UPDATE sessions SET default_dataset_id = $2 WHERE id = $1', [ships, ds.id]);
   const rowsFirst = await api('/saved-batches', { method: 'POST', token: A.token, body: { name: 'Rows first', lines: [[ships, pays]] } });

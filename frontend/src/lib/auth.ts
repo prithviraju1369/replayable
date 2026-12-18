@@ -3,6 +3,7 @@
 import { apiFetch, setAuthToken, clearAuthToken, getAuthToken } from './api';
 import type { AuthSession, Member, Invitation, ApiKey, Org } from '../types';
 import { desktop } from './desktop';
+import { cameFrom } from './cameFrom';
 
 export const fetchAuthConfig = () => apiFetch<{ cloudEgress?: string[]; emailVerification?: 'required' | 'optional' | 'off'; sso?: boolean; access?: 'invite' | 'open' }>('/auth/config', { auth: false });
 export const requestPasswordReset = (email: string) => apiFetch<{ message: string }>('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }), auth: false });
@@ -10,10 +11,10 @@ export const resetPassword = (token: string, password: string) => apiFetch<{ ema
 export const verifyEmail = (token: string) => apiFetch<{ email: string }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }), auth: false });
 export const resendVerification = () => apiFetch<{ sent: boolean; throttled?: boolean; alreadyVerified?: boolean }>('/auth/verify-email/resend', { method: 'POST' });
 export const register = (body: { email: string; password: string; name?: string; orgName?: string }) =>
-  apiFetch<AuthSession>('/auth/register', { method: 'POST', body: JSON.stringify(body), auth: false });
+  apiFetch<AuthSession>('/auth/register', { method: 'POST', body: JSON.stringify({ ...body, source: cameFrom() }), auth: false });
 export const login = (body: { email: string; password: string }) =>
   apiFetch<AuthSession>('/auth/login', { method: 'POST', body: JSON.stringify(body), auth: false });
-export const fetchMe = () => apiFetch<AuthSession & { type: string; staff?: boolean; access?: 'pending' | 'declined'; accessNote?: string | null }>('/auth/me');
+export const fetchMe = () => apiFetch<AuthSession & { type: string; staff?: boolean; access?: 'pending' | 'declined'; accessNote?: string | null; accessHeard?: { from: string; detail: string | null } | null }>('/auth/me');
 // A person about their own account (review round three, D5): their name, their password, and asking for the account to be deleted.
 export const updateProfile = (name: string) => apiFetch<{ user: AuthSession['user'] }>('/auth/profile', { method: 'PUT', body: JSON.stringify({ name }) });
 /** Answers with a new session for this browser; every other session of the person is over. */

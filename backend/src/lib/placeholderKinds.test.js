@@ -222,7 +222,7 @@ test('text: words, or exactly so many characters, in each style', () => {
     for (const count of [1, 2, 3, 7, 11, 64, 255, 5000]) assert.equal(chars(text({ mode: 'characters', count, style })), count, `${style} ${count}`);
     assert.equal(text({ mode: 'words', count: 6, style }).trim().split(/\s+/).length, 6, style);
   }
-  assert.match(text({ mode: 'words', count: 4 }), /^[A-Z][a-z]+( [a-z]+){3}\.$/);
+  assert.match(text({ mode: 'words', count: 4 }), /^[A-Z][a-z]*( [a-z]+){3}\.$/); // "a" may come first: "A talk river over."
   assert.match(text({ mode: 'characters', count: 30 }), /^[A-Z][a-z ]{28}[a-z]$/);
   assert.match(text({ mode: 'characters', count: 20, style: 'letters' }), /^[A-Za-z]{20}$/);
   assert.match(text({ mode: 'characters', count: 20, style: 'letters_digits' }), /^[A-Za-z0-9]{20}$/);

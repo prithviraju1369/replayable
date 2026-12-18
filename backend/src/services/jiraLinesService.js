@@ -160,7 +160,7 @@ export async function linesOf(orgId) {
   try {
     const { rows: [m] } = await query('SELECT m.role, u.access_status FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND m.user_id = $2', [orgId, s.lines_by]);
     if (!m || !jira.mayChoose(m.role)) { stopped = 'NOT_ADMIN'; return 0; }
-    if (inviteOnly() && m.access_status !== 'approved' && (await settle(s.lines_by)) !== 'approved') { stopped = 'NO_ACCESS'; return 0; }
+    if (m.access_status === 'declined' || (inviteOnly() && m.access_status !== 'approved' && (await settle(s.lines_by)) !== 'approved')) { stopped = 'NO_ACCESS'; return 0; }
     const page = closing ? { stories: [], tests: [], days: RESULT_DAYS } : await getTraceability(orgId);
     const { rows: had } = await query('SELECT kind, story_key, sent, tried, failed, failed_at, final FROM jira_lines WHERE org_id = $1', [orgId]);
     const id = (kind, key) => `${kind} ${key}`, by = new Map(had.map(h => [id(h.kind, h.story_key), h])), dayAgo = Date.now() - 24 * 60 * 60_000;

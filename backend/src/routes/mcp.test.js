@@ -128,7 +128,7 @@ test('the OpenAPI document lists every operation and no undeclared body field', 
   for (const methods of Object.values(doc.paths)) for (const op of Object.values(methods)) { n += 1; assert.ok(op.operationId && op.responses); }
   assert.equal(n, OPERATIONS.length);
   const run = doc.paths['/sessions/{sessionId}/run'].post;
-  assert.deepEqual(Object.keys(run.requestBody.content['application/json'].schema.properties), ['execution', 'environmentId', 'device', 'datasets']);
+  assert.deepEqual(Object.keys(run.requestBody.content['application/json'].schema.properties), ['execution', 'environmentId', 'device', 'datasets', 'rows']);
   assert.equal(doc.paths['/runs/batch'].post.requestBody.required, true);
 });
 

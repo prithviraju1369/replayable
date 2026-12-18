@@ -2,13 +2,27 @@ import { useEffect, useState } from 'react';
 import { BrandMark, BRAND_NAME } from '../ui/Brand';
 import { apiFetch } from '../lib/api';
 import { signOut } from '../lib/auth';
-import { Button, Textarea } from '../ui';
+import { Button, Input, Select, Textarea } from '../ui';
+
+// "How did you hear about Replayable?" (owner 2026-12-16); the keys are the server's (backend lib/signupSource.js HEARD).
+const HEARD: [string, string, string][] = [
+  ['search', 'A search engine', 'Which words did you search for?'],
+  ['ai', 'An AI assistant (ChatGPT, Claude, …)', 'Which one?'],
+  ['linkedin', 'LinkedIn', ''],
+  ['producthunt', 'Product Hunt', ''],
+  ['friend', 'A friend or colleague', ''],
+  ['community', 'A community or forum', 'Which one?'],
+  ['other', 'Somewhere else', 'Where?'],
+];
 
 // Invite only: what a person sees, on every page, until an administrator has let them in.
 // The server refuses everything else too (backend middleware/access.js). It asks again by
 // itself, so the page continues where it was as soon as the account is approved.
-export function AccessGate({ email, access, note, onCheck }: { email?: string; access: 'pending' | 'declined'; note: string | null; onCheck: () => Promise<void> }) {
+export function AccessGate({ email, access, note, heard, onCheck }: { email?: string; access: 'pending' | 'declined'; note: string | null; heard?: { from: string; detail: string | null } | null; onCheck: () => Promise<void> }) {
   const [text, setText] = useState(note || '');
+  const [from, setFrom] = useState(heard?.from || '');
+  const [detail, setDetail] = useState(heard?.detail || '');
+  const ask = HEARD.find(h => h[0] === from)?.[2];
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
   useEffect(() => {
@@ -21,7 +35,7 @@ export function AccessGate({ email, access, note, onCheck }: { email?: string; a
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setSaid('');
-    try { await apiFetch('/auth/access-note', { method: 'PUT', body: JSON.stringify({ note: text }) }); setSaid('Sent. Thank you.'); }
+    try { await apiFetch('/auth/access-note', { method: 'PUT', body: JSON.stringify({ note: text, heardFrom: from || null, heardDetail: ask ? detail : null }) }); setSaid('Sent. Thank you.'); }
     catch (err: any) { setSaid(err.message || 'That did not work. Try again.'); }
     finally { setBusy(false); }
   }
@@ -38,10 +52,16 @@ export function AccessGate({ email, access, note, onCheck }: { email?: string; a
           <>
             <p className="text-sm text-muted">{BRAND_NAME} is invite only for now. We look at each new account and email <strong className="text-ink break-all">{email}</strong> as soon as you can start. You can close this page.</p>
             <form onSubmit={save} className="space-y-2">
-              <label className="block text-sm text-ink" htmlFor="access-note">What would you like to test? <span className="text-subtle">(optional)</span></label>
+              <label className="block text-sm text-ink" htmlFor="access-heard">How did you hear about {BRAND_NAME}? <span className="text-subtle">(optional)</span></label>
+              <Select id="access-heard" value={from} onChange={e => setFrom(e.target.value)} data-testid="access-heard">
+                <option value="">Choose one</option>
+                {HEARD.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </Select>
+              {ask && <Input aria-label={ask} placeholder={ask} maxLength={120} value={detail} onChange={e => setDetail(e.target.value)} />}
+              <label className="block text-sm text-ink pt-1" htmlFor="access-note">What would you like to test? <span className="text-subtle">(optional)</span></label>
               <Textarea id="access-note" rows={3} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder="For example: the sign-up and checkout of our web shop" />
               <div className="flex items-center gap-3">
-                <Button type="submit" variant="secondary" size="sm" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send'}</Button>
+                <Button type="submit" variant="secondary" size="sm" disabled={busy || (!text.trim() && !from)}>{busy ? 'Sending…' : 'Send'}</Button>
                 {said && <span className="text-xs text-muted" role="status">{said}</span>}
               </div>
             </form>

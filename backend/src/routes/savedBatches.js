@@ -56,12 +56,21 @@ router.put('/:id', async (req, res) => {
     res.json({ ok: true, savedBatch: b });
   } catch (err) { send(res, err); }
 });
+// A tab for another environment: a copy of the plan (or tab) `:id` as it is now, changed on its own.
+router.post('/:id/environments', async (req, res) => {
+  try {
+    const b = await svc.addEnvironment(await orgOf(req), req.params.id, req.body?.environmentId, userOf(req));
+    if (!b) return res.status(404).json({ ok: false, error: 'Saved batch not found' });
+    await audit.record(req, { action: 'saved_batch.changed', target: { type: 'saved_batch', id: b.parent_id, name: b.name } }).catch(() => {});
+    res.status(201).json({ ok: true, savedBatch: b });
+  } catch (err) { send(res, err); }
+});
 // A plan for a Jira sprint or version follows it when a person reads it again (as them).
 router.post('/:id/read-jira', async (req, res) => {
   try {
     const orgId = await orgOf(req);
     const b = await svc.get(orgId, req.params.id);
-    if (!b || b.selection.kind !== 'jira') return res.status(404).json({ ok: false, error: 'There is no run plan for a Jira sprint or version with that id' });
+    if (!b || b.selection.kind !== 'jira') return res.status(404).json({ ok: false, error: 'There is no batch plan for a Jira sprint or version with that id' });
     const scope = await jiraScope(req, { [b.selection.of]: b.selection.id });
     res.json({ ok: true, savedBatch: await svc.update(orgId, b.id, { jiraStories: scope.stories }) });
   } catch (err) { send(res, err); }
@@ -71,7 +80,7 @@ router.delete('/:id', async (req, res) => {
     const orgId = await orgOf(req);
     const b = await svc.get(orgId, req.params.id);
     if (!b || !(await svc.remove(orgId, req.params.id))) return res.status(404).json({ ok: false, error: 'Saved batch not found' });
-    await audit.record(req, { action: 'saved_batch.deleted', target: { type: 'saved_batch', id: b.id, name: b.name } }).catch(() => {});
+    await audit.record(req, { action: b.parent_id ? 'saved_batch.changed' : 'saved_batch.deleted', target: { type: 'saved_batch', id: b.id, name: b.name } }).catch(() => {});
     res.json({ ok: true });
   } catch (err) { send(res, err); }
 });

@@ -5,6 +5,7 @@
 // - PasteFromRecordingDrawer: steps picked from another recorded test, no clipboard needed.
 // - RecordIntoDialog: the recorder records in a tab and inserts each step at the gap
 //   (QA_RECORD_INTO on the page bridge), or the way to install / connect it first.
+import { Picker, FindBox, matches } from '../ui/Picker';
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardPaste, History, X, Loader2, CircleDot, ArrowLeft, Info } from 'lucide-react';
 import { decodeSteps, clipboardLabel, canBeOnlyIfShown, rowToInsertAction, ClipboardError, type DecodedSteps, type ClipboardStep } from '../lib/stepClipboard';
@@ -169,6 +170,7 @@ export function PasteFromRecordingDrawer({ projectId, currentSessionId, afterSeq
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [project, setProject] = useState(projectId);
   const [tests, setTests] = useState<Session[] | null>(null);
+  const [findTest, setFindTest] = useState('');
   const [picked, setPicked] = useState<Session | null>(null);
   const [steps, setSteps] = useState<Action[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -182,7 +184,7 @@ export function PasteFromRecordingDrawer({ projectId, currentSessionId, afterSeq
     fetchSessions(project).then(d => {
       if (!alive) return;
       const when = (s: any) => new Date(s.completed_at || s.created_at || 0).getTime();
-      setTests((d.sessions || []).filter((s: any) => s.id !== currentSessionId && s.status === 'completed' && (s.action_count ?? 1) > 0).sort((a: any, b: any) => when(b) - when(a)).slice(0, 25));
+      setTests((d.sessions || []).filter((s: any) => s.id !== currentSessionId && s.status === 'completed' && (s.action_count ?? 1) > 0).sort((a: any, b: any) => when(b) - when(a)));
     }).catch(e => { if (alive) { setTests([]); setError(e?.message || 'Could not load the tests'); } });
     return () => { alive = false; };
   }, [project, currentSessionId]);
@@ -220,17 +222,17 @@ export function PasteFromRecordingDrawer({ projectId, currentSessionId, afterSeq
           <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
             {projects.length > 1 && (
               <Field label="Project">
-                <Select value={project} onChange={e => setProject(e.target.value)} className="w-full text-sm">
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </Select>
+                <Picker value={project} onChange={setProject} label="Project" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
               </Field>
             )}
-            <div className="text-xs font-medium text-muted">Recently recorded</div>
+            <div className="flex items-center gap-2"><span className="text-xs font-medium text-muted">Recently recorded</span>
+              <FindBox value={findTest} onChange={setFindTest} count={tests?.length || 0} placeholder="Find a test" className="ml-auto w-52 max-w-full" /></div>
             {tests === null ? <p className="text-sm text-muted">Loading…</p>
               : tests.length === 0 ? <p className="text-sm text-muted">No other recorded test in this project yet.</p>
               : (
                 <ul className="space-y-1">
-                  {tests.map(s => (
+                  {!tests.some(s => matches({ value: s.id, label: s.title || '' }, findTest)) && <li className="text-sm text-muted">Nothing matches what you typed.</li>}
+                  {tests.filter(s => matches({ value: s.id, label: s.title || '' }, findTest)).slice(0, 25).map(s => (
                     <li key={s.id}>
                       <button type="button" onClick={() => open(s)} className="w-full text-left rounded-md border border-line px-3 py-2 hover:bg-raised hover:border-line-strong focus-visible:ring-2 focus-visible:ring-brand-300 outline-none">
                         <div className="text-sm font-medium text-ink truncate">{s.title}</div>

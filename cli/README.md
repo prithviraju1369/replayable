@@ -22,12 +22,12 @@ The command-line runner is part of this repository (`cli/`). Install the reposit
 It needs Node.js 20 or later.
 
 ```bash
-npx playwright install chromium         # the browser tests run in (once per machine)
 npx qa-runner --help
+npx playwright@1.62.1 install chromium         # the browser tests run in (once per machine)
 ```
 
-On a fresh Linux machine use `npx playwright install --with-deps chromium`, which also
-installs the system libraries the browser needs.
+On a fresh Linux machine (most build machines) use `npx playwright@1.62.1 install --with-deps chromium`,
+which also installs the system libraries the browser needs.
 
 ## Keys
 
@@ -130,9 +130,10 @@ qa-runner run-batch --tag smoke --env Staging --api-key qa_ci_…
 ```
 
 Starts a batch of every finished test with the tag (or `--story <story>`), waits, and
-prints each run's result. The tests run where your organization's runs normally go: a
-connected computer, or Replayable's cloud on plans that include it. This command does
-not run them itself, so the machine it runs on needs no browser.
+prints each run's result. Without `--here` the tests run where your organization's runs
+normally go: a connected computer, or Replayable's cloud on plans that include it, and the
+machine it runs on needs no browser. With `--here` they run on this machine only (see
+"Build pipelines" below).
 
 | Option | Meaning |
 | --- | --- |
@@ -140,6 +141,9 @@ not run them itself, so the machine it runs on needs no browser.
 | `--tag <tag>` / `--story <story>` | Which tests. One of the two is required, not both |
 | `--env <name>` | Required: the environment whose variables the tests use |
 | `--project-ids <a,b>` | Only tests of these projects |
+| `--here` | Run the tests on this machine only, one after another: never another computer or the cloud |
+| `--parallel <n>` | With `--here`: tests at once on this machine, 1 to 8 (default 2, or `QA_PARALLEL`), like Playwright's `--workers`. A batch plan's group takes one and runs its tests in order in one browser |
+| `--evidence cloud\|device` | With `--here`: screenshots online (default) or on this machine |
 | `--junit <file>` | Write the results there as JUnit XML, which Zephyr, Xray, TestRail and most CI servers read. If that cannot be done the command fails |
 | `--timeout <minutes>` | Give up after this long. Default 60 (or `QA_BATCH_TIMEOUT_MINUTES`) |
 | `--api-url <url>` | Another Replayable server |
@@ -210,44 +214,135 @@ with a known fault, which the summary names.
 
 `worker` does not exit by itself. While the server is unreachable it keeps retrying.
 
-## GitHub Actions
+## Build pipelines: run the tests on the pipeline's own machine
 
-Run one test on every push, on GitHub's own machine:
+`run-batch --here` runs every test of a tag (or story, or batch plan) on the machine the pipeline
+step runs on, two at a time (`--parallel <n>`, like Playwright's `--workers`), and on no other
+computer and never in Replayable's cloud. A batch plan's group takes one of those places and runs
+its tests there in order, in one browser; groups and the tests outside groups run side by side. It
+waits, writes the JUnit file and exits with the verdict, so the step fails when a test fails.
+It needs a `ci` key (Settings → API keys), kept in the pipeline's secrets as `QA_CI_KEY`.
+
+```bash
+npx playwright@1.62.1 install --with-deps chromium
+npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+```
+
+While it runs, the machine is listed under **Where tests run** as "<machine> pipeline …", and it
+leaves that list when the batch has ended. If the pipeline is stopped half way, the test in
+progress is handed back and the tests that did not run are skipped with that reason. The runs'
+screenshots are kept online (`--evidence device` keeps them on the machine, which usually
+disappears with the pipeline). Without `--here`, the same command starts the batch and waits
+while the tests run where your workspace's runs normally go.
+
+A machine in a data centre may be refused by a site's bot protection (see "Good to know");
+a site on your private network is reached when the pipeline's machine is inside it.
+
+### GitHub Actions
 
 ```yaml
 name: Replayable
 on: [push]
-
 jobs:
-  checkout-test:
+  e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       # Check out the Replayable repository and run `npm install` at its root (see "Install").
-      - run: npx playwright install --with-deps chromium
-      - run: npx qa-runner run "$TEST_ID" --env Staging
-        env:
-          TEST_ID: ${{ vars.REPLAYABLE_TEST_ID }}
-          QA_WORKER_KEY: ${{ secrets.REPLAYABLE_KEY }}
-```
-
-Store the key as a repository secret (`REPLAYABLE_KEY`) and the test id as a variable.
-The step fails the job when the test fails; the log ends with the link to the report.
-A fuller workflow, run by hand with a choice of test, tag or story, is in `examples/github-actions.yml`.
-
-Run everything tagged `smoke` instead, where your organization's runs normally go:
-
-```yaml
-      # (the runner package installed as above)
-      - run: npx qa-runner run-batch --tag smoke --env Staging --timeout 30
+      - run: npx playwright@1.62.1 install --with-deps chromium
+      - run: npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
         env:
           QA_CI_KEY: ${{ secrets.REPLAYABLE_CI_KEY }}
 ```
 
-GitHub's machines cannot reach a site on your private network. For such a site, keep a
-`worker` running on a computer inside that network and use `run-batch` from the pipeline.
+### Jenkins (declarative pipeline)
+
+```groovy
+pipeline {
+  agent { docker { image 'mcr.microsoft.com/playwright:v1.62.1-noble' } }
+  environment { QA_CI_KEY = credentials('replayable-ci-key') }
+  stages {
+    stage('E2E') {
+      steps { sh 'npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml' }
+    }
+  }
+  post { always { junit 'results.xml' } }
+}
+```
+
+The Playwright image already has the browser and its libraries; on an agent without it, add
+`npx playwright@1.62.1 install --with-deps chromium` first.
+A fuller workflow, run by hand with a choice of test, tag or story, is in `examples/github-actions.yml`.
+
+### Harness
+
+```yaml
+- step:
+    type: Run
+    name: e2e
+    identifier: e2e
+    spec:
+      shell: Bash
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+      envVariables:
+        QA_CI_KEY: <+secrets.getValue("replayable")>
+      command: npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+      reports:
+        type: JUnit
+        spec:
+          paths:
+            - results.xml
+```
+
+### GitLab CI
+
+```yaml
+e2e:
+  image: mcr.microsoft.com/playwright:v1.62.1-noble
+  script:
+    - npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+  artifacts:
+    when: always
+    reports:
+      junit: results.xml
+```
+
+`QA_CI_KEY` is a masked CI/CD variable of the project.
+
+### A batch plan, its data and its environments
+
+A batch plan (dashboard, **Batches**) holds which tests run, in which groups, and with which data.
+Start it by its name; it runs in its own environment, or in the one you give:
+
+```bash
+npx qa-runner run-batch --here --plan "Hotel search" --junit results.xml
+npx qa-runner run-batch --here --plan "Hotel search" --env UAT03 --junit results.xml
+```
+
+When the plan has a tab for that environment, the tab's tests, order and data run. An environment
+without a tab uses the first tab's, on its own website address.
+
+The data is chosen in the dashboard, not on the command line. A group or test with a dataset runs
+once for each of its rows, and every result names its row, here and in the JUnit file:
+
+```
+  Search a city [Cities · London] (Hotel site): completed
+  Search a city [Cities · Paris] (Hotel site): failed — …
+```
+
+A test of a group can also have a row of its own, and can stand in the group twice with different rows.
+Its results then read `Search a city [Cities: London]` and `Search a city [Cities: Paris]`.
+
+More than 200 rows for one test or group are refused before anything starts.
+A chosen row that was deleted since stops the plan before it starts, with the name of the test.
+
+### One test
+
+`npx qa-runner run <test id> --env Staging` runs one test on the machine (the test id is in the
+address of its page, `/sessions/<test id>`), with `QA_CI_KEY` or a `worker` key. A test with a
+dataset runs once for each row, one after another; the command fails when any of them fails.
 
 ## Good to know
 
@@ -255,5 +350,5 @@ GitHub's machines cannot reach a site on your private network. For such a site, 
   browser. The run says so plainly. The supported way through is a bypass header from the
   site's own team, set on the environment in the dashboard.
 - A test that uses `{{NAME}}` values needs them defined: on the environment you pass
-  with `--env`, or recorded with the test.
+  with `--env`, in the dataset the test runs with, or recorded with the test.
 - `qa-runner <command> --help` prints the options of one command.

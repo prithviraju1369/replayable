@@ -40,6 +40,8 @@ const CLI_PACKAGE = '@replayable/cli';
 // owner's decision). Until it is, the page says how to get the runner instead of showing a
 // command that cannot work. Flip this when it is published.
 const CLI_PUBLISHED = false;
+// The command as it is run from a checkout of this repository (see cli/README.md).
+const CLI_COMMAND = 'npx qa-runner';
 const CLI_DEFAULT_SERVER = 'http://localhost:3000';
 
 export function Workers() {
@@ -102,8 +104,11 @@ export function Workers() {
               <li>Create a key for a runner on a computer under Settings → API keys (choose <strong>Runs tests on a computer (runner)</strong> in the list there). It is shown once.</li>
               <li>On that computer, start the runner with the key:</li>
             </ol>
-            <pre className="bg-card border border-line rounded px-3 py-2 text-xs overflow-x-auto">{`npx --package ${CLI_PACKAGE} qa-runner worker --worker-key qa_worker_…${apiUrl === CLI_DEFAULT_SERVER ? '' : ` --api-url ${apiUrl}`}`}</pre>
-            <p className="text-xs text-muted">It stays running and takes your workspace's runs. Its screenshots are kept online. <code>npx --package {CLI_PACKAGE} qa-runner --help</code> lists everything, including running one test in a build pipeline.</p>
+            <pre className="bg-card border border-line rounded px-3 py-2 text-xs overflow-x-auto">{`${CLI_COMMAND} worker --worker-key qa_worker_…${apiUrl === CLI_DEFAULT_SERVER ? '' : ` --api-url ${apiUrl}`}`}</pre>
+            <p className="text-xs text-muted">It stays running and takes your workspace's runs. Its screenshots are kept online.</p>
+            <p className="text-muted">In a build pipeline (Jenkins, GitHub Actions, GitLab, Harness), run the tests on the pipeline's own machine with a pipeline key (<strong>Pipeline key</strong> under Settings → API keys) in <code>QA_CI_KEY</code>:</p>
+            <pre className="bg-card border border-line rounded px-3 py-2 text-xs overflow-x-auto">{`npx playwright@1.62.1 install --with-deps chromium\n${CLI_COMMAND} run-batch --here --tag smoke --env Staging --junit results.xml${apiUrl === CLI_DEFAULT_SERVER ? '' : ` --api-url ${apiUrl}`}`}</pre>
+            <p className="text-xs text-muted">The tests run there two at a time (<code>--parallel</code> changes that), never on another computer, and the step fails when a test fails. <code>{CLI_COMMAND} --help</code> lists everything.</p>
           </div>
         )}
       </div>}

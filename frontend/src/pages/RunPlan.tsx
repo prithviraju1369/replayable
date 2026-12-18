@@ -1,17 +1,22 @@
-// A run plan on its own page (owner 2026-12-14: "UI is looking bad … flow is completely unclear").
+// A batch plan on its own page (owner 2026-12-14: "UI is looking bad … flow is completely unclear").
 // Two parts, top to bottom: the groups (tests in order, in one browser) and the tests on their own.
 // Tests are put in a group by ticking them in the order they run. Every change is saved at once
 // (no draft): what you see is what runs, here, in CI and on schedules.
+// A plan may have a tab per environment (owner 2026-12-16): each tab is a copy of the whole plan, on
+// this same page at its own address, and is changed on its own.
+import { Picker, PickMany, FindBox, matches } from '../ui/Picker';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus, Repeat, CopyPlus, Trash2, X } from 'lucide-react';
 import { Page, PageHeader, usePageTitle, Button, IconButton, Field, Input, Select, Callout, Badge, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
-import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type DeviceProfile, type LocalEngine } from '../lib/api';
+import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, addPlanEnvironment, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type OwnRow, fetchDatasetRows, type DeviceProfile, type LocalEngine , apiFetch } from '../lib/api';
 import { EntryEditor } from '../components/TestDataList';
-import { isGroup, planIsEmpty, usePlanStarter, follows, planTests } from '../components/RunPlans';
+import { CopyButton, Prompt } from '../components/fromCode/parts';
+import { shellWord } from '../lib/shellWord';
+import { isGroup, planIsEmpty, usePlanStarter, follows, planTests, planPath, tabName } from '../components/RunPlans';
 import { engineName, engineNames, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
 import { useJira } from '../lib/jira';
@@ -23,34 +28,44 @@ import type { Environment } from '../types';
 const BLOCK = new Set(['block-start', 'block-end', 'condition']);
 type Choice = 'once' | 'each';
 type Dataset = { id: string; name: string; row_count: number };
-type Pickable = { id: string; title: string; helper?: boolean; project?: string };
+type Pickable = { id: string; title: string; helper?: boolean; project?: string; /** Where it is already: adding it here leaves it there too. */ note?: string };
 
 export function RunPlan() {
   const { planId = '' } = useParams();
   const [plan, setPlan] = useState<SavedBatch | null>(null);
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [loadError, setLoadError] = useState('');
-  usePageTitle(plan?.name || 'Run plan');
+  usePageTitle(plan?.name || 'Batch plan');
+  // The tab that is open now: an answer about another tab (a change saved just before the tab was
+  // switched) must not bring that tab back.
+  const open = useRef(planId);
+  open.current = planId;
+  const show = (p: SavedBatch) => { if (p.id === open.current) setPlan(p); };
   const load = () => {
     setLoadError('');
     fetchSavedBatch(planId).then(d => {
-      setPlan(d.savedBatch);
+      show(d.savedBatch);
       // A sprint's or version's stories, read again as the person who opens the plan (quietly: the last reading stays when Jira cannot be asked).
-      if (d.savedBatch.selection.kind === 'jira') readJiraForPlan(planId).then(r => setPlan(r.savedBatch), () => {});
-    }).catch((err: any) => setLoadError(err?.status === 404 ? 'This run plan does not exist. It may have been deleted.' : err?.message || 'The run plan could not be read'));
+      if (d.savedBatch.selection.kind === 'jira') readJiraForPlan(planId).then(r => show(r.savedBatch), () => {});
+    }).catch((err: any) => planId === open.current && setLoadError(err?.status === 404 ? 'This batch plan does not exist. It may have been deleted.' : err?.message || 'The batch plan could not be read'));
     fetchEnvironments().then(d => setEnvironments(d.environments)).catch(() => {});
   };
   useEffect(load, [planId]);
 
   if (loadError) return (
     <Page width="narrow">
-      <PageHeader title="Run plan" breadcrumb={<Link to="/batches" className="hover:underline">Batches</Link>} />
+      <PageHeader title="Batch plan" breadcrumb={<Link to="/batches" className="hover:underline">Batches</Link>} />
       <Callout tone="danger">{loadError} <button type="button" className="underline" onClick={load}>Try again</button> · <Link to="/batches" className="underline">Back to Batches</Link></Callout>
     </Page>
   );
   if (!plan) return <Page width="narrow"><p className="text-sm text-muted">Loading…</p></Page>;
-  return <PlanEditor key={plan.id} plan={plan} environments={environments} onSaved={setPlan} />;
+  return <PlanEditor key={plan.id} plan={plan} environments={environments} onSaved={show} />;
 }
+
+/** A test at its place in a line, with the dataset row it has there. */
+type Place = { id: string; row: OwnRow | null };
+type NamedRow = OwnRow & { dataset: string | null; name: string | null };
+const place = (id: string): Place => ({ id, row: null });
 
 function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environments: Environment[]; onSaved: (p: SavedBatch) => void }) {
   const { projects } = useApp();
@@ -70,6 +85,9 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   // Which list of tests to tick is open: for a new group, for a group (its place), or for the plan itself.
   const [picking, setPicking] = useState<'new' | 'plan' | number | null>(null);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
+  // How many tests one batch may have on this workspace's plan (null = no limit, or not known: the server decides).
+  const [batchLimit, setBatchLimit] = useState<number | null>(null);
+  useEffect(() => { apiFetch<{ entitlements: { caps: { batchSize?: number | null } } }>('/orgs/current/entitlements').then(r => setBatchLimit(r.entitlements.caps.batchSize ?? null)).catch(() => {}); }, []);
   useEffect(() => setName(plan.name), [plan.name]);
   useEffect(() => { fetchDatasets().then(r => setDatasets(r.datasets)).catch(() => {}); }, []);
 
@@ -92,20 +110,21 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     } finally { if (mine === seq.current) setSaving(false); }
   }
   // A removed test leaves the plan with the next change (the server refuses an id that is no test).
-  const lines = plan.tests.map(l => l.filter(t => !t.gone).map(t => t.id));
+  // A test may stand in groups several times, each place with a dataset row of its own.
+  const lines: Place[][] = plan.tests.map(l => l.filter(t => !t.gone).map(t => ({ id: t.id, row: t.row ? { datasetId: t.row.datasetId, rowId: t.row.rowId } : null })));
   const names = lines.map((_, i) => plan.group_names[i] ?? '');
   // Each line keeps its name, its helper choices and its copies by place.
-  const saveLines = (l: string[][], n: string[], h: Record<string, Choice>[] = plan.group_helpers || [], c: PlanCopy[][] = plan.group_copies || []) => {
+  const saveLines = (l: Place[][], n: string[], h: Record<string, Choice>[] = plan.group_helpers || [], c: PlanCopy[][] = plan.group_copies || []) => {
     // Lines that became empty go, with their names, choices and copies.
     const keep = l.map((x, i) => [x, n[i] ?? '', h[i] || {}, c[i] || []] as const).filter(([x]) => x.length);
-    return save({ lines: keep.map(([x]) => [...x]), groupNames: keep.map(([, nm]) => nm), groupHelpers: keep.map(([, , hc]) => hc), groupCopies: keep.map(([, , , cc]) => cc) });
+    return save({ lines: keep.map(([x]) => x.map(p => p.id)), groupRows: keep.map(([x]) => x.map(p => p.row)), groupNames: keep.map(([, nm]) => nm), groupHelpers: keep.map(([, , hc]) => hc), groupCopies: keep.map(([, , , cc]) => cc) });
   };
   const groupIdx = plan.tests.map((_, i) => i).filter(i => isGroup(plan, i));
   const groupName = (gi: number) => names[gi] || `Group ${groupIdx.indexOf(gi) + 1}`;
   const looseTests: SavedBatchTest[] = found ? plan.loose : plan.tests.filter((_, i) => !isGroup(plan, i)).map(l => l[0]).filter(Boolean);
-  const used = new Set([...lines.flat(), ...(found ? plan.loose.map(t => t.id) : [])]);
+  const used = new Set([...lines.flat().map(p => p.id), ...(found ? plan.loose.map(t => t.id) : [])]);
   // A test on its own that goes into a group leaves its own line (a tag's are in no line at all).
-  const without = (ids: string[]) => lines.map((x, i) => (!isGroup(plan, i) ? x.filter(id => !ids.includes(id)) : x));
+  const without = (ids: string[]) => lines.map((x, i) => (!isGroup(plan, i) ? x.filter(p => !ids.includes(p.id)) : x));
 
   function setGroupCopies(gi: number, next: PlanCopy[]) {
     const c = lines.map((_, i) => (i === gi ? next : (plan.group_copies || [])[i] || []));
@@ -130,30 +149,53 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     [l[ti], l[to]] = [l[to], l[ti]];
     saveLines(lines.map((x, i) => i === gi ? l : x), names);
   }
-  // Out of its group: a tag's test runs on its own again; a picked test gets a line of its own.
-  function takeOut(gi: number, id: string) {
-    const l = lines.map((x, i) => i === gi ? x.filter(t => t !== id) : x);
-    if (!found) return saveLines([...l, [id]], [...names, '']);
+  // Out of its group: a tag's test runs on its own again; a picked test gets a line of its own. One that
+  // stands in a group somewhere else too only leaves this place.
+  const elsewhere = (l: Place[][], id: string) => l.some(x => x.some(p => p.id === id));
+  function takeOut(gi: number, ti: number) {
+    const id = lines[gi][ti].id;
+    const l = lines.map((x, i) => i === gi ? x.filter((_, j) => j !== ti) : x);
+    if (!found && !elsewhere(l, id)) return saveLines([...l, [place(id)]], [...names, '']);
     return saveLines(l, names);
+  }
+  // The same test once more, right after this place: it goes on where this one ends.
+  function repeat(gi: number, ti: number) {
+    return saveLines(lines.map((x, i) => i === gi ? [...x.slice(0, ti + 1), place(x[ti].id), ...x.slice(ti + 1)] : x), names);
+  }
+  function setOwnRow(gi: number, ti: number, named: NamedRow | null) {
+    const row = named && { datasetId: named.datasetId, rowId: named.rowId };
+    // Shown at once: a second choice made before the answer must not be built on the plan without this one.
+    onSaved({ ...plan, tests: plan.tests.map((l, i) => (i === gi ? l.map((t, j) => (j === ti ? { ...t, row: named || undefined } : t)) : l)) });
+    return saveLines(lines.map((x, i) => i === gi ? x.map((p, j) => (j === ti ? { ...p, row } : p)) : x), names);
+  }
+  // A second group with the same tests, order, helper choices and data, changed on its own from here on.
+  function copyGroup(gi: number) {
+    const old = groupName(gi);
+    let n = 2; while (names.some(x => x.toLowerCase() === `${old} ${n}`.toLowerCase())) n++;
+    const name = `${old.slice(0, 76)} ${n}`;
+    const after = <T,>(list: T[], one: T) => [...list.slice(0, gi + 1), one, ...list.slice(gi + 1)];
+    const h = lines.map((_, i) => (plan.group_helpers || [])[i] || {}), c = lines.map((_, i) => (plan.group_copies || [])[i] || []);
+    const data = c[gi].map(x => (x.name.startsWith(`${old} · `) ? { ...x, name: `${name} · ${x.name.slice(old.length + 3)}`.slice(0, 100) } : x));
+    saveLines(after(lines, lines[gi]), after(names, name), after(h, h[gi]), after(c, data)).then(ok => { if (ok) toast.success(`Added “${name}”, a copy of “${old}”`); });
   }
   function addTo(gi: number, ids: string[]) {
     const l = without(ids);
-    l[gi] = [...l[gi], ...ids];
+    l[gi] = [...l[gi], ...ids.map(place)];
     saveLines(l, names);
   }
   function newGroup(ids: string[]) {
     let n = groupIdx.length + 1;
     while (names.some(x => x.toLowerCase() === `group ${n}`)) n++;
-    saveLines([...without(ids), ids], [...names, `Group ${n}`]);
+    saveLines([...without(ids), ids.map(place)], [...names, `Group ${n}`]);
   }
   async function removeGroup(gi: number) {
-    const count = lines[gi].length;
-    const stay = found ? `Its ${count === 1 ? 'test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `Its ${count === 1 ? 'test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
-    if (!(await confirm({ title: `Remove the group “${groupName(gi)}”?`, message: `${stay} Its helper choices and its copies with other data go with it.`, confirmLabel: 'Remove the group', danger: true }))) return;
-    const freed = lines[gi];
     const l = lines.map((x, i) => i === gi ? [] : x);
+    // Those in no other group run on their own again.
+    const freed = [...new Set(lines[gi].map(p => p.id))].filter(id => !elsewhere(l, id)), count = freed.length;
+    const stay = !count ? 'Its tests stay in the other groups.' : found ? `${count === 1 ? 'One test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `${count === 1 ? 'One test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
+    if (!(await confirm({ title: `Remove the group “${groupName(gi)}”?`, message: `${stay} What you set for this group (its data, and how often a shared helper runs) goes with it. The datasets themselves stay.`, confirmLabel: 'Remove the group', danger: true }))) return;
     if (found) return saveLines(l, names);
-    return saveLines([...l, ...freed.map(id => [id])], [...names, ...freed.map(() => '')]);
+    return saveLines([...l, ...freed.map(id => [place(id)])], [...names, ...freed.map(() => '')]);
   }
   function toggleStep(testId: string, stepId: string) {
     const now = new Set(plan.left_out?.[testId] || []);
@@ -165,24 +207,45 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     save({ leftOut: next });
   }
   const run = () => starter.run(plan);
+  const mainTab = plan.tabs.find(t => t.main)!;
+  const tabbed = plan.tabs.length > 1;
+  const here = plan.environment_name || (plan.parent_id ? null : 'as recorded');
+  // A tab whose environment was deleted cannot run until another one is chosen for it.
+  const noEnvironment = !!plan.parent_id && !plan.environment_id;
   async function removePlan() {
-    if (!(await confirm({ title: `Delete the run plan “${plan.name}”?`, message: 'Its tests stay. Results of earlier runs stay under Past batches.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await deleteSavedBatch(plan.id); toast.success('The run plan is deleted'); navigate('/batches'); }
+    const copies = plan.tabs.filter(t => !t.main).map(tabName);
+    if (!(await confirm({ title: `Delete the batch plan “${plan.name}”?`, message: `${copies.length ? `The whole plan goes, with its ${copies.length === 1 ? 'tab' : 'tabs'} for ${copies.join(', ')}. ` : ''}Its tests stay. Results of earlier runs stay under Past batches.`, confirmLabel: 'Delete', danger: true }))) return;
+    try { await deleteSavedBatch(mainTab.id); toast.success('The batch plan is deleted'); navigate('/batches'); }
     catch (err: any) { toast.error(err.message || 'It could not be deleted'); }
   }
 
   // What can be ticked: the tests on their own, and for a plan of picked tests also the project's other tests.
   const looseNow: Pickable[] = looseTests.filter(t => !t.gone).map(t => ({ id: t.id, title: t.title || 'A test', helper: !!t.helper, project: projects.length > 1 ? t.project : undefined }));
   const fromProject: Pickable[] = found ? [] : (projectTests || []).filter(t => !used.has(t.id)).map(t => ({ id: t.id, title: t.title, helper: !!t.helper }));
+  // A test may stand in several groups: those in another group can be ticked too (more of it in the same group is "Repeat").
+  const inGroups = (except: number | null): Pickable[] => {
+    const here = new Set(except == null ? [] : lines[except].map(p => p.id)), out = new Map<string, Pickable>();
+    for (const gi of groupIdx) for (const t of plan.tests[gi]) if (!t.gone && !t.untagged && !here.has(t.id) && !out.has(t.id)) out.set(t.id, { id: t.id, title: t.title || 'A test', helper: !!t.helper, project: projects.length > 1 ? t.project : undefined, note: `also in “${groupName(gi)}”` });
+    return [...out.values()];
+  };
   const projectChoice = !found && projects.length > 1 ? (
     <Field label="Show tests of the project" className="mb-2">
-      <Select value={projectId} onChange={e => setProjectId(e.target.value)} className="w-full text-sm sm:max-w-sm">
-        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </Select>
+      <Picker value={projectId} onChange={setProjectId} label="Show tests of the project" className="sm:!max-w-sm" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
     </Field>
   ) : null;
-  const nothingToTick = found ? `All of ${theTests} are in a group already. Take a test out of its group to use it here.` : 'This project has no other test. Record one first.';
+  const nothingToTick = found ? `All of ${theTests} are in this plan already.` : 'This project has no other test. Record one first.';
 
+  // How many tests one start runs, its data included, when that can be said from here (the rows of a
+  // dataset kept on a test itself are not known on this page).
+  const rowsIn = (cs: PlanCopy[]) => cs.filter(c => plan.parent_id || !c.environmentIds || (!!plan.environment_id && c.environmentIds.includes(plan.environment_id)))
+    .reduce((sum, c) => sum + (c.rowIds ? c.rowIds.length : datasets.find(d => d.id === c.datasetId)?.row_count || 0), 0);
+  const timesOf = (cs: PlanCopy[]) => { const r = rowsIn(cs); return r ? r + (cs.some(c => c.alsoPlain) ? 1 : 0) : 1; };
+  const units = [
+    ...groupIdx.map(gi => { const cs = (plan.group_copies || [])[gi] || [], l = plan.tests[gi].filter(t => !t.gone && !t.untagged), r = rowsIn(cs); return { tests: l.length, times: timesOf(cs), rows: r, known: !l[l.length - 1]?.data || !!l[l.length - 1]?.row || (r > 0 && !cs.some(c => c.alsoPlain)) }; }),
+    ...looseTests.filter(t => !t.helper && !t.gone).map(t => { const cs = (plan.test_copies || {})[t.id] || [], r = rowsIn(cs); return { tests: 1, times: timesOf(cs), rows: r, known: !t.data || (r > 0 && !cs.some(c => c.alsoPlain)) }; }),
+  ];
+  const inAll = units.reduce((sum, u) => sum + u.tests * u.times, 0) * Math.max(1, plan.engines?.length || 1);
+  const withRows = units.some(u => u.rows > 0);
   const groups = groupIdx.length;
   const alone = looseTests.filter(t => !t.helper && !t.gone).length;
   const starts = groups + alone;
@@ -192,43 +255,40 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
       <PageHeader
         breadcrumb={<Link to="/batches" className="hover:underline">Batches</Link>}
         title={renaming ? (
-          <Input autoFocus value={name} onChange={e => setName(e.target.value)} aria-label="Name of the run plan" className="h-10 text-xl font-semibold max-w-md"
+          <Input autoFocus value={name} onChange={e => setName(e.target.value)} aria-label="Name of the batch plan" className="h-10 text-xl font-semibold max-w-md"
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setName(plan.name); setRenaming(false); } }}
             onBlur={() => { setRenaming(false); if (name.trim() && name !== plan.name) save({ name: name.trim() }); else setName(plan.name); }} />
         ) : (
-          <span className="inline-flex items-center gap-1.5">{plan.name}<IconButton size="sm" label="Rename the run plan" onClick={() => setRenaming(true)}><Pencil /></IconButton></span>
+          <span className="inline-flex items-center gap-1.5">{plan.name}<IconButton size="sm" label="Rename the batch plan" onClick={() => setRenaming(true)}><Pencil /></IconButton></span>
         )}
-        meta={<span data-testid="run-plan-for">Run plan for {theTests}{found ? '. Tests that match later join by themselves.' : ''}</span>}
+        meta={<span data-testid="run-plan-for">Batch plan for {theTests}{found ? '. Tests that match later join by themselves.' : ''}</span>}
         actions={<>
           <span className="text-xs text-muted" aria-live="polite" data-testid="run-plan-saved">{saving ? 'Saving…' : 'Every change is saved'}</span>
-          <Button onClick={run} disabled={starting || planIsEmpty(plan)}><Play aria-hidden /> {starting ? 'Starting…' : 'Run this plan'}</Button>
+          <Button onClick={run} disabled={starting || planIsEmpty(plan) || noEnvironment}><Play aria-hidden /> {starting ? 'Starting…' : !tabbed || noEnvironment ? 'Run this plan' : here === 'as recorded' ? 'Run as recorded' : `Run in ${here}`}</Button>
         </>}
       />
       <div data-testid="run-plan-view">
+        <EnvironmentTabs plan={plan} environments={environments} />
         {error && <Callout tone="danger" className="mb-4">{error}</Callout>}
 
         <p className="mb-5 px-4 py-3 rounded-md bg-raised text-sm text-ink" data-testid="run-plan-how">
           {starts === 0 ? 'This plan has no test yet.' : <>
             When this plan runs, <strong className="font-semibold">{groups > 0 && `${groups} ${groups === 1 ? 'group' : 'groups'}`}{groups > 0 && alone > 0 && ' and '}{alone > 0 && `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`}</strong> {starts === 1 ? 'starts, in its own browser.' : 'start at the same time, each in its own browser.'}
             {groups > 0 && ' A group runs its tests one after another in the same browser.'}
+            {withRows && ' What has a dataset runs once for each of its rows.'}
             {(plan.engines?.length || 0) > 1 && ` All of it runs once in each of ${engineNames(plan.engines!)}.`}
+            {inAll > 1 && <> That is {units.every(u => u.known) ? '' : 'at least '}<strong className="font-semibold">{inAll} {inAll === 1 ? 'test run' : 'test runs'}</strong> in all.</>}
           </>}
         </p>
+        {batchLimit != null && inAll > batchLimit && (
+          <Callout tone="warning" className="mb-5">This cannot start as it is: your workspace’s plan runs up to {batchLimit} tests in one batch, and this would be {inAll}. Choose fewer rows or tests, or <Link to="/plan" className="underline">see the plans</Link>.</Callout>
+        )}
 
         {found && projects.length > 1 && (
           <section aria-label="Projects" className="mb-5 px-4 py-3 border border-line rounded-md bg-card" data-testid="run-plan-projects">
-            <span className="block text-xs font-medium text-muted mb-1.5">Only tests of these projects (none ticked = every project)</span>
-            <div className="flex flex-wrap gap-1.5">
-              {projects.map(pr => {
-                const on = (plan.project_ids || []).includes(pr.id);
-                return (
-                  <button key={pr.id} type="button" aria-pressed={on} onClick={() => save({ projectIds: on ? (plan.project_ids || []).filter(x => x !== pr.id) : [...(plan.project_ids || []), pr.id] })}
-                    className={cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border cursor-pointer', on ? 'bg-brand-100 text-brand-700 border-brand-300' : 'bg-raised text-muted border-line')}>
-                    {on && <Check className="w-3 h-3" aria-hidden />}{pr.name}
-                  </button>
-                );
-              })}
-            </div>
+            <span className="block text-xs font-medium text-muted mb-1.5">Only tests of these projects (none ticked = every project){tabbed && '. The same in every tab.'}</span>
+            <PickMany label="Projects of the plan" items={projects.map(pr => ({ value: pr.id, label: pr.name }))} chosen={plan.project_ids || []}
+              onToggle={id => { const ids = plan.project_ids || []; save({ projectIds: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] }); }} />
           </section>
         )}
 
@@ -244,7 +304,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
 
           {picking === 'new' && (
             <TestPicker title="New group" hint="Tick the tests in the order they should run. You can change the order later."
-              min={2} confirmLabel={n => `Make a group of ${n} tests`} tests={[...looseNow.filter(t => !t.helper), ...fromProject.filter(t => !t.helper)]}
+              min={2} confirmLabel={n => `Make a group of ${n} tests`} tests={[...looseNow.filter(t => !t.helper), ...fromProject.filter(t => !t.helper), ...inGroups(null).filter(t => !t.helper)]}
               extra={projectChoice} empty={nothingToTick} onCancel={() => setPicking(null)} onConfirm={ids => { setPicking(null); newGroup(ids); }} />
           )}
 
@@ -257,17 +317,17 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
 
           <div className="space-y-4">
             {groupIdx.map((gi, n) => (
-              <GroupCard key={lines[gi][0] || gi} plan={plan} gi={gi} name={groupName(gi)} number={n + 1} datasets={datasets} environments={environments}
+              <GroupCard key={`${lines[gi][0]?.id || gi}:${groupIdx.slice(0, n).filter(x => lines[x][0]?.id === lines[gi][0]?.id).length}`} plan={plan} gi={gi} name={groupName(gi)} number={n + 1} datasets={datasets} environments={environments}
                 onRename={v => {
                   const old = groupName(gi);
                   const c = lines.map((_, i) => ((plan.group_copies || [])[i] || []).map(x => (i === gi && x.name.startsWith(`${old} · `) ? { ...x, name: `${v} · ${x.name.slice(old.length + 3)}`.slice(0, 100) } : x)));
                   saveLines(lines, names.map((x, i) => i === gi ? v : x), plan.group_helpers || [], c);
                 }}
-                onRemove={() => removeGroup(gi)} onMove={(ti, by) => move(gi, ti, by)} onTakeOut={id => takeOut(gi, id)} onToggleStep={toggleStep}
+                onRemove={() => removeGroup(gi)} onMove={(ti, by) => move(gi, ti, by)} onTakeOut={ti => takeOut(gi, ti)} onRepeat={ti => repeat(gi, ti)} onOwnRow={(ti, row) => setOwnRow(gi, ti, row)} onCopyGroup={() => copyGroup(gi)} onToggleStep={toggleStep}
                 onChooseHelper={(hid, c) => chooseHelper(gi, hid, c)} onCopies={next => setGroupCopies(gi, next)}
                 picker={picking === gi ? (
                   <TestPicker title={`Add tests to “${groupName(gi)}”`} hint="They are added at the end of the group, in the order you tick them. Move them with the arrows afterwards."
-                    confirmLabel={k => `Add ${k} ${k === 1 ? 'test' : 'tests'}`} tests={[...looseNow, ...fromProject]} extra={projectChoice} empty={nothingToTick}
+                    confirmLabel={k => `Add ${k} ${k === 1 ? 'test' : 'tests'}`} tests={[...looseNow, ...fromProject, ...inGroups(gi)]} extra={projectChoice} empty={nothingToTick}
                     onCancel={() => setPicking(null)} onConfirm={ids => { setPicking(null); addTo(gi, ids); }} />
                 ) : null}
                 onAdd={() => setPicking(gi)} />
@@ -285,7 +345,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           {picking === 'plan' && (
             <TestPicker title="Add tests to the plan" hint="They run on their own until you put them in a group."
               confirmLabel={k => `Add ${k} ${k === 1 ? 'test' : 'tests'}`} tests={fromProject} extra={projectChoice} empty={nothingToTick}
-              onCancel={() => setPicking(null)} onConfirm={ids => { setPicking(null); saveLines([...lines, ...ids.map(id => [id])], [...names, ...ids.map(() => '')]); }} />
+              onCancel={() => setPicking(null)} onConfirm={ids => { setPicking(null); saveLines([...lines, ...ids.map(id => [place(id)])], [...names, ...ids.map(() => '')]); }} />
           )}
           {looseTests.length === 0 ? (
             <p className="px-4 py-4 border border-dashed border-line-strong rounded-md text-sm text-muted">{found ? (planIsEmpty(plan) ? `None yet: there are no ${theTests.replace(/^(the|every) /, '')} now. They join this plan by themselves when there are.` : 'None: every test of this plan is in a group.') : 'None.'}</p>
@@ -293,7 +353,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
             <ul className="border border-line rounded-md bg-card divide-y divide-line">
               {looseTests.map(t => (
                 <TestLine key={t.id} test={t} first leftOut={plan.left_out?.[t.id] || []} onToggle={toggleStep}
-                  copies={<Copies of={t.title || 'This test'} what="test" copies={(plan.test_copies || {})[t.id] || []} datasets={datasets} environments={environments} onChange={next => setTestCopies(t.id, next)} />}
+                  copies={<Copies plan={plan} of={t.title || 'This test'} what="test" copies={(plan.test_copies || {})[t.id] || []} datasets={datasets} environments={environments} onChange={next => setTestCopies(t.id, next)} />}
                   copyCount={((plan.test_copies || {})[t.id] || []).length}
                   actions={<>
                     {!t.gone && groupIdx.length > 0 && (
@@ -303,7 +363,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
                         {groupIdx.map(gi => <option key={gi} value={gi}>{groupName(gi)}</option>)}
                       </Select>
                     )}
-                    {!found && <IconButton size="sm" label={`Remove ${t.title || 'this test'} from the plan`} onClick={() => saveLines(lines.map(x => x.filter(id => id !== t.id)), names)}><X /></IconButton>}
+                    {!found && <IconButton size="sm" label={`Remove ${t.title || 'this test'} from the plan`} onClick={() => saveLines(lines.map(x => x.filter(p => p.id !== t.id)), names)}><X /></IconButton>}
                   </>} />
               ))}
             </ul>
@@ -311,7 +371,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
         </section>
 
         <div className="pt-4 border-t border-line">
-          <Button size="sm" variant="ghost" onClick={removePlan}><Trash2 className="w-3.5 h-3.5" aria-hidden /> Delete this run plan</Button>
+          <Button size="sm" variant="ghost" onClick={removePlan}><Trash2 className="w-3.5 h-3.5" aria-hidden /> Delete this batch plan</Button>
         </div>
       </div>
       {starter.dialog}
@@ -354,8 +414,11 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Environment" hint="The website address the tests open, such as Staging.">
           <Select value={plan.environment_id || ''} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm" aria-label="Environment">
-            <option value="">As recorded (each test where it was recorded)</option>
-            {environments.map(env => <option key={env.id} value={env.id}>{env.name}</option>)}
+            {!plan.parent_id ? <option value="">As recorded (each test where it was recorded)</option> : !plan.environment_id && <option value="" disabled>Choose an environment…</option>}
+            {environments.map(env => {
+              const taken = plan.tabs.some(t => t.id !== plan.id && t.environment_id === env.id);
+              return <option key={env.id} value={env.id} disabled={taken}>{env.name}{taken ? ' (has its own tab)' : ''}</option>;
+            })}
           </Select>
         </Field>
         <Field label={DEVICE_LABEL} hint="As recorded: each test runs at the screen size it was recorded at.">
@@ -394,27 +457,35 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
           {jira?.you?.connected && <> <button type="button" className="underline" disabled={reading} onClick={readAgain}>{reading ? 'Reading…' : 'Read again now'}</button></>}
         </p>
       )}
-      <p className="text-xs text-muted mt-3 pt-3 border-t border-line" data-testid="run-plan-elsewhere">
+      <div className="mt-3 pt-3 border-t border-line" data-testid="run-plan-pipeline">
+        <p className="text-xs font-medium text-ink mb-1">From your pipeline, on the pipeline’s own machine</p>
+        <Prompt>{`npx qa-runner run-batch --here --plan ${shellWord(plan.name)}${plan.parent_id && plan.environment_name ? ` --env ${shellWord(plan.environment_name)}` : ''} --junit results.xml`}</Prompt>
+        <p className="text-xs text-muted mt-1">Run it from a checkout of the Replayable repository (after npm install at its root). That machine needs Node.js 20 and the test browser (npx playwright@1.62.1 install --with-deps chromium), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.</p>
+      </div>
+      <p className="text-xs text-muted mt-3" data-testid="run-plan-elsewhere">
         {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}”{only} started from your pipeline, the command line or a schedule runs by this plan.</>
           : sel.kind === 'story' ? <>A batch of the story “{sel.story}”{only} started from your pipeline or the command line runs by this plan.</>
           : sel.kind === 'all' ? (plan.project_names?.length === 1 ? <>“Run all” on the page of the project {plan.project_names[0]}, and a batch of all its tests started from your pipeline, run by this plan.</>
             : <>A batch of all tests of {plan.project_names?.length ? 'these projects' : 'every project'} started from your pipeline or the command line runs by this plan.</>)
-          : <>Your pipeline, the command line and schedules start this plan by its name.</>} An environment, device or browsers named there are used instead of these.
+          : <>Your pipeline, the command line and schedules start this plan by its name.</>} {plan.tabs.length > 1 ? 'When an environment is named there, its tab runs; for a schedule, choose the tab on Where tests run. An environment without a tab uses the tests and data of the first tab, on its own website address. A device or browsers named there are used instead of these.' : 'An environment, device or browsers named there are used instead of these.'}
       </p>
     </section>
   );
 }
 
-// One group: its tests in order, how its shared helpers run, and its copies with other data.
-function GroupCard({ plan, gi, name, number, datasets, environments, picker, onRename, onRemove, onMove, onTakeOut, onToggleStep, onChooseHelper, onCopies, onAdd }: {
+// One group: its tests in order, how its shared helpers run, and its data.
+function GroupCard({ plan, gi, name, number, datasets, environments, picker, onRename, onRemove, onMove, onTakeOut, onRepeat, onOwnRow, onCopyGroup, onToggleStep, onChooseHelper, onCopies, onAdd }: {
   plan: SavedBatch; gi: number; name: string; number: number; datasets: Dataset[]; environments: Environment[]; picker: ReactNode;
-  onRename: (v: string) => void; onRemove: () => void; onMove: (ti: number, by: number) => void; onTakeOut: (id: string) => void; onToggleStep: (testId: string, stepId: string) => void;
+  onRename: (v: string) => void; onRemove: () => void; onMove: (ti: number, by: number) => void; onTakeOut: (ti: number) => void; onRepeat: (ti: number) => Promise<boolean>; onOwnRow: (ti: number, row: NamedRow | null) => void; onCopyGroup: () => void; onToggleStep: (testId: string, stepId: string) => void;
   onChooseHelper: (helperId: string, c: Choice) => void; onCopies: (next: PlanCopy[]) => void; onAdd: () => void;
 }) {
   const tests = plan.tests[gi];
   const copies = (plan.group_copies || [])[gi] || [];
   const [dataOpen, setDataOpen] = useState(copies.length > 0);
   const chosen = (plan.group_helpers || [])[gi] || {};
+  // The place whose data opens by itself: the one just added by "Repeat".
+  const [openAt, setOpenAt] = useState<number | null>(null);
+  const times = (ti: number) => tests.slice(0, ti + 1).filter(t => t.id === tests[ti].id).length;
   // For the test at `ti`: the helpers chosen "once" that an earlier test of the group already ran.
   const ranBefore = (ti: number) => {
     const m = new Map<string, string>();
@@ -432,19 +503,22 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
 
       <ol className="divide-y divide-line">
         {tests.map((t, ti) => (
-          <TestLine key={t.id} test={t} n={ti + 1} first={ti === 0} leftOut={plan.left_out?.[t.id] || []} onToggle={onToggleStep} ranBefore={ranBefore(ti)}
-            dataNote={t.data ? (ti < tests.length - 1 ? 'Has a data list, but only the last test of a group runs once per row. This one runs once.' : 'Runs once for each row of its data list.') : null}
+          <TestLine key={`${t.id}:${times(ti)}`} places={plan.tests.flat().filter(x => x.id === t.id).length} test={t} n={ti + 1} first={ti === 0} leftOut={plan.left_out?.[t.id] || []} onToggle={onToggleStep} ranBefore={ranBefore(ti)}
+            dataNote={t.data && !t.row ? copies.length > 0 && !copies.some(c => c.alsoPlain) ? 'Has a dataset of its own. Here it uses the row of the group’s dataset.' : (ti < tests.length - 1 ? 'Has a data list, but only the last test of a group runs once per row. This one runs once.' : 'Runs once for each row of its data list.') : null}
+            own={{ row: t.row || null, again: times(ti) > 1, groupData: copies.length > 0, datasets, openNow: openAt === ti, onChange: row => onOwnRow(ti, row) }}
             actions={<>
-              <IconButton size="sm" label={`Move ${t.title} up`} disabled={ti === 0} onClick={() => onMove(ti, -1)}><ChevronUp /></IconButton>
-              <IconButton size="sm" label={`Move ${t.title} down`} disabled={ti === tests.length - 1} onClick={() => onMove(ti, 1)}><ChevronDown /></IconButton>
-              <Button size="sm" variant="ghost" aria-label={`Take ${t.title} out of the group`} title="It stays in the plan and runs on its own" onClick={() => onTakeOut(t.id)}>Take out</Button>
+              <Button size="sm" variant="ghost" aria-label={`Run ${t.title} once more after this`} title="Adds the same test again right after this one, for example with another row of data" onClick={() => { setOpenAt(null); onRepeat(ti).then(ok => { if (ok) setOpenAt(ti + 1); }); }}><Repeat className="w-3.5 h-3.5" aria-hidden /> Repeat</Button>
+              <IconButton size="sm" label={`Move ${t.title} up`} disabled={ti === 0} onClick={() => { setOpenAt(null); onMove(ti, -1); }}><ChevronUp /></IconButton>
+              <IconButton size="sm" label={`Move ${t.title} down`} disabled={ti === tests.length - 1} onClick={() => { setOpenAt(null); onMove(ti, 1); }}><ChevronDown /></IconButton>
+              <Button size="sm" variant="ghost" aria-label={`Take ${t.title} out of the group`} title={tests.filter(x => x.id === t.id).length > 1 ? 'The test stays in its other places' : 'It stays in the plan and runs on its own'} onClick={() => { setOpenAt(null); onTakeOut(ti); }}>Take out</Button>
             </>} />
         ))}
       </ol>
 
       <div className="px-4 py-2.5 border-t border-line flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onAdd}><Plus className="w-3.5 h-3.5" aria-hidden /> Add tests</Button>
-        <Button size="sm" variant="ghost" aria-expanded={dataOpen} onClick={() => setDataOpen(!dataOpen)}><Database className="w-3.5 h-3.5" aria-hidden /> Run again with other data{copies.length > 0 && ` (${copies.length})`}</Button>
+        <Button size="sm" variant="ghost" aria-expanded={dataOpen} onClick={() => setDataOpen(!dataOpen)}><Database className="w-3.5 h-3.5" aria-hidden /> Run the group with data{copies.length > 0 && ` (${copies.length})`}</Button>
+        <Button size="sm" variant="ghost" onClick={onCopyGroup} title="Adds a second group with the same tests, to give it other data"><CopyPlus className="w-3.5 h-3.5" aria-hidden /> Copy this group</Button>
       </div>
       {picker && <div className="px-4 pb-3">{picker}</div>}
 
@@ -452,9 +526,12 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
 
       {dataOpen && (
         <div className="px-4 py-3 border-t border-line">
-          <h3 className="text-xs font-semibold text-ink">Copies of this group with other data</h3>
-          <p className="text-xs text-muted mt-0.5 mb-2">The group still runs once as it is. Each copy runs the whole group again, once for each row of a dataset, with the same tests, order and steps.</p>
-          <Copies of={name} what="group" copies={copies} datasets={datasets} environments={environments} onChange={onCopies} />
+          <h3 className="text-xs font-semibold text-ink">Data for this group</h3>
+          <p className="text-xs text-muted mt-0.5 mb-2">With a dataset, the whole group runs once for each row, every time in a fresh browser. Without one it runs once, as it is.</p>
+          {copies.length > 0 && tests.some(t => t.row && !t.row.gone) && (
+            <Callout tone="info" className="mb-2">{[...new Set(tests.filter(t => t.row && !t.row.gone).map(t => `“${t.title}” always uses ${t.row!.dataset}: ${t.row!.name}`))].join('; ')}. The rows below are for the other tests. To use them there too, open “Data” on that test and choose “The group’s data”.</Callout>
+          )}
+          <Copies plan={plan} of={name} what="group" copies={copies} datasets={datasets} environments={environments} onChange={onCopies} />
         </div>
       )}
     </div>
@@ -462,11 +539,13 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
 }
 
 // A test of the plan. "Steps" opens its steps to tick: an unticked step is left out in this plan only.
-function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCount = 0, dataNote, ranBefore }: { test: SavedBatchTest; n?: number; first: boolean; leftOut: string[]; onToggle: (testId: string, stepId: string) => void; actions: ReactNode; copies?: ReactNode; copyCount?: number; dataNote?: string | null; /** Helpers chosen "once" that an earlier test of the group runs: helper id → that test's title. */ ranBefore?: Map<string, string> }) {
+function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCount = 0, dataNote, ranBefore, own, places = 1 }: { test: SavedBatchTest; n?: number; first: boolean; leftOut: string[]; onToggle: (testId: string, stepId: string) => void; actions: ReactNode; /** How often the test is in the plan. */ places?: number; /** In a group: the dataset row of its own this test has at this place. */ own?: { row: SavedBatchTest['row'] | null; again: boolean; groupData: boolean; datasets: Dataset[]; openNow: boolean; onChange: (row: NamedRow | null) => void }; copies?: ReactNode; copyCount?: number; dataNote?: string | null; /** Helpers chosen "once" that an earlier test of the group runs: helper id → that test's title. */ ranBefore?: Map<string, string> }) {
   const hasCopies = copyCount > 0;
   const showProject = useApp().projects.length > 1;
   const [open, setOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(!!hasCopies);
+  const [ownOpen, setOwnOpen] = useState(false);
+  useEffect(() => { if (own?.openNow) setOwnOpen(true); }, [own?.openNow]);
   const [steps, setSteps] = useState<any[] | null>(null);
   useEffect(() => { if (open && !steps) fetchSession(test.id).then(d => setSteps(d.actions || []), () => setSteps([])); }, [open]);
   const out = new Set(leftOut);
@@ -482,6 +561,7 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
             <span className="truncate">{title}</span>
             {showProject && test.project && <span className="text-xs text-muted">{test.project}</span>}
             {test.helper && <Badge tone="neutral">Helper</Badge>}
+            {own?.row && <Badge tone={own.row.gone ? 'danger' : 'info'}>{own.row.gone ? 'Its row was deleted' : `${own.row.dataset}: ${own.row.name}`}</Badge>}
             {leftOut.length > 0 && <Badge tone="warning">{leftOut.length} {leftOut.length === 1 ? 'step' : 'steps'} left out</Badge>}
           </div>
           {test.helper && n == null && <p className="text-xs text-muted mt-0.5">A helper does not run on its own: it runs inside the tests that use it.</p>}
@@ -490,7 +570,8 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {!test.gone && <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}><ListChecks className="w-3.5 h-3.5" aria-hidden /> {open ? 'Hide steps' : 'Steps'}</Button>}
-          {copies && !test.gone && !test.helper && <Button size="sm" variant="ghost" aria-expanded={dataOpen} onClick={() => setDataOpen(!dataOpen)}><Database className="w-3.5 h-3.5" aria-hidden /> Run again with other data{hasCopies ? ` (${copyCount})` : ''}</Button>}
+          {own && !test.gone && <Button size="sm" variant="ghost" aria-expanded={ownOpen} aria-label={`Data of ${title} in this group`} onClick={() => setOwnOpen(!ownOpen)}><Database className="w-3.5 h-3.5" aria-hidden /> {ownOpen ? 'Hide data' : 'Data'}</Button>}
+          {copies && !test.gone && !test.helper && <Button size="sm" variant="ghost" aria-expanded={dataOpen} onClick={() => setDataOpen(!dataOpen)}><Database className="w-3.5 h-3.5" aria-hidden /> Run with data{hasCopies ? ` (${copyCount})` : ''}</Button>}
           {actions}
         </div>
       </div>
@@ -499,7 +580,7 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
           {!steps ? <p className="text-xs text-muted">Reading the steps…</p> : steps.length === 0 ? <p className="text-xs text-muted">This test has no steps.</p> : (
             <>
               <p className="text-xs font-semibold text-ink">Steps that run in this plan</p>
-              <p className="text-xs text-muted mb-2">Untick a step to skip it when this plan runs, for example a “Go to” the group does not need. The test itself does not change.</p>
+              <p className="text-xs text-muted mb-2">Untick a step to skip it when this plan runs, for example a “Go to” the group does not need. The test itself does not change.{places > 1 && ' It is skipped everywhere this test is in the plan.'}</p>
               <ul>
                 {steps.map((s, i) => {
                   const block = BLOCK.has(s.action_type);
@@ -531,10 +612,18 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
           )}
         </div>
       )}
+      {own && ownOpen && !test.gone && (
+        <div className="mr-4 mb-3 ml-[3.25rem] p-3 rounded-md border border-line bg-raised/50" data-testid="run-plan-own-row">
+          <p className="text-xs font-semibold text-ink">Data for this test, here</p>
+          <p className="text-xs text-muted mt-0.5 mb-2">{own.groupData ? 'It uses the row the group runs with. To give it another one, choose a row: it then uses that row every time.' : 'Choose the row of a dataset it runs with at this place. The other tests of the group are not changed.'}
+            {own.again && ' It runs again where the test before it ended, in the same browser. If it needs a fresh start, use “Copy this group” instead.'}</p>
+          <OwnRowPicker row={own.row} datasets={own.datasets} of={title || 'this test'} none={own.groupData ? 'The group’s data' : 'No data of its own'} onChange={own.onChange} />
+        </div>
+      )}
       {copies && dataOpen && !test.gone && !test.helper && (
         <div className="mx-4 mb-3 p-3 rounded-md border border-line bg-raised/50">
-          <p className="text-xs font-semibold text-ink">Copies of this test with other data</p>
-          <p className="text-xs text-muted mt-0.5 mb-2">The test still runs once as it is. Each copy runs it again, once for each row of a dataset.</p>
+          <p className="text-xs font-semibold text-ink">Data for this test</p>
+          <p className="text-xs text-muted mt-0.5 mb-2">With a dataset, the test runs once for each row. Without one it runs once, as it is.</p>
           {copies}
         </div>
       )}
@@ -542,13 +631,52 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
   );
 }
 
+// One row of one dataset, for one test at its place in a group.
+function OwnRowPicker({ row, datasets, of, none, onChange }: { row: SavedBatchTest['row'] | null; datasets: Dataset[]; of: string; none: string; onChange: (row: NamedRow | null) => void }) {
+  const [datasetId, setDatasetId] = useState(row?.datasetId || '');
+  const [rows, setRows] = useState<{ id: string; identifier: string }[] | null>(null);
+  const [rowsError, setRowsError] = useState('');
+  useEffect(() => setDatasetId(row?.datasetId || ''), [row?.datasetId]);
+  useEffect(() => {
+    let mine = true;
+    setRows(null); setRowsError('');
+    if (datasetId) fetchDatasetRows(datasetId).then(r => mine && setRows(r.rows), (err: any) => mine && setRowsError(err?.message || 'The rows could not be read'));
+    return () => { mine = false; };
+  }, [datasetId]);
+  if (!datasets.length) return <p className="text-xs text-muted">You have no dataset yet. <Link to="/datasets" className="underline">Create one</Link>, then come back here.</p>;
+  const chosen = row && row.datasetId === datasetId && rows?.some(r => r.id === row.rowId) ? row.rowId : '';
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <Field label="Dataset">
+        <Select value={datasets.some(d => d.id === datasetId) ? datasetId : ''} aria-label={`Dataset of ${of} in this group`} className="text-xs w-56 [&>select]:h-8 [&>select]:text-xs"
+          onChange={e => { setDatasetId(e.target.value); if (!e.target.value && row) onChange(null); }}>
+          <option value="">{none}</option>
+          {datasets.map(d => <option key={d.id} value={d.id}>{d.name} ({d.row_count} {d.row_count === 1 ? 'row' : 'rows'})</option>)}
+        </Select>
+      </Field>
+      {datasetId && (rowsError ? <p className="text-xs text-danger-fg">{rowsError}</p> : !rows ? <p className="text-xs text-muted pb-2">Loading rows…</p>
+        : rows.length === 0 ? <p className="text-xs text-warning-fg pb-2">This dataset has no rows yet. <Link to="/datasets" className="underline">Add rows to it</Link>.</p> : (
+          <Field label="Row">
+            <Select value={chosen} aria-label={`Row of ${of} in this group`} className="text-xs w-56 [&>select]:h-8 [&>select]:text-xs" onChange={e => { const r = rows.find(x => x.id === e.target.value); if (r) onChange({ datasetId, rowId: r.id, dataset: datasets.find(d => d.id === datasetId)?.name || null, name: r.identifier }); }}>
+              {!chosen && <option value="" disabled>Choose a row…</option>}
+              {rows.map(r => <option key={r.id} value={r.id}>{r.identifier}</option>)}
+            </Select>
+          </Field>
+        ))}
+      {datasetId && !!rows?.length && !chosen && <p className="text-xs text-warning-fg pb-2">Not used until you choose a row.</p>}
+    </div>
+  );
+}
+
 // Helpers that several tests of the group use: how often each runs in the group. Nothing is chosen for
 // you (owner): with no choice a helper runs in every test that uses it, as the tests are written.
 function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; chosen: Record<string, Choice>; onChoose: (helperId: string, c: Choice) => void }) {
   const used = new Map<string, { title: string; by: string[] }>();
-  for (const t of tests) for (const h of t.helpers || []) {
+  for (const [ti, t] of tests.entries()) for (const h of t.helpers || []) {
     const e = used.get(h.id) || { title: h.title, by: [] };
-    if (!e.by.includes(t.title || 'A test')) e.by.push(t.title || 'A test');
+    const nth = tests.slice(0, ti + 1).filter(x => x.id === t.id).length;
+    const name = `${t.title || 'A test'}${nth > 1 ? ` (time ${nth})` : ''}`;
+    if (!e.by.includes(name)) e.by.push(name);
     used.set(h.id, e);
   }
   const shared = [...used].filter(([, h]) => h.by.length > 1);
@@ -557,7 +685,7 @@ function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; c
   return (
     <div className="px-4 py-3 border-t border-line" data-testid="run-plan-helpers">
       <h3 className="text-xs font-semibold text-ink">Shared helpers</h3>
-      <p className="text-xs text-muted mt-0.5">A helper is a set of steps that tests share, such as signing in. More than one test of this group uses the same helper: choose how often it runs. “Once in this group” suits a helper whose effect lasts, such as signing in: the later tests are still signed in.</p>
+      <p className="text-xs text-muted mt-0.5">A helper is a set of steps that tests share, such as signing in. It is used more than once in this group: choose how often it runs. “Once in this group” suits a helper whose effect lasts, such as signing in: the later tests are still signed in.</p>
       {shared.map(([id, h]) => {
         const c = chosen[id];
         const option = (value: Choice, label: string) => (
@@ -592,20 +720,29 @@ function TestPicker({ title, hint, tests, extra, empty, min = 1, confirmLabel, o
   const [picked, setPicked] = useState<string[]>([]);
   const now = picked.filter(id => tests.some(t => t.id === id));
   const toggle = (id: string) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+  const [find, setFind] = useState('');
+  const listed = tests.filter(t => matches({ value: t.id, label: t.title, group: t.project, note: t.note, keywords: t.helper ? 'helper' : undefined }, find));
   return (
     <div className="mb-4 p-4 border border-brand-300 rounded-md bg-card shadow-sm" data-testid="run-plan-picker">
       <p className="text-sm font-semibold text-ink">{title}</p>
       <p className="text-xs text-muted mt-0.5 mb-3">{hint}</p>
       {extra}
+      {tests.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <FindBox value={find} onChange={setFind} count={tests.length} placeholder={tests.some(t => t.project) ? 'Find a test or project' : 'Find a test'} className="w-64 max-w-full" />
+          {tests.length > 8 && <span className="text-xs text-muted">{now.length ? `${now.length} ticked` : 'None ticked'}{find ? ` · ${listed.length} of ${tests.length} shown` : ''}</span>}
+        </div>
+      )}
       {tests.length === 0 ? <p className="text-sm text-muted">{empty}</p> : (
         <ul className="max-h-72 overflow-y-auto border border-line rounded-md divide-y divide-line">
-          {tests.map(t => {
+          {!listed.length && <li className="px-3 py-2 text-sm text-muted">Nothing matches what you typed.</li>}
+          {listed.map(t => {
             const at = now.indexOf(t.id);
             return (
               <li key={t.id}>
                 <label className={cx('flex items-center gap-3 px-3 py-2 text-sm cursor-pointer', at >= 0 ? 'bg-brand-50' : 'hover:bg-raised')}>
                   <input type="checkbox" checked={at >= 0} onChange={() => toggle(t.id)} />
-                  <span className="flex-1 min-w-0 truncate text-ink">{t.title}{t.project && <span className="text-xs text-muted"> · {t.project}</span>}</span>
+                  <span className="flex-1 min-w-0 truncate text-ink">{t.title}{(t.project || t.note) && <span className="text-xs text-muted"> · {[t.project, t.note].filter(Boolean).join(' · ')}</span>}</span>
                   {t.helper && <Badge tone="neutral">Helper</Badge>}
                   {at >= 0 && <span className="text-xs font-medium text-brand-700">{at + 1}{now.length > 1 ? ` of ${now.length}` : ''}</span>}
                 </label>
@@ -622,11 +759,24 @@ function TestPicker({ title, hint, tests, extra, empty, min = 1, confirmLabel, o
   );
 }
 
-// Copies of a group or a test (part 4): the same tests, order and steps, run once for each row of the
-// copy's own dataset, in the environments it is for. Only the name and the data are the copy's own.
-function Copies({ of, what, copies, datasets, environments, onChange }: { of: string; what: 'group' | 'test'; copies: PlanCopy[]; datasets: Dataset[]; environments: Environment[]; onChange: (next: PlanCopy[]) => void }) {
+// The data of a group or a test (the server calls each a copy): the same tests, order and steps, run once
+// for each row of the dataset, in the environments it is for; without data only when that is ticked.
+// In an environment's tab the data is for that environment, so no environment is asked there.
+function Copies({ plan, of, what, copies, datasets, environments, onChange }: { plan: SavedBatch; of: string; what: 'group' | 'test'; copies: PlanCopy[]; datasets: Dataset[]; environments: Environment[]; onChange: (next: PlanCopy[]) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const nameOf = (id: string) => datasets.find(d => d.id === id);
+  const inTab = !!plan.parent_id;
+  // Environments with a tab of their own: the main plan's data is not used there.
+  const ownTab = (id: string) => plan.tabs.some(t => !t.main && t.environment_id === id);
+  // Another dataset for a copy: all its rows; the name follows when it was the one given to it.
+  function changeDataset(i: number, id: string) {
+    const c = copies[i], d = nameOf(id), was = nameOf(c.datasetId);
+    if (!d || id === c.datasetId) return;
+    const others = copies.filter((_, j) => j !== i);
+    let name = c.name;
+    if (!was || c.name === `${of} · ${was.name}`.slice(0, 100)) { const base = `${of} · ${d.name}`.slice(0, 96); name = base; for (let k = 2; others.some(x => x.name.toLowerCase() === name.toLowerCase()); k++) name = `${base} ${k}`; }
+    onChange(copies.map((x, j) => (j === i ? { ...x, name, datasetId: id, rowIds: null } : x)));
+  }
   const fresh = (base: string) => { let n = base, k = 2; while (copies.some(c => c.name.toLowerCase() === n.toLowerCase())) n = `${base} ${k++}`; return n; };
   return (
     <div data-testid={`run-plan-copies-${what}`}>
@@ -638,36 +788,107 @@ function Copies({ of, what, copies, datasets, environments, onChange }: { of: st
             return (
               <li key={i} className="p-2.5 rounded-md border border-line bg-card text-xs" data-testid="run-plan-copy">
                 <div className="flex items-center gap-2">
-                  <Input defaultValue={c.name} key={c.name} aria-label={`Name of the copy ${c.name}`} className="h-7 text-xs max-w-[16rem]"
+                  <Input defaultValue={c.name} key={c.name} aria-label={`Name shown in the results for ${c.name}`} className="h-7 text-xs max-w-[16rem]"
                     onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.name) onChange(copies.map((x, j) => (j === i ? { ...x, name: v } : x))); }} />
                   <span className="ml-auto flex items-center gap-1 shrink-0">
-                    <Button size="sm" variant="secondary" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{open === i ? 'Done' : 'Choose rows and environments'}</Button>
-                    <IconButton size="sm" tone="danger" label={`Remove the copy ${c.name}`} onClick={() => onChange(copies.filter((_, j) => j !== i))}><Trash2 /></IconButton>
+                    <Button size="sm" variant="secondary" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{open === i ? 'Done' : inTab ? 'Change data' : 'Change data and environments'}</Button>
+                    <IconButton size="sm" tone="danger" label={`Remove ${c.name}`} onClick={() => onChange(copies.filter((_, j) => j !== i))}><Trash2 /></IconButton>
                   </span>
                 </div>
-                {!d ? <p className="mt-1.5 text-warning-fg">Its dataset was removed: this copy does not run. Remove it, or add a new copy.</p>
-                  : rows === 0 ? <p className="mt-1.5 text-warning-fg">The dataset “{d.name}” has no rows yet, so this copy does not run. <Link to="/datasets" className="underline">Add rows to it</Link>.</p>
+                {!d ? <p className="mt-1.5 text-warning-fg">Its dataset was deleted, so this does not run. Remove it, or choose another dataset.</p>
+                  : rows === 0 ? <p className="mt-1.5 text-warning-fg">The dataset “{d.name}” has no rows yet, so this does not run. <Link to="/datasets" className="underline">Add rows to it</Link>.</p>
                   : (
                     <p className="mt-1.5 text-muted">
                       Runs {rows} {rows === 1 ? 'time' : 'times'}: once for {c.rowIds ? `${c.rowIds.length} of the ${d.row_count} rows` : rows === 1 ? 'the one row' : `each of the ${rows} rows`} of the dataset <span className="text-ink">{d.name}</span>
-                      {c.environmentIds ? `, only in ${c.environmentIds.map(id => environments.find(e => e.id === id)?.name || 'a removed environment').join(', ')}` : ', in every environment'}.
+                      {inTab ? '' : c.environmentIds ? `, only in ${c.environmentIds.map(id => environments.find(e => e.id === id)?.name || 'a removed environment').join(', ')}` : plan.tabs.length > 1 ? ', in every environment without a tab of its own' : ', in every environment'}.
+                      {!inTab && c.environmentIds?.every(ownTab) && <span className="text-warning-fg"> Not used: {c.environmentIds.length === 1 ? 'that environment has its own tab' : 'those environments have their own tabs'}. Set its data there.</span>}
                     </p>
                   )}
-                {open === i && <EntryEditor columns entry={{ ...c, rowCount: d?.row_count }} environments={environments} onChange={ne => onChange(copies.map((x, j) => (j === i ? { ...x, rowIds: ne.rowIds, environmentIds: ne.environmentIds } : x)))} />}
+                {open === i && (
+                  <Field label="Dataset" className="mt-2">
+                    <Select value={d ? c.datasetId : ''} aria-label={`Dataset of ${c.name}`} className="text-xs w-full sm:w-72 [&>select]:h-8 [&>select]:text-xs" onChange={e => changeDataset(i, e.target.value)}>
+                      {!d && <option value="" disabled>Choose a dataset…</option>}
+                      {datasets.map(x => <option key={x.id} value={x.id}>{x.name} ({x.row_count} {x.row_count === 1 ? 'row' : 'rows'})</option>)}
+                    </Select>
+                  </Field>
+                )}
+                {open === i && d && <EntryEditor columns={!inTab} noEnvironments={inTab} key={c.datasetId} entry={{ ...c, rowCount: d?.row_count }} environments={environments} onChange={ne => onChange(copies.map((x, j) => (j === i ? { ...x, rowIds: ne.rowIds, environmentIds: ne.environmentIds } : x)))} />}
               </li>
             );
           })}
         </ul>
       )}
+      {copies.length > 0 && (
+        <label className="flex items-start gap-2 text-xs text-ink mb-2 cursor-pointer" data-testid="run-plan-also-plain">
+          <input type="checkbox" className="mt-0.5" checked={copies.some(c => c.alsoPlain)} onChange={e => onChange(copies.map(({ alsoPlain: _was, ...c }) => (e.target.checked ? { ...c, alsoPlain: true } : c)))} />
+          <span>Also run once without a dataset<span className="block text-muted">Only when the steps work without one, for example with values from the environment.</span></span>
+        </label>
+      )}
       {datasets.length === 0 ? (
         <p className="text-xs text-muted">You have no dataset yet. <Link to="/datasets" className="underline">Create one</Link>, then come back here.</p>
       ) : (
-        <Select value="" aria-label={`Copy ${of} with other data`} className="text-xs w-full sm:w-72 [&>select]:h-8 [&>select]:text-xs"
-          onChange={e => { const d = nameOf(e.target.value); if (d) onChange([...copies, { name: fresh(`${of} · ${d.name}`).slice(0, 100), datasetId: d.id, rowIds: null, environmentIds: null }]); }}>
-          <option value="">Add a copy with the dataset…</option>
+        <Select value="" aria-label={`Add a dataset to ${of}`} className="text-xs w-full sm:w-72 [&>select]:h-8 [&>select]:text-xs"
+          onChange={e => { const d = nameOf(e.target.value); if (d) onChange([...copies, { ...(copies.some(c => c.alsoPlain) ? { alsoPlain: true } : {}), name: fresh(`${of} · ${d.name}`).slice(0, 100), datasetId: d.id, rowIds: null, environmentIds: null }]); }}>
+          <option value="">{copies.length ? 'Add another dataset…' : 'Choose a dataset…'}</option>
           {datasets.map(d => <option key={d.id} value={d.id}>{d.name} ({d.row_count} {d.row_count === 1 ? 'row' : 'rows'})</option>)}
         </Select>
       )}
     </div>
+  );
+}
+
+// The plan's environments as tabs: the main plan first, then a copy of the plan per environment. Each
+// is the whole page below, changed on its own. A new tab starts as a copy of the tab that is open.
+function EnvironmentTabs({ plan, environments }: { plan: SavedBatch; environments: Environment[] }) {
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const main = plan.tabs.find(t => t.main)!;
+  const free = environments.filter(e => !plan.tabs.some(t => t.environment_id === e.id));
+  const now = plan.tabs.find(t => t.id === plan.id)!;
+  async function add(environmentId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const made = (await addPlanEnvironment(plan.id, environmentId)).savedBatch;
+      toast.success(`Added ${made.environment_name}: a copy of ${tabName(now)}. Change it here.`);
+      navigate(planPath(made.id));
+    } catch (err: any) { toast.error(err.summary || err.message || 'The tab could not be added'); }
+    finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!(await confirm({ title: `Remove the tab ${tabName(now)}?`, message: `Its groups, steps and data choices go. The other tabs stay. A run in ${now.environment_name || 'that environment'} uses the tests and data of the first tab (${tabName(main)}) again, still on its own website address.`, confirmLabel: 'Remove the tab', danger: true }))) return;
+    try { await deleteSavedBatch(plan.id); toast.success('The tab is removed'); navigate(planPath(main.id)); }
+    catch (err: any) { toast.error(err.message || 'It could not be removed'); }
+  }
+  // No environment to choose from: "How it runs" says how to make one.
+  if (!environments.length && plan.tabs.length === 1) return null;
+  return (
+    <section aria-label="Environments of this plan" className="mb-5" data-testid="run-plan-tabs">
+      <div className="flex flex-wrap items-end gap-x-1 gap-y-2 border-b border-line">
+        <nav aria-label="Environments" className="flex flex-wrap gap-1">
+          {plan.tabs.map(t => (
+            <Link key={t.id} to={planPath(t.id)} aria-current={t.id === plan.id ? 'page' : undefined}
+              className={cx('px-3 py-2 -mb-px text-sm border-b-2 transition-colors', t.id === plan.id ? 'border-brand-600 text-ink font-semibold' : 'border-transparent text-muted hover:text-ink hover:border-line-strong')}>
+              {tabName(t)}
+            </Link>
+          ))}
+        </nav>
+        {free.length > 0 && (
+          <Select value="" disabled={busy} aria-label="Add an environment" className="ml-1 mb-1.5 w-48 [&>select]:h-8 [&>select]:text-xs" onChange={e => { if (e.target.value) add(e.target.value); }}>
+            <option value="">{busy ? 'Adding…' : '+ Add environment…'}</option>
+            {free.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </Select>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+        <p className="text-sm text-muted" data-testid="run-plan-tab-note">
+          {plan.tabs.length === 1 ? 'Does another environment need other data, tests or steps? Add it here. It starts as a copy of this one, and you change the copy.'
+            : plan.parent_id && !plan.environment_id ? 'The environment of this tab was deleted. Choose another one under “How it runs”, or remove the tab.'
+            : <>You are changing <strong className="font-semibold text-ink">{tabName(now)}</strong> only. The other tabs stay as they are.{!plan.parent_id && ' An environment without a tab also uses these tests and data, on its own website address.'}</>}
+        </p>
+        {plan.parent_id && <Button size="sm" variant="ghost" onClick={remove}><X className="w-3.5 h-3.5" aria-hidden /> Remove this tab</Button>}
+      </div>
+    </section>
   );
 }

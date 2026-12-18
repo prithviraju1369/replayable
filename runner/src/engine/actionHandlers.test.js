@@ -170,6 +170,22 @@ test('a real browser: a drag the page never lets begin is given up, and a click 
   } finally { await browser.close(); }
 });
 
+test('handleClick: a box nobody can type in is only clicked; the value it showed is not typed into it', { timeout: 30000 }, async () => {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch(); const page = await browser.newPage();
+  try {
+    await page.setContent(`<input id="dates" readonly value="Wed, Dec 16 - Thu, Dec 17" onclick="document.body.dataset.calendar = 'open'"><input id="city" value="">`);
+    const t = Date.now();
+    await handleClick(page, { locator_value_1: '#dates', input_type: 'text', value: 'Mon, Dec 14 - Tue, Dec 15' });
+    assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+    assert.equal(await page.evaluate(() => document.body.dataset.calendar), 'open');
+    assert.equal(await page.inputValue('#dates'), 'Wed, Dec 16 - Thu, Dec 17');
+    // An ordinary box still gets the value, as tests recorded long ago need it.
+    await handleClick(page, { locator_value_1: '#city', input_type: 'text', value: 'London' });
+    assert.equal(await page.inputValue('#city'), 'London');
+  } finally { await browser.close(); }
+});
+
 test('handleDragOffset: throws a clear error when action.value has no usable deltaX/deltaY', async () => {
   const { page } = makeMockDragPage();
   const action = { locator_value_1: '#slider-handle', value: JSON.stringify({ foo: 'bar' }) };

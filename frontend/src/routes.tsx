@@ -9,6 +9,7 @@ import { Runs } from './pages/Runs';
 import { Environments } from './pages/Environments';
 import { DynamicPlaceholders } from './pages/DynamicPlaceholders';
 import { Datasets } from './pages/Datasets';
+import { PageElements } from './pages/PageElements';
 import { RunResults } from './pages/RunResults';
 import { MatrixReport } from './pages/MatrixReport';
 import { ReportPage } from './pages/Report';
@@ -53,6 +54,7 @@ export const router = createBrowserRouter([
       { path: 'environments', Component: Environments },
       { path: 'datasets', Component: Datasets },
       { path: 'dynamic-placeholders', Component: DynamicPlaceholders },
+      { path: 'page-elements', Component: PageElements },
       // A project is a workspace: one header and the Tests | Runs tabs around both pages.
       {
         path: 'projects/:projectId',

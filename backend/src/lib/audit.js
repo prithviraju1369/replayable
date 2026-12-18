@@ -108,6 +108,10 @@ export const ACTIONS = {
     say: (e) => ([e.details.renamedTo ? `Renamed the variable ${e.details.variable || ''} to ${e.details.renamedTo}` : null, e.details.madeSecret ? `${e.details.renamedTo ? 'and made it' : `Made the variable ${e.details.variable || ''}`} secret` : null]
       .filter(Boolean).join(' ') || 'Changed a variable').concat(` on the environment ${named(e, '')}`).trim() },
   'environment.variable_deleted': { group: 'Environments and data', label: 'Variable deleted', fields: { variable: 's' }, say: (e) => `Deleted the variable ${e.details.variable || ''} from the environment ${named(e, '')}`.trim() },
+  // Page elements (routes/pageElements.js): the name and how many tests, never a selector.
+  'element.changed': { group: 'Projects and tests', label: 'Page element changed', fields: { tests: 'n', separate: 'b' }, say: (e) => `Changed the page element ${named(e, '')} in ${e.details.tests || 0} ${e.details.tests === 1 ? 'test' : 'tests'}${e.details.separate ? ' only' : ''}` },
+  'element.joined': { group: 'Projects and tests', label: 'Page elements joined', fields: { tests: 'n', joined: 's' }, say: (e) => `Joined the page element ${e.details.joined ? `"${e.details.joined}"` : ''} into ${named(e, '')}`.replace('  ', ' ') },
+  'element.deleted': { group: 'Projects and tests', label: 'Page element deleted', fields: {}, say: (e) => `Deleted the page element ${named(e, '')}`.trim() },
   // Dynamic placeholders (routes/dynamicPlaceholders.js): the name and the kind, never a value made.
   'placeholder.created': { group: 'Environments and data', label: 'Placeholder created', fields: { kind: 's' }, say: (e) => `Created the placeholder ${e.target?.name || ''}${PLACEHOLDER_KIND[e.details.kind] ? ` (${PLACEHOLDER_KIND[e.details.kind]})` : ''}`.replace('  ', ' ').trim() },
   'placeholder.changed': { group: 'Environments and data', label: 'Placeholder changed', fields: { kind: 's', renamedFrom: 's' }, say: (e) => (e.details.renamedFrom ? `Renamed the placeholder ${e.details.renamedFrom} to ${e.target?.name || 'a new name'}` : `Changed the placeholder ${e.target?.name || ''}`.trim()) },

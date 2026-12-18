@@ -37,8 +37,8 @@ async function api(path, { method = 'GET', token, body, headers } = {}) {
 }
 const mail = (n) => `${n}-${stamp}@example.test`;
 const confirm = (email) => query('UPDATE users SET email_verified_at = NOW() WHERE email = $1', [email]);
-async function person(name, { confirmed = true } = {}) {
-  const email = mail(name), r = await api('/auth/register', { method: 'POST', body: { email, password: 'a long password', name } });
+async function person(name, { confirmed = true, source } = {}) {
+  const email = mail(name), r = await api('/auth/register', { method: 'POST', body: { email, password: 'a long password', name, source } });
   assert.equal(r.status, 201, r.text);
   if (confirmed) await confirm(email);
   return { email, id: r.data.user.id, org: r.data.org.id, token: r.data.token };
@@ -70,6 +70,7 @@ test('a new account can do nothing, sees that it waits, and the administrators a
   await refused(again.data.token);
   const list = (await api('/staff/access', { token: boss.token })).data;
   assert.ok(list.waiting.some(w => w.id === p.id && w.note === 'our shop')); assert.equal(list.mode, 'invite');
+  assert.equal(list.waiting.find(w => w.id === p.id).cameFrom, null, 'nothing carried, nothing made up');
   assert.ok((await api('/staff/overview', { token: boss.token })).data.overview.attention.some(a => /for access/.test(a.text)));
   // Approved: the same session works, and the person is told.
   const done = await api('/staff/access/approve', { method: 'POST', token: boss.token, body: { userId: p.id } });
@@ -210,6 +211,30 @@ test('open: nobody waits, and what was made while open keeps access when it is c
   const p = await person('open'); assert.equal((await api('/projects', { token: p.token })).status, 200);
   process.env.ACCESS_MODE = 'invite'; assert.equal((await api('/projects', { token: p.token })).status, 200);
   assert.equal((await api('/auth/config')).data.access, 'invite');
+  // Open, a person an administrator removed stays out, with their keys.
+  process.env.ACCESS_MODE = 'open';
+  const gone = await person('removed-while-open'); const goneKey = (await identity.createApiKey(gone.org, gone.id, { name: 'k', kind: 'org' })).token;
+  assert.equal((await api('/projects', { token: gone.token })).status, 200);
+  await access.decline(gone.id, boss.id);
+  for (const t of [gone.token, goneKey]) { const r = await api('/projects', { token: t }); assert.equal(r.status, 403); assert.equal(r.data.access, 'declined'); }
+  // A workspace key with no maker stops too once everybody of its workspace was removed.
+  const orphan = (await identity.createApiKey(gone.org, null, { name: 'nobody', kind: 'org' })).token;
+  { const r = await api('/projects', { token: orphan }); assert.equal(r.status, 403); assert.equal(r.data.access, 'declined'); }
+  process.env.ACCESS_MODE = 'invite';
   // The runner key is nobody's account.
   process.env.RUNNER_KEY = 'runner-key-for-this-test-only-0000'; assert.notEqual((await api('/workers/register', { method: 'POST', token: process.env.RUNNER_KEY, body: { name: 'h', kind: 'hosted' } })).data.code, 'ACCESS_REQUIRED');
+});
+
+test('how a person found Replayable: the carried visit, kept once, and their own answer', async () => {
+  const p = await person('finder', { source: { ref: 'https://www.linkedin.com/feed/', land: '/playwright-test-recorder', page: '/pricing', utm_campaign: 'dec', junk: 'x' } });
+  await api('/auth/access-note', { method: 'PUT', token: p.token, body: { heardFrom: 'ai', heardDetail: ' Claude ' } });
+  assert.deepEqual((await api('/auth/me', { token: p.token })).data.accessHeard, { from: 'ai', detail: 'Claude' });
+  assert.equal((await api('/auth/access-note', { method: 'PUT', token: p.token, body: { heardFrom: 'made-up' } })).status, 200);
+  assert.equal((await api('/auth/me', { token: p.token })).data.accessHeard, null, 'an unknown answer is not kept');
+  await api('/auth/access-note', { method: 'PUT', token: p.token, body: { heardFrom: 'friend', heardDetail: 'a colleague' } });
+  const w = (await api('/staff/access', { token: boss.token })).data.waiting.find(x => x.id === p.id);
+  assert.equal(w.cameFrom, 'LinkedIn, campaign dec; first read /playwright-test-recorder');
+  assert.equal(w.heard, 'A friend or colleague: a colleague');
+  assert.equal(w.note, null, 'the answer does not touch the note');
+  assert.equal(w.signup_source, undefined, 'only the words go to the page');
 });

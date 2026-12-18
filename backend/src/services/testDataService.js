@@ -1,4 +1,4 @@
-// Data lists on tests (run plans, part 3; owner 2026-12-13/14): "different environments have
+// Data lists on tests (batch plans, part 3; owner 2026-12-13/14): "different environments have
 // different data, and sometimes the same environment runs with several datasets". A test's list
 // holds datasets, each with the environments it is for (none named = every environment) and all
 // its rows or the rows chosen. A run of the test in an environment runs once for each row of every
@@ -6,6 +6,9 @@
 // A test whose list was never saved has its default dataset (from code) as its list, for every
 // environment and every row: what it did before lists existed.
 import { query } from '../db/connection.js';
+import { actionsForRun } from './includedTestsService.js';
+import { referencedNames, unresolvedVariables } from '../lib/variables.js';
+import { columnsOf } from './datasetService.js';
 
 export const MAX_ENTRIES = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,7 +69,7 @@ export async function cleanEntry(orgId, e) {
     return { datasetId: d.id, rowIds, environmentIds };
 }
 
-/** The rows of one dataset entry (a copy's, in a run plan), chosen rows only; deleted rows passed by. */
+/** The rows of one dataset entry (a copy's, in a batch plan), chosen rows only; deleted rows passed by. */
 export async function entryRows(e) {
   const { rows } = await query('SELECT id, identifier FROM dataset_rows WHERE dataset_id = $1 ORDER BY identifier', [e.datasetId]);
   return e.rowIds ? rows.filter(r => e.rowIds.includes(r.id)) : rows;
@@ -88,6 +91,57 @@ export async function rowsFor(sessionId, environmentId) {
     for (const row of picked) out.push({ datasetId: e.datasetId, datasetName: e.datasetName, row });
   }
   return out;
+}
+
+/** The rows of ONE run: those of the test's list, or only `datasets` / `rows` of it. A row named may also be of
+ * a dataset the list does not have (one its helper is made for: `offeredFor`); of a dataset it does have, only
+ * a row the list gives this environment. One that is neither refuses the run: left out, the run would test
+ * less than was asked, or go once without data, and nobody would know. */
+export async function rowsForRun(sessionId, environmentId, { datasets = null, rows = null } = {}) {
+  const own = (await rowsFor(sessionId, environmentId)).filter(x => !datasets || datasets.includes(x.datasetId));
+  if (!rows) return own;
+  const ids = [...new Set(rows.map(r => String(r).toLowerCase()))];
+  if (!ids.length) throw bad('Choose at least one row, or run the test without its datasets.', 'ROW_NOT_IN_LIST');
+  const picked = own.filter(x => ids.includes(x.row.id)), left = ids.filter(id => !picked.some(x => x.row.id === id));
+  if (left.length && left.every(id => UUID.test(id))) {
+    const listed = ((await listFor(sessionId)) || []).map(e => e.datasetId);
+    const { rows: more } = await query(
+      `SELECT r.id, r.identifier, d.id AS dataset_id, d.name FROM dataset_rows r JOIN datasets d ON d.id = r.dataset_id
+        WHERE r.id = ANY($1::uuid[]) AND NOT (d.id = ANY($3::uuid[]))
+          AND d.org_id = (SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $2)
+        ORDER BY d.name, r.identifier`, [left, sessionId, listed]);
+    for (const m of more) if (!datasets || datasets.includes(m.dataset_id)) picked.push({ datasetId: m.dataset_id, datasetName: m.name, row: { id: m.id, identifier: m.identifier } });
+  }
+  if (picked.length !== ids.length) throw bad('A row chosen for this run was deleted, or is not for this environment. Open Run again and choose the rows.', 'ROW_NOT_IN_LIST');
+  return picked;
+}
+
+/** Datasets that fit the test and are not in its list: those of the helpers it uses, then those with a column
+ * its steps (the helpers' included) name. Only offered, never used by themselves: a dataset on a helper's
+ * page is for running the helper alone, and the tests that use it would otherwise all run many times.
+ * `unused`: per dataset, the columns no step names. Choosing a row changes nothing there: the step types what
+ * was recorded, for every row, and the run may pass (owner 2026-12-16: "i dont see respective value being picked").
+ * → { names: [{ name, helper }], offered: [entry + { helper }], unused: { datasetId: [column] } } */
+export async function offeredFor(sessionId) {
+  const none = { names: [], offered: [], unused: {} };
+  let made;
+  try { made = await actionsForRun(sessionId); } catch { return none; }
+  const from = new Map(made.actions.filter(a => a.from_test).map(a => [Number(a.sequence), a.from_test.title || null]));
+  const names = unresolvedVariables(made.actions, {}).map(u => ({ name: u.name, helper: from.get(u.steps[0]) || null }));
+  const used = new Set(referencedNames(made.actions));
+  const own = new Set(((await listFor(sessionId)) || []).map(e => e.datasetId));
+  const offered = [];
+  const add = (e) => { if (!own.has(e.datasetId) && !offered.some(o => o.datasetId === e.datasetId)) offered.push(e); };
+  const { rows: helpers } = made.includedSessionIds.length ? await query('SELECT id, title FROM sessions WHERE id = ANY($1::uuid[])', [made.includedSessionIds]) : { rows: [] };
+  for (const h of helpers) for (const e of (await listFor(h.id)) || []) add({ ...e, helper: h.title });
+  const { rows: all } = await query(
+    `SELECT d.id, d.name, d.columns, (SELECT COUNT(*)::int FROM dataset_rows r WHERE r.dataset_id = d.id) AS row_count
+       FROM datasets d WHERE d.org_id = (SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1) ORDER BY lower(d.name)`, [sessionId]);
+  for (const d of all) if (d.row_count > 0 && columnsOf(d).some(c => names.some(n => n.name === c.name))) add({ datasetId: d.id, datasetName: d.name, rowCount: d.row_count, rowIds: null, environmentIds: null, helper: null });
+  const shown = offered.slice(0, MAX_ENTRIES);
+  const unused = {};
+  for (const d of all) if (own.has(d.id) || shown.some(o => o.datasetId === d.id)) unused[d.id] = columnsOf(d).map(c => c.name).filter(n => n !== 'IDENTIFIER' && !used.has(n));
+  return { names, offered: shown, unused };
 }
 
 /** Whether a run of the test can make several runs (any dataset in its list): a group may only end with such a test. */

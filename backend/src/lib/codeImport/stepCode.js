@@ -5,6 +5,8 @@ import { locatorProblems, locatorCode, locatorWords } from './format.js';
 import { fingerprint } from './compile.js';
 import { written } from './written.js';
 import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff } from '../stepVersions.js';
+import { placeNames } from '../selectorVariables.js';
+import { rememberedByStep } from '../variables.js';
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const parsed = (v) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
@@ -155,6 +157,10 @@ export const RECORDER_UNSAID = '1.0.29';
 export const RECORDER_5 = '1.0.30';
 // "Turn this step off" (runner engine/turnedOff.js, the recorder's src/replay/turnedOff.js): an older replay runs the step.
 export const RECORDER_6 = '1.0.32';
+// A value the run picks up on the way, in a selector (selectorVariables.js): an older replay looks for
+// the letters. (Every other variable is put in here, before the recorder gets the steps.)
+export const RECORDER_7 = '1.0.34';
+const laterInPlace = (a, remembered) => [...placeNames(a)].some(n => remembered.has(n));
 export function recorderNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The newest first: the sentence names the recorder that can do the whole step.
@@ -232,7 +238,8 @@ export function browserRefusal(actions, { recorder = null, failWhen = null } = {
   if (never.length) return { code: 'CODE_STEPS', steps: never.map(x => x.n), message: `Step ${never[0].n} of this test ${neverSays(never[0].a)}, which a run in your own browser cannot do. Run it on a computer with the desktop app, or in the cloud.` };
   if (failsWhen(failWhen)) return { code: 'FAIL_WHEN', steps: [], message: 'This test fails a step when the page goes wrong by itself (More settings), which a run in your own browser cannot watch for yet. Run it on a computer with the desktop app, or in the cloud.' };
   const has = recorderOf(recorder);
-  const newer = (actions || []).map((a, i) => ({ n: at(a, i), needs: recorderNeeds(a) })).filter(x => x.needs && olderThan(has || RECORDER_UNSAID, x.needs));
+  const remembered = new Set((actions || []).flatMap(a => rememberedByStep(a)));
+  const newer = (actions || []).map((a, i) => ({ n: at(a, i), needs: !turnedOff(a) && laterInPlace(a, remembered) ? RECORDER_7 : recorderNeeds(a) })).filter(x => x.needs && olderThan(has || RECORDER_UNSAID, x.needs));
   if (newer.length) return { code: 'RECORDER_TOO_OLD', steps: newer.map(x => x.n), needs: newer[0].needs, message: `Step ${newer[0].n} of this test needs a newer Replayable Recorder (${newer[0].needs} or newer) than the one in this Chrome${has ? ` (${has})` : ''}. Run the test on a computer with the desktop app, or in the cloud. Once the newer recorder is out, Chrome updates it by itself.` };
   if (list.length) return { code: 'CODE_FIRST_RUN', steps: list.map(x => x.n), message: 'This test came from code and has not been through a whole run yet. Run it once on a computer with the desktop app, or in the cloud: that run finds the elements, and after it the test also runs in your own browser.' };
   return null;

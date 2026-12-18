@@ -7,6 +7,7 @@
 //      fix a step, send a checklist item back, take control of a cloud browser);
 //   3. nothing is saved unseen: every recorded step is listed and can be left out;
 //   4. a run outlives the page: reload and it is still here.
+import { Picker } from '../ui/Picker';
 import { CloudAddressNote } from '../components/CloudAddressNote';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -123,9 +124,9 @@ function KeepOrDelete({ sessionId, steps }: { sessionId: string; steps: number }
 
 interface Pair { name: string; value: string }
 
-// "Start after a test" (the server's services/agentStartAfterService.js): a test the project already
-// has runs first in the assistant's browser, and the assistant goes on from the page it ends on.
-interface StartTest { id: string; title: string; helper: boolean; steps: number; endsAt: string | null }
+// "Start after a test" (the server's services/agentStartAfterService.js): a test of any project of the
+// workspace runs first in the assistant's browser, and the assistant goes on from the page it ends on.
+interface StartTest { id: string; title: string; helper: boolean; steps: number; endsAt: string | null; projectId?: string; projectName?: string }
 interface StartOptions { tests: StartTest[] }
 const startOptions = (body: { projectId: string }) =>
   apiFetch<StartOptions>('/agent/start-after/options', { method: 'POST', body: JSON.stringify(body) });
@@ -135,6 +136,17 @@ const atLeast = (version: string | null | undefined, min: string) => {
   const a = String(version || '').split('.').map(Number), b = min.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); }
   return !!version;
+};
+// The tests to start after, one group per project, the project the test is saved in first (the server's order).
+const startGroups = (tests: StartTest[], projectId: string) => {
+  const groups: { id: string; name: string; tests: StartTest[] }[] = [];
+  for (const t of tests) {
+    const id = t.projectId || projectId;
+    let g = groups.find(x => x.id === id);
+    if (!g) groups.push(g = { id, name: t.projectName || 'another project', tests: [] });
+    g.tests.push(t);
+  }
+  return groups;
 };
 const pagePath = (url: string | null) => { try { const u = new URL(String(url)); return `${u.host}${u.pathname === '/' ? '' : u.pathname}`; } catch { return null; } };
 
@@ -217,15 +229,14 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
       <Section title="What should Ask Replayable test?">
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Save the test in"><Select value={projectId} onChange={e => { setProjectId(e.target.value); const p = projects.find(x => x.id === e.target.value); if (p?.base_url && !targetUrl) setTargetUrl(p.base_url); }}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+            <Field label="Save the test in"><Picker value={projectId} label="Save the test in" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" testId="agent-project"
+              onChange={v => { setProjectId(v); const p = projects.find(x => x.id === v); if (p?.base_url && !targetUrl) setTargetUrl(p.base_url); }} /></Field>
             {tests.length > 0 && canStartAfter ? (
-              <Field label="Where it starts" hint={startAt === 'address' ? 'Or start after a test this project already has, for example one that signs in: choose it here.' : undefined}>
-                <Select value={startAt} onChange={e => setStartAt(e.target.value)} disabled={busy} data-testid="agent-start-at" aria-label="Where it starts">
-                  <option value="address">At an address</option>
-                  <optgroup label="After a test of this project">
-                    {tests.map(t => <option key={t.id} value={t.id}>After “{t.title.length > 70 ? `${t.title.slice(0, 70)}…` : t.title}”{t.helper ? ' (helper)' : ''}</option>)}
-                  </optgroup>
-                </Select>
+              <Field label="Where it starts" hint={startAt === 'address' ? 'Or start after a test you already have, of this project or another, for example one that signs in: choose it here.' : undefined}>
+                <Picker value={startAt} onChange={setStartAt} disabled={busy} testId="agent-start-at" label="Where it starts" searchPlaceholder="Find a test or project" recentKey="agent-start-after"
+                  items={[{ value: 'address', label: 'At an address' }, ...startGroups(tests, projectId).flatMap(g => g.tests.map(t => ({
+                    value: t.id, label: `After “${t.title}”`, group: g.id === projectId ? 'This project' : g.name,
+                    note: [t.helper ? 'helper' : '', pagePath(t.endsAt) ? `ends on ${pagePath(t.endsAt)}` : ''].filter(Boolean).join(' · ') || undefined, keywords: t.title })))]} />
               </Field>
             ) : (
               <Field label="Start at this address"><Input type="url" required value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="https://your-site.example/login" /></Field>
@@ -235,7 +246,7 @@ function StartForm({ agent, remote, inApp, onStarted }: { agent: AgentBridge; re
             <Field label="Start at this address"><Input type="url" required value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="https://your-site.example/login" /></Field>
           )}
           {tests.length > 0 && !canStartAfter && (
-            <p className="text-xs text-muted" data-testid="agent-start-after-update">To start after a test this project already has (for example one that signs in), update the desktop app to {START_AFTER_APP} or later.</p>
+            <p className="text-xs text-muted" data-testid="agent-start-after-update">To start after a test you already have (for example one that signs in), update the desktop app to {START_AFTER_APP} or later.</p>
           )}
           {startTest && (
             <p className="text-xs text-muted" data-testid="agent-start-after-says">

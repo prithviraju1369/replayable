@@ -47,6 +47,16 @@ export function checksNothing(actions) {
   return list.some(a => a?.code) && !list.some(a => CHECK.test(typeOf(a)) || says(a));
 }
 
+// The runs one `run <test>` made, in the order this computer takes them: [{ id, name, helper }]. The helper
+// the test starts from has a run of its own, first; a test with data has a run per row (`runs`).
+export function runsToTake(made) {
+  const list = Array.isArray(made?.runs) && made.runs.length ? made.runs : made?.run ? [made.run] : [];
+  return [
+    ...(made?.helperRun ? [{ id: made.helperRun.id, name: made.helperRun.title || 'The helper it starts from', helper: true }] : []),
+    ...list.map((r, i) => ({ id: r.id, name: r.label || r.grid?.label || (list.length > 1 ? `Run ${i + 1}` : 'The test'), helper: false })),
+  ];
+}
+
 // Leases exactly the job of `runId` (the backend narrows the lease to it), polling until
 // it is available. Never takes, and so never has to give back or fail, another run's job.
 export async function leaseRun(api, workerId, runId, { timeoutMs = 60_000, pollMs = 1000, sleep = (ms) => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {

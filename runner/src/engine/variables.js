@@ -4,6 +4,8 @@
 // only place they are applied. Unknown placeholders are left intact here and the step
 // that still carries one is failed before it runs (unresolvedVariable below) instead of
 // silently typing an empty string or the literal placeholder.
+import { fillNode, fillPlaces, placeNames, fillSelector } from './selectorVariables.js';
+
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 const SUBSTITUTED_FIELDS = ['value', 'url'];
@@ -21,24 +23,19 @@ export function substituteString(text, variables) {
 // step whose value is a JSON spec ("Element has…", page address or title, a list check).
 // Several options of one list are kept as a JSON list of their words.
 const isSpec = (type, value) => JSON_SPEC_TYPES.has(type) || (type === 'select' && /^\s*\[/.test(String(value ?? '')));
-const JSON_SPEC_TYPES = new Set(['assert-network-request', 'assert-network-not-called', 'assert-element-has', 'assert-page', 'assert-list', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'condition', 'email', 'assert-compare', 'browser', 'element', 'assert-browser']);
+const JSON_SPEC_TYPES = new Set(['assert-network-request', 'assert-network-not-called', 'assert-element-has', 'assert-page', 'assert-list', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'block-start', 'condition', 'email', 'assert-compare', 'browser', 'element', 'assert-browser', 'assert-looks-same', 'assert-accessible', 'dialog', 'upload']);
 // A step that DEFINES a name: its own spec is never read as using it.
 const DEFINING_TYPES = new Set(['remember']);
-function substituteDeep(node, variables) {
-  if (typeof node === 'string') return substituteString(node, variables);
-  if (Array.isArray(node)) return node.map(n => substituteDeep(n, variables));
-  if (node && typeof node === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(node)) out[k] = substituteDeep(v, variables);
-    return out;
-  }
-  return node;
-}
+// A selector inside the settings is filled in as a selector (selectorVariables.js).
+const substituteDeep = (node, variables) => fillNode(node, variables, substituteString);
 export function substituteSpecValue(value, variables) {
   if (typeof value !== 'string' || !value.includes('{{')) return value;
   try { return JSON.stringify(substituteDeep(JSON.parse(value), variables)); }
   catch { return substituteString(value, variables); }
 }
+
+// Of a dialog step only the answer it types is the person's; the rest is what the page said.
+const dialogAnswer = (value) => { try { return JSON.parse(value)?.promptText ?? null; } catch { return null; } };
 
 // "Either … or …" holds whole steps, each with a spec of its own inside: every one of them is
 // filled in as the step it is.
@@ -65,6 +62,10 @@ export function substituteVariables(actions, variables = {}) {
     const any = type === 'assert-any' ? checksOf(action.value) : null;
     if (any) out.value = JSON.stringify({ ...any, checks: substituteVariables(any.checks, variables) });
     else if (isSpec(type, action.value)) out.value = substituteSpecValue(action.value, variables);
+    // Where a drag lets go is a selector.
+    else if (type === 'drag') out.value = fillSelector(action.value, variables);
+    // What the step looks for on the page, its frames, its headers.
+    Object.assign(out, fillPlaces(action, variables));
     // The locator of a step that came from code may hold a value of the run.
     if (codeParts(action)) out.code = { ...action.code, ...substituteDeep(codeParts(action), variables) };
     return out;
@@ -105,6 +106,8 @@ export function unresolvedVariable(action, variables = {}) {
   const type = action.action_type ?? action.actionType;
   const inCode = firstUnresolvedDeep(codeParts(action), vars);
   if (inCode) return inCode;
+  for (const name of placeNames(action)) if (!Object.prototype.hasOwnProperty.call(vars, name)) return name;
+  if (type === 'dialog') { const u = firstUnresolved(dialogAnswer(action.value), vars); if (u) return u; }
   if (NOT_INSPECTED.has(type) || DEFINING_TYPES.has(type)) return firstUnresolved(action.url, vars);
   const any = type === 'assert-any' ? checksOf(action.value) : null;
   if (any) { for (const c of any.checks) { const u = unresolvedVariable(c, vars); if (u) return u; } return null; }

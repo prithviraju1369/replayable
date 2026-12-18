@@ -13,7 +13,7 @@ export interface SearchEntry { id: string; label: string; group: string; to: str
  * line, and nothing said where pressing it leads, unlike "slack", which listed "Go to: Settings").
  */
 const PLACES: Record<string, string> = {
-  '/projects': 'Projects', '/batches': 'Batches', '/traceability': 'Traceability', '/datasets': 'Datasets', '/dynamic-placeholders': 'Dynamic placeholders', '/environments': 'Environments', '/workers': 'Where tests run',
+  '/projects': 'Projects', '/batches': 'Batches', '/traceability': 'Traceability', '/datasets': 'Datasets', '/dynamic-placeholders': 'Dynamic placeholders', '/page-elements': 'Page elements', '/environments': 'Environments', '/workers': 'Where tests run',
 };
 export function placeName(to: string, guide: GuideLists): string {
   const [path, part] = to.split('#');
@@ -103,6 +103,7 @@ export const searchEntries = (guide: GuideLists): SearchEntry[] => [
   { id: 'word-skipped', label: 'Skipped: here a step says “Not checked” or “Not shown, left out”', group: 'Words a tester may know', to: '/guide#run', keywords: 'skip skips a step that did not run not executed ignored a test a batch could not run is left out' },
   { id: 'word-schedule', label: 'Schedule, nightly run: set in the desktop app', group: 'Words a tester may know', to: '/workers', keywords: 'schedules scheduled cron timer every night recurring' },
   // Dynamic placeholders (the page for a value a run works out itself, such as a date in the site's own format).
+  { id: 'word-page-elements', label: 'Selector, locator, page object: here Page elements', group: 'Words a tester may know', to: '/page-elements', keywords: 'selector selectors locator locators xpath css page object model object repository element change everywhere' },
   { id: 'word-placeholders', label: 'Placeholder, variable: here Dynamic placeholders', group: 'Words a tester may know', to: '/dynamic-placeholders', keywords: 'dynamic placeholder placeholders variable variables date dates today tomorrow random number letters email unique timestamp braces value changes with each run' },
   ...guideParts(guide),
   ...SETTINGS_SECTIONS.map(s => ({ id: `settings-${s.id}`, label: `Settings: ${s.label}`, group: 'Settings', to: `/settings#${s.id}`, keywords: s.keywords })),

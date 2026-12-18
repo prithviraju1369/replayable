@@ -50,10 +50,10 @@ export async function start({ orgId, userId, instruction, targetUrl, projectId, 
   await endDeadRuns();
   const { rows: project } = await deps.query('SELECT 1 FROM projects WHERE id = $1 AND org_id = $2', [c.projectId, orgId]);
   if (!project.length) throw bad('That project is not in this workspace', 'NOT_FOUND');
-  // "Start after a test": a test of this project (what it needs to run is checked when the run starts).
+  // "Start after a test": a test of any project of this workspace (what it needs to run is checked when the run starts).
   if (c.startAfter) {
-    const { rows: pre } = await deps.query('SELECT 1 FROM sessions WHERE id = $1 AND project_id = $2', [c.startAfter, c.projectId]);
-    if (!pre.length) throw bad('The test to start after is not in this project', 'NOT_FOUND');
+    const { rows: pre } = await deps.query('SELECT 1 FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1 AND p.org_id = $2', [c.startAfter, orgId]);
+    if (!pre.length) throw bad('The test to start after is not in this workspace', 'NOT_FOUND');
   }
   // One cloud run at a time per organization: each holds a whole browser on our servers.
   const { rows: busy } = await deps.query(`SELECT 1 FROM agent_cloud_runs WHERE org_id = $1 AND status IN ('queued', 'running') LIMIT 1`, [orgId]);

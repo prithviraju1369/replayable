@@ -480,7 +480,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   // run's from the first step, as if this run had remembered them itself.
   const handedValues = job.handover ? startFrom(job.handover, new Set()).values : {};
   Object.assign(remembered, handedValues);
-  // A test of a run plan's group (groupSession.js): it goes on in the browser the group's test
+  // A test of a batch plan's group (groupSession.js): it goes on in the browser the group's test
   // before it ran in, from everything that test ended with. Not on BrowserStack.
   const group = job.keep && job.keep.key && !(job.grid && job.grid.provider === 'browserstack') ? job.keep : null;
   const carried = group ? takeKept(group.key) : null;

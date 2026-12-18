@@ -327,14 +327,16 @@ export async function hasComputerOnlineFor(orgId, { requestedBy = null, ownOnly 
 //                     or in the cloud a second later. `fromComputer` is then
 //                     { name, state: 'starting' } (lib/runRoute.js startedOn).
 // `waiting`: the run waits for another (services/runOrderService.js): nothing takes the job until it is queued.
-export async function enqueue({ orgId, runId, payload, kindRequired = 'any', requestedBy = null, ownOnly = false, fromComputer = null, waiting = false }) {
+// `pinnedWorkerId`: only that computer may take the job (a pipeline's machine running its own batch:
+// `qa-runner run-batch --here`, routes/runs.js `onWorker`).
+export async function enqueue({ orgId, runId, payload, kindRequired = 'any', requestedBy = null, ownOnly = false, fromComputer = null, waiting = false, pinnedWorkerId = null }) {
   if (!['any', 'local', 'hosted'].includes(kindRequired)) throw new Error('kindRequired must be any, local or hosted');
   const started = fromComputerOf(fromComputer);
   const from = started?.name || '';
   // A BrowserStack run needs no browser of the computer's own: only a built-in engine counts.
   const hold = fromHoldSeconds({ from: started, requestedBy, kindRequired, engines: payload?.engine && !payload?.grid ? [payload.engine] : [] });
   const { rows } = await query(
-    `INSERT INTO jobs (org_id, run_id, kind_required, payload, requested_by, own_only, retries, from_worker_id, from_computer, from_hold_until, status)
+    `INSERT INTO jobs (org_id, run_id, kind_required, payload, requested_by, own_only, retries, from_worker_id, from_computer, from_hold_until, status, pinned_worker_id)
      VALUES ($1, $2, $3, $4, (SELECT id FROM users WHERE id = $5), $6,
              -- how many more times the TEST asks a failed run to be tried (lib/runRetry.js)
              COALESCE((SELECT s.retries FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $2), 0),
@@ -344,9 +346,9 @@ export async function enqueue({ orgId, runId, payload, kindRequired = 'any', req
                        AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.org_id = $1 AND lower(w.name) = lower($7)
                                          AND (w.user_id IS NULL OR w.user_id = $5) AND ${ONLINE('w')})
                   THEN NOW() + make_interval(secs => $8::int) END,
-             $9)
+             $9, $10)
      RETURNING ${JOB_COLS}`,
-    [orgId, runId, kindRequired, JSON.stringify(payload), requestedBy, ownOnly === true && !!requestedBy, from, hold, waiting ? 'waiting' : 'queued']
+    [orgId, runId, kindRequired, JSON.stringify(payload), requestedBy, ownOnly === true && !!requestedBy, from, hold, waiting ? 'waiting' : 'queued', pinnedWorkerId]
   );
   return rows[0];
 }
@@ -372,7 +374,9 @@ export const GRID_PARALLEL_SQL = `(
         FROM organizations o WHERE o.id = jobs.org_id)
 )`;
 
-export async function leaseNext(worker, { runId = null } = {}) {
+// `pinnedOnly`: only a job held for this worker (`qa-runner run-batch --here` takes its own batch's
+// runs and nothing else of the organization's).
+export async function leaseNext(worker, { runId = null, pinnedOnly = false } = {}) {
   // The hosted pool checks each organization's concurrency cap inside this statement. Two
   // workers leasing at the same instant would both see "one slot left" and both take a
   // job (a Pro organization ran 4 at once under load, cap 3), so hosted leases are taken
@@ -388,8 +392,9 @@ export async function leaseNext(worker, { runId = null } = {}) {
        SELECT id FROM jobs
        WHERE status = 'queued'
          AND ($5::uuid IS NULL OR run_id = $5)
-         -- A test of a run plan's group goes only to the computer running the group (runOrderService).
+         -- A test of a batch plan's group goes only to the computer running the group (runOrderService).
          AND (jobs.pinned_worker_id IS NULL OR jobs.pinned_worker_id = $1)
+         AND (NOT $6::boolean OR jobs.pinned_worker_id = $1)
          AND ${GRID_PARALLEL_SQL}
          AND (
            ($2::uuid IS NOT NULL AND org_id = $2 AND kind_required IN ('any','local') AND ${NEW_ENOUGH_SQL} AND ${ENGINE_CAPABLE_SQL} AND ${ANY_ENGINE_HERE_SQL} AND ${OWN_COMPUTER_SQL} AND ${FROM_HOLD_SQL})
@@ -400,13 +405,17 @@ export async function leaseNext(worker, { runId = null } = {}) {
                    < ${hostedCapSql('jobs.org_id', '$4')})   -- CLOUD_RUNS_AT_ONCE (lib/capabilities.js)
          )
        -- A computer runs its own person's runs before a teammate's that waited longer.
-       -- A group's next test first: its browser is waiting for it.
-       ORDER BY (jobs.pinned_worker_id IS NOT NULL) DESC, (requested_by IS NOT NULL AND requested_by = (SELECT user_id FROM workers WHERE id = $1)) DESC, created_at
+       -- A group's next test first: its browser is waiting for it. Among runs all held for one
+       -- computer (a pipeline's \`run-batch --here\`), the one that goes on from another first, so a
+       -- group is finished before a new one opens yet another browser.
+       ORDER BY (jobs.pinned_worker_id IS NOT NULL) DESC,
+                COALESCE((SELECT r.handover_from IS NOT NULL OR r.group_pos > 0 FROM runs r WHERE r.id = jobs.run_id), false) DESC,
+                (requested_by IS NOT NULL AND requested_by = (SELECT user_id FROM workers WHERE id = $1)) DESC, created_at
        LIMIT 1
        FOR UPDATE SKIP LOCKED
      )
      RETURNING ${JOB_COLS}`,
-    [worker.id, worker.org_id, String(LEASE_SECONDS), JSON.stringify(hostedCapParams()), runId]
+    [worker.id, worker.org_id, String(LEASE_SECONDS), JSON.stringify(hostedCapParams()), runId, pinnedOnly === true]
   );
   const job = rows[0] || null;
   if (job) {
@@ -605,7 +614,7 @@ export async function retryRun(jobId, workerId, attempt, note, { computersOnly =
               from_hold_until = NULL, max_attempts = GREATEST(max_attempts, attempts + 1),
               kind_required = CASE WHEN $4::boolean AND kind_required = 'any' THEN 'local' ELSE kind_required END
        WHERE id = $1 AND worker_id = $2 AND status IN ('leased','running') AND attempts = $3 AND retries > 0
-         -- a test of a run plan's group is not tried again: the group's browser has gone on from it
+         -- a test of a batch plan's group is not tried again: the group's browser has gone on from it
          AND NOT (COALESCE(payload, '{}'::jsonb) ? 'keep') RETURNING ${JOB_COLS}`,
       [jobId, workerId, attempt, computersOnly === true]);
     const job = rows[0] || null;
@@ -638,7 +647,7 @@ export async function reapExpiredLeases() {
   );
   let requeued = 0, failed = 0;
   for (const j of expired) {
-    // A test of a run plan's group whose computer stopped answering: its browser, and what the group
+    // A test of a batch plan's group whose computer stopped answering: its browser, and what the group
     // built up in it, are gone. It is not tried again; it and the rest of its group are skipped.
     const { rows: [grp] } = await query('SELECT group_key FROM runs WHERE id = $1', [j.run_id]);
     if (grp?.group_key) {
@@ -670,10 +679,11 @@ export async function reapExpiredLeases() {
 export const GROUP_GONE_SECONDS = 180;
 export async function skipGroupsOfGoneComputers() {
   const { rows } = await query(
-    `SELECT j.run_id FROM jobs j JOIN workers w ON w.id = j.pinned_worker_id
+    `SELECT j.run_id, r.group_key FROM jobs j JOIN workers w ON w.id = j.pinned_worker_id JOIN runs r ON r.id = j.run_id
       WHERE j.status = 'queued' AND w.last_seen_at < NOW() - make_interval(secs => $1::int)`, [GROUP_GONE_SECONDS]);
   const order = await import('./runOrderService.js');
-  for (const r of rows) await order.skipRun(r.run_id, order.COMPUTER_GONE).catch(() => {});
+  // A run of a group, or of a batch held for a pipeline's machine (`qa-runner run-batch --here`).
+  for (const r of rows) await order.skipRun(r.run_id, r.group_key ? order.COMPUTER_GONE : order.PIPELINE_GONE).catch(() => {});
   // A group's next test its computer may never take (a newer app, a browser it lacks, an address
   // only another computer reaches, a cloud runner and a test only computers may run): skipped,
   // said, so the group goes on instead of waiting a day. The same rules leaseNext asks.

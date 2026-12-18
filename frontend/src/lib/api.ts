@@ -180,7 +180,7 @@ function parseFigmaUrl(url: string, selector: string) {
 export interface DeviceProfile { id: string; label: string; kind: 'desktop' | 'phone' | 'tablet'; viewport: { width: number; height: number }; playwright: string | null }
 export const fetchDevices = () => apiFetch<{ devices: DeviceProfile[]; default: string }>('/devices');
 export type EngineId = 'chromium' | 'firefox' | 'webkit';
-export const triggerRun = (sessionId: string, options?: { basicAuth?: { username: string; password: string }; environmentId?: string; execution?: 'auto' | 'local' | 'hosted'; device?: string; grid?: { browsers: string[] }; engines?: string[]; matrixId?: string; matrixIndex?: number; stepDelayMs?: number; /** Of the test's data list: only these datasets ([] = once, as written). */ datasets?: string[] }) =>
+export const triggerRun = (sessionId: string, options?: { basicAuth?: { username: string; password: string }; environmentId?: string; execution?: 'auto' | 'local' | 'hosted'; device?: string; grid?: { browsers: string[] }; engines?: string[]; matrixId?: string; matrixIndex?: number; stepDelayMs?: number; /** Of the test's data list: only these datasets ([] = once, as written). */ datasets?: string[]; /** Only these rows of them, for this run. */ rows?: string[] }) =>
   apiFetch<{ run: any; runs?: any[]; matrixId?: string }>(`/sessions/${sessionId}/run`, { method: 'POST', body: JSON.stringify(startedHere(options || {})) });
 
 // Cross-browser runs on the organization's own BrowserStack account.
@@ -264,10 +264,12 @@ export const deleteEnvVariable = (environmentId: string, key: string) =>
 
 export const fetchDatasets = () => apiFetch<{ datasets: any[] }>('/datasets');
 /** A test's data list: datasets, each for some environments (null = every one), with all rows (null) or the ones chosen. */
-export interface TestDataEntry { datasetId: string; datasetName?: string; rowCount?: number; rowIds: string[] | null; environmentIds: string[] | null; fromCode?: boolean }
-export const fetchTestData = (sessionId: string) => apiFetch<{ entries: TestDataEntry[] }>(`/sessions/${sessionId}/data`);
+export interface TestDataEntry { datasetId: string; datasetName?: string; rowCount?: number; rowIds: string[] | null; environmentIds: string[] | null; fromCode?: boolean; /** Offered, not in the list: the helper whose dataset it is. */ helper?: string | null }
+/** `names`: the variables the steps use and the helper each is in; `offered`: datasets that fit them, not in the list. */
+export interface TestData { entries: TestDataEntry[]; names?: { name: string; helper: string | null }[]; offered?: TestDataEntry[]; /** Per dataset, the columns no step names: their values change nothing. */ unused?: Record<string, string[]> }
+export const fetchTestData = (sessionId: string) => apiFetch<TestData>(`/sessions/${sessionId}/data`);
 export const saveTestData = (sessionId: string, entries: TestDataEntry[]) =>
-  apiFetch<{ entries: TestDataEntry[] }>(`/sessions/${sessionId}/data`, { method: 'PUT', body: JSON.stringify({ entries: entries.map(({ datasetId, rowIds, environmentIds }) => ({ datasetId, rowIds, environmentIds })) }) });
+  apiFetch<TestData>(`/sessions/${sessionId}/data`, { method: 'PUT', body: JSON.stringify({ entries: entries.map(({ datasetId, rowIds, environmentIds }) => ({ datasetId, rowIds, environmentIds })) }) });
 export const createDataset = (name: string) =>
   apiFetch<{ dataset: any }>('/datasets', { method: 'POST', body: JSON.stringify({ name }) });
 export const deleteDataset = (id: string) => apiFetch(`/datasets/${id}`, { method: 'DELETE' });
@@ -319,24 +321,6 @@ export const generateSessionsMulti = (
 export const fetchDatasetCopies = (sessionId: string, datasetId: string) =>
   apiFetch<{ existing: number }>(`/sessions/${sessionId}/dataset-copies?datasetId=${datasetId}`);
 
-export interface PropagationCandidate {
-  actionId: string;
-  sessionId: string;
-  sessionTitle: string;
-  projectName: string;
-  currentValue: string | null;
-  diverged: boolean;
-}
-
-export const fetchPropagationCandidates = (actionId: string) =>
-  apiFetch<{ candidates: PropagationCandidate[] }>(`/sessions/actions/${actionId}/propagation-candidates`);
-
-export const propagateLocator = (actionId: string, newValue: string, targetActionIds: string[]) =>
-  apiFetch<{ updated: string[] }>(`/sessions/actions/${actionId}/propagate-locator`, {
-    method: 'POST',
-    body: JSON.stringify({ newValue, targetActionIds }),
-  });
-
 export interface RunBatchSummary {
   id: string;
   /** The device every test of the batch was asked to run as ('desktop' also when none was named: then each run took its test's recorded size). */
@@ -382,10 +366,10 @@ export const previewRunBatch = ({ tag, story, all }: { tag?: string; story?: str
 };
 
 export interface RunBatchRunRow {
-  /** Run plans: the row it ran with ("copy · row"), its group (`group_key`, in order by `group_pos`), which group of
+  /** Batch plans: the row it ran with ("copy · row"), its group (`group_key`, in order by `group_pos`), which group of
    * the plan (`group_ref`) and the steps the plan left out. */
   label?: string | null; group_key?: string | null; group_pos?: number | null;
-  group_ref?: { name: string | null; copy: string | null; rowId: string | null; /** The browser this group ran in, when the plan runs in several. */ engine?: string } | null;
+  group_ref?: { name: string | null; copy: string | null; rowId: string | null; /** The name of that row. */ row?: string; /** A row this test has of its own in the group (“Words: hats”). */ own?: string; /** The browser this group ran in, when the plan runs in several. */ engine?: string } | null;
   left_out?: { sequence: number; type: string; helper?: string; after?: string }[] | null;
   /** Its test came from code and checks nothing: never shown as passed. */
   no_checks?: boolean;
@@ -493,30 +477,37 @@ export const setBug = (sessionId: string, key: string, status: 'open' | 'closed'
 export const removeBug = (sessionId: string, key: string) => apiFetch<{ links: TestLinks }>(`/sessions/${sessionId}/bugs`, { method: 'DELETE', body: JSON.stringify({ key }) }).then(d => d.links);
 export const downloadJunit = (what: 'run' | 'batch', id: string) => apiDownload(`/runs/${what === 'batch' ? 'batch/' : ''}${id}/junit?format=xml`, `replayable-${what}-${id}.xml`);
 
-// Run plans (saved batches, helpers and batch order part 4; run plans 2026-12-14): a name, an
+// Batch plans (saved batches, helpers and batch order part 4; batch plans 2026-12-14): a name, an
 // environment, and tests in lines (groups). The tests of a group run one after another, each starting
 // from the one before it; groups run side by side. A plan is for a tag (`tag`: its tests are the tag's
 // tests; `loose` = those in no group) or for tests picked by hand. `left_out`: steps a test leaves out
 // in this plan only.
-export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean; untagged?: boolean; helpers?: { id: string; title: string }[]; /** It has a data list. */ data?: boolean }
-/** What a run plan is for: a tag, a story, every test of some projects, a Jira sprint or version, or tests picked by hand. */
+export interface SavedBatchTest { id: string; title: string | null; project?: string; helper?: boolean; gone?: boolean; untagged?: boolean; helpers?: { id: string; title: string }[]; /** It has a data list. */ data?: boolean; /** In a group: the dataset row of its own it runs with there, with the names. `gone`: deleted since. */ row?: OwnRow & { dataset: string | null; name: string | null; gone?: boolean } }
+/** A row for one test at its place in a group, used instead of the row the group runs with. */
+export interface OwnRow { datasetId: string; rowId: string }
+/** What a batch plan is for: a tag, a story, every test of some projects, a Jira sprint or version, or tests picked by hand. */
 export type PlanSelection = { kind: 'tag'; tag: string } | { kind: 'story'; story: string } | { kind: 'all' } | { kind: 'jira'; of: 'sprint' | 'version'; id: string; name: string | null; stories: string[]; readAt: string | null } | { kind: 'picked' };
 export interface SavedBatch {
   id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null;
   selection: PlanSelection; project_ids: string[] | null; project_names: string[] | null;
   /** How it runs: the device (null = each test at its recorded size), the browsers (null = Chrome), an AI summary of its batches. */
   device: string | null; engines: string[] | null; ai_analysis: boolean;
-  lines: string[][]; tests: SavedBatchTest[][]; group_names: string[]; group_helpers: Record<string, 'once' | 'each'>[]; group_copies: PlanCopy[][]; test_copies: Record<string, PlanCopy[]>; loose: SavedBatchTest[];
+  lines: string[][]; tests: SavedBatchTest[][]; group_names: string[]; group_helpers: Record<string, 'once' | 'each'>[]; group_copies: PlanCopy[][]; /** By place, as `lines`. */ group_rows: (OwnRow | null)[][]; test_copies: Record<string, PlanCopy[]>; loose: SavedBatchTest[];
   left_out: Record<string, string[]>;
   last_batch_id: string | null; last_status: string | null;
+  /** Set on a tab (the plan's copy for one environment): the main plan. `tabs`: the main plan first, then its tabs. */
+  parent_id: string | null; tabs: PlanTab[];
 }
-export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]>; scope?: { kind: 'all' } | { kind: 'story'; story: string }; jira?: { sprint?: string; version?: string }; projectIds?: string[] | null; device?: string | null; engines?: string[] | null; aiAnalysis?: boolean };
-/** A copy of a group or a test in a run plan: the same tests and steps, run once per row of its own data. */
-export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null }
+export interface PlanTab { id: string; main: boolean; environment_id: string | null; environment_name: string | null }
+export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; groupRows?: (OwnRow | null)[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]>; scope?: { kind: 'all' } | { kind: 'story'; story: string }; jira?: { sprint?: string; version?: string }; projectIds?: string[] | null; device?: string | null; engines?: string[] | null; aiAnalysis?: boolean };
+/** A copy of a group or a test in a batch plan: the same tests and steps, run once per row of its own data. */
+export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null; /** Its group or test also runs once without data (said by any one of its datasets). */ alsoPlain?: boolean }
 export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
 export const fetchSavedBatch = (id: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`);
 export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
 export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });
+/** A tab for another environment: a copy of the plan (or tab) as it is now, changed on its own from then on. */
+export const addPlanEnvironment = (id: string, environmentId: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}/environments`, { method: 'POST', body: JSON.stringify({ environmentId }) });
 export const deleteSavedBatch = (id: string) => apiFetch<{ ok: true }>(`/saved-batches/${id}`, { method: 'DELETE' });
 /** A plan for a Jira sprint or version reads its stories again, as the person signed in. */
 export const readJiraForPlan = (id: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}/read-jira`, { method: 'POST', body: '{}' });

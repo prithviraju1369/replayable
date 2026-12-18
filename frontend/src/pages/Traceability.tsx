@@ -2,6 +2,7 @@
 // services/traceabilityService.js). The rule, in one sentence, stands on the page: a story is
 // verified when everything that counts passed (whether a bug is done is Jira's to say). The
 // API's field stays `ready`; the page says "Verified".
+import { Picker } from '../ui/Picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChevronRight, Download, ListTree } from 'lucide-react';
@@ -115,7 +116,7 @@ export function Traceability() {
         </div>
       )}
       <ListToolbar search={search} onSearch={setSearch} placeholder="Story, linked test case, test or bug">
-        <Select value={projectId} onChange={e => choose('project', e.target.value)} aria-label="Project" className="w-44"><option value="">Every project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+        <Picker value={projectId} onChange={v => choose('project', v)} label="Project" className="!w-44" searchPlaceholder="Find a project" recentKey="project" items={[{ value: '', label: 'Every project' }, ...projects.map(p => ({ value: p.id, label: p.name }))]} />
         <Select value={environmentId} onChange={e => choose('environment', e.target.value)} aria-label="Environment" className="w-44"><option value="">Every environment</option>{environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>
         <Segmented<Show> value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'notReady', label: 'Not verified' }, { value: 'ready', label: 'Verified' }]} />
       </ListToolbar>

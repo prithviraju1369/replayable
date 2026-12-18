@@ -14,7 +14,7 @@ import { unrollBlocks } from '../lib/stepBlocks.js';
 // while"), so what a run is made of is always one flat list.
 // `withoutStep`: the id of the test's first step when that step's helper runs as a run of its own
 // before this one (services/runOrderService.js): left out here.
-// `leaveOut`: ids of the test's own steps a run plan leaves out (services/savedBatchService.js).
+// `leaveOut`: ids of the test's own steps a batch plan leaves out (services/savedBatchService.js).
 export async function actionsForRun(sessionId, { withoutStep = null, leaveOut = null } = {}) {
   // Before the steps are read: a change in between makes a result that does not count, never
   // one that counts for steps it did not do.

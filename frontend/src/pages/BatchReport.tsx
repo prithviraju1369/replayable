@@ -86,7 +86,7 @@ export function BatchReport() {
     }
   }
 
-  // "Run this group again" (run plans): that group alone, as a new batch.
+  // "Run this group again" (batch plans): that group alone, as a new batch.
   async function rerunGroup(key: string) {
     if (!batchId || starting) return;
     setStarting(true);
@@ -140,7 +140,7 @@ export function BatchReport() {
       t.runs.push(r);
     }
   }
-  // A run plan's batch: the runs of its groups are shown in their group, and only there; the others under them.
+  // A batch plan's batch: the runs of its groups are shown in their group, and only there; the others under them.
   const grouped = runs.some(r => r.group_key);
   const alone = runs.filter(r => !r.group_key);
   // Run once per browser: the figures count runs, and say so.
@@ -165,9 +165,9 @@ export function BatchReport() {
     <div className="p-6 max-w-4xl mx-auto">
       <nav aria-label="Breadcrumb" className="text-sm mb-3"><Link to="/batches" className="text-brand-600 hover:underline">Batches</Link></nav>
       <h1 className="text-xl font-semibold text-ink mb-1">
-        {batch.saved_batch_name ? 'Run plan' : 'Batch'}: {batch.saved_batch_name ? batch.saved_batch_name : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
+        {batch.saved_batch_name ? 'Batch plan' : 'Batch'}: {batch.saved_batch_name ? batch.saved_batch_name : batch.jira_scope ? jiraScopeLabel(batch.jira_scope) : batch.story ? `Story: ${batch.story}` : batch.tag ? `Tag: ${batch.tag}` : 'All tests'} · {batch.environment_name}{batch.triggered_by === 'rerun' ? (batch.saved_batch_name ? ' · run again' : ' · the failed ones again') : ''}
       </h1>
-      {batch.saved_batch_id && <p className="text-xs text-muted mb-1" data-testid="batch-plan-link"><Link to={`/batches/plans/${batch.saved_batch_id}`} className="text-brand-600 hover:underline">Open the run plan</Link> to change which tests run, their order, or how they run.</p>}
+      {batch.saved_batch_id && <p className="text-xs text-muted mb-1" data-testid="batch-plan-link"><Link to={`/batches/plans/${batch.saved_batch_id}`} className="text-brand-600 hover:underline">Open the batch plan</Link> to change which tests run, their order, or how they run.</p>}
       {/* The screen the tests ran on, by its numbers (review 2026-12-07, N5/N6): one size when every run had it, "as recorded" when each test took its own. */}
       {batchScreen(runs, batch.device_profile) && <p className="text-xs text-muted mb-1" data-testid="batch-screen">{DEVICE_LABEL}: <span className="text-ink">{batchScreen(runs, batch.device_profile)}</span></p>}
       {/* One line that says how it went (the usability review of 2026-12-06, B10): how many tests passed and how long
@@ -194,7 +194,7 @@ export function BatchReport() {
         </div>
       )}
       {batch.status !== 'running' && failedCount > 0 && (
-        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'The whole run plan runs again, as a new batch; to run one group, use “Run this group again” on it. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the plan again' : 'Run the failed ones again'}</Button></div>
+        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'The whole batch plan runs again, as a new batch; to run one group, use “Run this group again” on it. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the plan again' : 'Run the failed ones again'}</Button></div>
       )}
 
       {batch.status !== 'running' && runs.length > 0 && (
@@ -324,7 +324,7 @@ export function BatchReport() {
   );
 }
 
-// The groups of a run plan's batch (run plans, part 5): each group's tests in their order, on one computer,
+// The groups of a batch plan's batch (batch plans, part 5): each group's tests in their order, on one computer,
 // what the plan left out of each, why one did not run, and "Run this group again".
 function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatchRunRow[]; starting: boolean; onRerun: (key: string) => void; outcome: (r: RunBatchRunRow, verdict?: boolean) => ReactNode; alone: number }) {
   const groups = new Map<string, RunBatchRunRow[]>();
@@ -342,14 +342,14 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
           const ref = ordered[0].group_ref;
           // A copy's runs are labelled "<copy> · <row>": the heading is the copy, the badge its row.
           const label = ref?.copy ? ordered[0].label || '' : '';
-          const row = ref?.copy && label.startsWith(`${ref.copy} · `) ? label.slice(ref.copy.length + 3) : null;
+          const row = ref?.row ?? (ref?.copy && label.startsWith(`${ref.copy} · `) ? label.slice(ref.copy.length + 3) : null);
           const busy = ordered.some(r => r.status === 'queued' || r.status === 'running');
           return (
             <div key={key} className="border border-line rounded-md bg-card" data-testid="batch-group">
               <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line bg-raised/60 rounded-t-md">
                 <span className="text-sm font-semibold text-ink">{ref?.copy || ref?.name || 'Group'}</span>
                 {ref?.engine && <Badge tone="neutral" title="The plan runs in several browsers: this group ran once in each, in a browser window of its own.">{engineName(ref.engine)}</Badge>}
-                {ref?.copy && <Badge tone="info" title={`A copy of the group “${ref.name}” with other data`}>{row ? `Data row: ${row}` : 'Copy with other data'}</Badge>}
+                {ref?.copy && <Badge tone="info" title={`The group “${ref.name}” with a row of its dataset`}>{row ? `Data row: ${row}` : 'With data'}</Badge>}
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>
                   <RotateCw className="w-3.5 h-3.5" aria-hidden /> Run this group again
                 </Button>
@@ -364,6 +364,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>
+                          {r.group_ref?.own && <Badge tone="info" title="This test ran with a dataset row of its own in this group">{r.group_ref.own}</Badge>}
                           <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />
                           {steps.length > 0 && <Badge tone="warning">{steps.length === 1 ? `Step ${steps[0].sequence} left out by the plan` : `Steps ${steps.map(x => x.sequence).join(', ')} left out by the plan`}</Badge>}
                           {helpers.map(h => <Badge key={h.sequence} tone="neutral">“{h.helper}” skipped: it ran in “{h.after}”</Badge>)}

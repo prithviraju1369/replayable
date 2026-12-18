@@ -24,6 +24,15 @@ function isTransient(err) {
   return err.code !== STALE_ATTEMPT && (err.status === undefined || err.status === 429 || err.status >= 500);
 }
 
+// "fetch failed" says nothing: the reason (no such address, refused, timed out, a certificate not
+// trusted) is in its cause, and with several addresses in the causes of that.
+export function unreachable(err, base) {
+  const c = err?.cause;
+  if (!c || err.status !== undefined) return err;
+  const why = [c.code, ...(c.errors?.length ? c.errors.map((e) => e.message) : [c.message])].filter(Boolean);
+  return Object.assign(new Error(`could not reach ${base} (${[...new Set(why)].join(': ') || 'no answer'})`), { cause: c });
+}
+
 // Errors carry `status` (HTTP, undefined for a network failure) and `code` (the backend's
 // machine-readable code, e.g. STALE_ATTEMPT when this job attempt no longer holds the lease).
 export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPORT_BACKOFF_MS, tries = REPORT_TRIES, sleepImpl = sleep } = {}) {
@@ -33,7 +42,7 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
       method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...extraHeaders },
       body: body === undefined ? undefined : (Buffer.isBuffer(body) ? body : JSON.stringify(body)),
-    });
+    }).catch((err) => { throw unreachable(err, base); });
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.ok === false) {
@@ -59,7 +68,8 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
     // Removes the worker's row when it stops for good (refused while it still holds a job).
     deregister: (workerId) => call('POST', `/workers/${workerId}/deregister`),
     // `runId` leases that run's job only (the one-shot CLI); without it, the oldest eligible job.
-    lease: (workerId, { runId = null } = {}) => call('POST', `/workers/${workerId}/lease`, runId ? { runId } : undefined),
+    // `pinnedOnly`: only a job held for this worker (`qa-runner run-batch --here`).
+    lease: (workerId, { runId = null, pinnedOnly = false } = {}) => call('POST', `/workers/${workerId}/lease`, runId || pinnedOnly ? { ...(runId ? { runId } : {}), ...(pinnedOnly ? { pinnedOnly: true } : {}) } : undefined),
     start: (jobId) => call('POST', `/workers/jobs/${jobId}/start`, undefined, fence),
     heartbeatJob: (jobId) => call('POST', `/workers/jobs/${jobId}/heartbeat`, undefined, fence),
     complete: (jobId, status, error) => call('POST', `/workers/jobs/${jobId}/complete`, { status, error }, fence),
@@ -143,7 +153,7 @@ export function anySignal(signals) {
 //                    back to the queue (`release`), for another worker to run from the start.
 //   `deregisterOnExit` → the worker's row is removed when the loop ends.
 // The loop resolves once it holds no job.
-export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, execute, pollMs = 2000, heartbeatMs = 30000, log = console, fetchImpl = fetch, signal, handBackSignal = null, deregisterOnExit = false, onWorker = null, capabilities = {} }) {
+export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, execute, pollMs = 2000, heartbeatMs = 30000, log = console, fetchImpl = fetch, signal, handBackSignal = null, deregisterOnExit = false, onWorker = null, capabilities = {}, leaseOptions = {}, stopWhenRefused = false, giveUpAfterMs = 60000 }) {
   const api = createApi(apiUrl, token, fetchImpl);
   let stopped = false;
   let wake = null;                                   // ends the idle sleep at once on stop
@@ -154,12 +164,16 @@ export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, exe
 
   // Registration is retried until it succeeds: the backend may be restarting when the
   // worker starts, and a worker that gave up here would leave the queue unserved for good.
+  // `stopWhenRefused` (a pipeline's own computer, `run-batch --here`): the server answered and said no
+  // (a wrong or revoked key, a plan without it). Asking again changes nothing, and the build would hang.
+  // The same when it cannot be reached for a minute (longer than a release of the platform takes).
   // `capabilities` may be a function: what a computer can do changes while the worker runs
   // (a browser engine is installed or removed), and the platform is told when it does.
   const currentCapabilities = () => { try { return (typeof capabilities === 'function' ? capabilities() : capabilities) || {}; } catch { return {}; } };
   let worker = null;
   let registeredCapabilities = null;
   const register = async () => {
+    const since = Date.now();
     for (let attempt = 0; !stopped; attempt++) {
       try {
         const caps = currentCapabilities();
@@ -170,6 +184,8 @@ export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, exe
         onWorker?.(worker, api);
         return worker;
       } catch (err) {
+        if (stopWhenRefused && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) throw err;
+        if (stopWhenRefused && Date.now() - since >= giveUpAfterMs) throw err;
         const wait = Math.min(pollMs * 2 ** Math.min(attempt, 4), 30000);
         log.error(`[worker] registration failed: ${err.message}; retrying in ${Math.round(wait / 1000)}s`);
         await idle(wait);
@@ -193,7 +209,7 @@ export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, exe
     }
     let leased = null;
     try {
-      leased = await api.lease(worker.id);
+      leased = await api.lease(worker.id, leaseOptions);
     } catch (err) {
       log.error(`[worker] lease failed: ${err.message}`);
       // The backend no longer knows this worker (database reset, row swept): register again.

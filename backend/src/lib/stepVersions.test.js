@@ -126,8 +126,8 @@ test('both places that pick a computer ask the same: the steps and the test\'s o
   const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
   const route = src('../routes/runs.js'), dispatch = src('../services/runService.js');
   // GET /run-route (what the test page says) and dispatchRun (where the run goes).
-  assert.match(route, /minApp = neededAppFor\(filled, \{ filled: true, failWhen: session\.fail_when \}\)/);
-  assert.match(dispatch, /const minApp = neededAppFor\(substituteVariables\(actions, variables\), \{ filled: true, failWhen \}\)/);
+  assert.match(route, /minApp = neededAppFor\(filled, \{ filled: true, failWhen: session\.fail_when, written: runActions \}\)/);
+  assert.match(dispatch, /const minApp = neededAppFor\(substituteVariables\(actions, variables\), \{ filled: true, failWhen, written: actions \}\)/);
   assert.match(dispatch, /SELECT s\.fail_when FROM runs r JOIN sessions s ON s\.id = r\.session_id WHERE r\.id = \$1/);
   // The same setting goes to the engine with the job (feature 9), only when a box is ticked: the job of
   // a test of today is what it was. The run's own test: for "Run another test's steps", the outer one.

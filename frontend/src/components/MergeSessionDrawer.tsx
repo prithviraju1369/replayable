@@ -1,9 +1,11 @@
+import { Picker } from '../ui/Picker';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { GitMerge, X, AlertTriangle, Info, CheckCircle, GripVertical } from 'lucide-react';
 import { validateMerge, mergeSessions, fetchProjects, fetchSessions } from '../lib/api';
 import type { Session, MergeValidationResult } from '../types';
-import { Select } from '../ui';
+import { Input } from '../ui';
+import { matches } from '../lib/pick';
 
 interface Props {
   sessions: Session[];
@@ -27,6 +29,7 @@ export function MergeSessionDrawer({ sessions, onClose }: Props) {
   const [extraSessions, setExtraSessions] = useState<Session[]>([]);
   const [showAddPanel, setShowAddPanel] = useState(true);
   const [addProjectId, setAddProjectId] = useState('');
+  const [findAdd, setFindAdd] = useState('');
   const [addProjectSessions, setAddProjectSessions] = useState<Session[]>([]);
   const [loadingAddSessions, setLoadingAddSessions] = useState(false);
 
@@ -202,18 +205,16 @@ export function MergeSessionDrawer({ sessions, onClose }: Props) {
 
             {showAddPanel && (
               <div className="mt-2 space-y-2">
-                <Select
-                  value={addProjectId}
-                  onChange={e => handleAddProjectChange(e.target.value)} className="w-full text-xs">
-                  <option value="">Select project…</option>
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </Select>
+                <Picker value={addProjectId} onChange={handleAddProjectChange} label="Project to add a test from" placeholder="Select project…" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
 
                 {loadingAddSessions && <p className="text-xs text-subtle">Loading tests…</p>}
 
+                {!loadingAddSessions && addProjectSessions.length > 8 && (
+                  <Input type="search" value={findAdd} onChange={e => setFindAdd(e.target.value)} placeholder="Find a test" aria-label="Find a test to add" className="text-xs" />
+                )}
                 {!loadingAddSessions && addProjectSessions.length > 0 && (
                   <div className="space-y-1 max-h-40 overflow-y-auto">
-                    {addProjectSessions.map(s => (
+                    {addProjectSessions.filter(s => matches({ value: s.id, label: s.title || '' }, findAdd)).map(s => (
                       <button
                         key={s.id}
                         onClick={() => handleAddSession(s)}
@@ -237,11 +238,7 @@ export function MergeSessionDrawer({ sessions, onClose }: Props) {
         <div className="px-6 py-4 border-b space-y-3">
           <div>
             <label className="block text-xs font-medium text-muted mb-1">Target project</label>
-            <Select
-              value={targetProjectId}
-              onChange={e => setTargetProjectId(e.target.value)} className="w-full text-sm">
-              {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
+            <Picker value={targetProjectId} onChange={setTargetProjectId} label="Target project" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
           </div>
           <div>
             <label className="block text-xs font-medium text-muted mb-1">Name of the new test <span className="text-danger-fg">*</span></label>

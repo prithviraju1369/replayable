@@ -141,5 +141,5 @@ export function junitCause(run, results) {
   if (!v || v.tone !== 'danger' || v.step == null) return { headline: null, note: null };
   const before = v.lookAt != null ? (results || []).find(r => r.sequence === v.lookAt) : null;
   if (!before) return { headline: null, note: v.note || null };
-  return { headline: `${wrongPageHeadline(before.sequence, junitStepName(before), !!v.signIn)}. ${v.signIn ? SAVED_PASSWORD_NEXT : `Look at the screenshot of step ${before.sequence}.`}`, note: v.note || null };
+  return { headline: `${wrongPageHeadline(before.sequence, junitStepName(before), !!v.signIn)}. ${v.signIn ? SAVED_PASSWORD_NEXT : `Look at the screenshot of step ${before.sequence}.`}`, headlineStep: before.sequence, note: v.note || null };
 }

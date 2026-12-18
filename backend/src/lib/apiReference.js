@@ -181,6 +181,7 @@ export const OPERATIONS = [
       { name: 'environmentId', in: 'body', schema: ID, description: 'The environment whose variables the run uses. Default: the test\'s own default environment.' },
       { name: 'device', in: 'body', schema: { type: 'string', default: 'desktop' }, description: 'A device profile id from the list of devices, for phone and tablet sizes. Left out, the run takes the screen size the test was recorded at when it has one, else `desktop`.' },
       { name: 'datasets', in: 'body', schema: { type: 'array', items: ID }, description: 'A test with a data list runs once for each row of the datasets of its list that are for the run\'s environment (the answer then has `runs`, one per row, and `matrixId`). This narrows it to these datasets of the list; `[]` runs it once, as written.' },
+      { name: 'rows', in: 'body', schema: { type: 'array', items: ID }, description: 'Only these rows, for this run only: one run for each. They may also be rows of a dataset that is not in the test\'s list, such as the one a helper inside the test needs. A row that was deleted, or that the list does not give the run\'s environment, refuses the run (400 `ROW_NOT_IN_LIST`).' },
     ],
     successStatus: 201,
     example: { ok: true, run: { id: '5473ca7d-ada7-4f2f-a656-751e13c6e31b', session_id: 'a07f0795-8535-4c72-a6b6-17dd2bac4474', status: 'queued', triggered_by: 'dashboard', environment_id: null, device_profile: 'desktop', expected_steps: 2, started_at: null, completed_at: null } },
@@ -247,13 +248,13 @@ export const OPERATIONS = [
     summary: 'Run every test with a tag',
     description: 'Starts one run for each completed test that carries the tag (or the story), or for every completed test when `all` is `true`, all against the named environment, and answers with the batch id. With `asRecorded` the batch has no environment of its own: each test runs on its own default environment, or as it was recorded. Tests are tagged in the dashboard. Read the batch until its status is no longer `running`.',
     params: [
-      // Run plans (2026-12-14): a tag, a story, or "all" of the same projects with a run plan runs by it.
-      { name: 'tag', in: 'body', schema: { type: 'string' }, description: 'Run the tests with this tag. Give one of `tag`, `story` and `all`, never two. When the tag has a run plan (made on the Batches page; a tag may have one for every project and one for a set of projects, and the plan for exactly the `projectIds` given here comes first), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here, on the device and in the browsers the plan names unless `device` is given here. The same holds for a `story` and for `all`: when a run plan exists for that story, or for all tests of the same `projectIds`, the batch runs by it.' },
+      // Batch plans (2026-12-14): a tag, a story, or "all" of the same projects with a batch plan runs by it.
+      { name: 'tag', in: 'body', schema: { type: 'string' }, description: 'Run the tests with this tag. Give one of `tag`, `story` and `all`, never two. When the tag has a batch plan (made on the Batches page; a tag may have one for every project and one for a set of projects, and the plan for exactly the `projectIds` given here comes first), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here, on the device and in the browsers the plan names unless `device` is given here. The same holds for a `story` and for `all`: when a batch plan exists for that story, or for all tests of the same `projectIds`, the batch runs by it.' },
       { name: 'story', in: 'body', schema: { type: 'string' }, description: 'Run the tests linked to this story id.' },
       // `all` and `asRecorded` were added on 2026-12-06 (the dashboard\'s "All tests of a project" and "As recorded").
       { name: 'all', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` runs every completed test of `projectIds`, or of every project without them, instead of the tests with a tag or a story.' },
       // `savedBatch` was added on 2026-12-12 (saved batches: tests in an order of their own).
-      { name: 'savedBatch', in: 'body', schema: { type: 'string' }, description: 'The name (or id) of a run plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on `environmentName` (or `environmentId`) when one is given; on its own device or screen size unless `device` is given; in its own browsers (a plan in several browsers runs every test and every group once in each); and with an AI summary when the plan asks for one. Given without `tag`, `story` or `all`.' },
+      { name: 'savedBatch', in: 'body', schema: { type: 'string' }, description: 'The name (or id) of a batch plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on `environmentName` (or `environmentId`) when one is given (by the plan\'s tab for that environment, when it has one); on its own device or screen size unless `device` is given; in its own browsers (a plan in several browsers runs every test and every group once in each); and with an AI summary when the plan asks for one. Given without `tag`, `story` or `all`.' },
       { name: 'environmentName', in: 'body', schema: { type: 'string' }, description: 'The name of the environment to run against, from the list of environments. Required unless `asRecorded` is `true` or a `savedBatch` is named (then it is used instead of the plan\'s own).' },
       { name: 'asRecorded', in: 'body', schema: { type: 'boolean', default: false }, description: '`true`, sent without `environmentName`, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers `As recorded` as its `environment_name`.' },
       { name: 'projectIds', in: 'body', schema: { type: 'array', items: ID }, description: 'Only tests of these projects. Default: every project.' },
@@ -277,6 +278,28 @@ export const OPERATIONS = [
     ],
     example: { ok: true, batches: [{ id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', story: null, environment_name: 'staging', status: 'running', triggered_by: 'cli', created_at: '2026-11-13T03:24:43.767Z', completed_at: null }], next: null },
     compact: (d, ctx) => ({ batches: (d.batches || []).map((b) => ({ id: b.id, tag: b.tag ?? undefined, story: b.story ?? undefined, environment: b.environment_name, status: b.status, createdAt: b.created_at, completedAt: b.completed_at, url: link(ctx, `/batches/${b.id}`) })), older: d.next ? { before: d.next, note: 'There are older batches: list_batches with this value as `before` lists them.' } : undefined }),
+  },
+  // Added 2026-12-16: an assistant could run a batch plan only by a name it had no way to find.
+  {
+    id: 'listBatchPlans', tool: 'list_batch_plans', method: 'GET', path: '/saved-batches', keys: ['org', 'ci'],
+    summary: 'List batch plans',
+    description: 'The batch plans of the workspace, made on the Batches page. A batch plan holds which tests run (a tag, a story, a Jira sprint, all tests of projects, or tests picked by hand), their order in groups, their data and the environment. `environments` are the environments the plan has a tab of its own for; any other environment runs the first tab on its own address. A plan runs with `savedBatch` set to its name on the batch call.',
+    params: [],
+    example: { ok: true, savedBatches: [{ id: 'b5ccd1c0-63d3-44fc-a5d7-51e428e939d6', name: 'Smoke', selection: { kind: 'tag', tag: 'smoke' }, environment_name: 'staging', tabs: [{ id: 'b5ccd1c0-63d3-44fc-a5d7-51e428e939d6', main: true, environment_name: 'staging' }], project_names: ['Shop'], tests: [[{ id: '0b9a', title: 'Sign in' }]], loose: [], last_status: 'completed', last_batch_id: null }] },
+    compact: (d, ctx) => ({ plans: (d.savedBatches || []).map((b) => {
+      const sel = b.selection || {};
+      const tests = [...(b.tests || []).flat(), ...(b.loose || [])].filter((t) => !t.helper);
+      return {
+        id: b.id, name: b.name,
+        runs: sel.kind === 'tag' ? `tests tagged "${sel.tag}"` : sel.kind === 'story' ? `tests of story ${sel.story}` : sel.kind === 'jira' ? `stories of a Jira ${sel.of}` : sel.kind === 'all' ? 'all tests of its projects' : 'tests picked by hand',
+        projects: b.project_names?.length ? b.project_names : undefined,
+        environment: b.environment_name || 'as recorded',
+        environments: (b.tabs || []).map((t) => t.environment_name).filter(Boolean),
+        groups: (b.tests || []).length, tests: tests.length,
+        lastStatus: b.last_status ?? undefined, lastBatchId: b.last_batch_id ?? undefined,
+        url: link(ctx, `/batches/plans/${b.id}`),
+      };
+    }) }),
   },
   {
     id: 'getBatch', tool: 'get_batch', method: 'GET', path: '/runs/batch/{batchId}', keys: ['org', 'ci'],
@@ -315,7 +338,7 @@ export const OPERATIONS = [
   {
     id: 'getTestData', tool: null, method: 'GET', path: '/sessions/{sessionId}/data', keys: ['org', 'ci'],
     summary: 'Read a test\'s data list',
-    description: 'The datasets a test runs with: each for the environments named (`environmentIds` null = every environment), with every row (`rowIds` null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written.',
+    description: 'The datasets a test runs with: each for the environments named (`environmentIds` null = every environment), with every row (`rowIds` null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written. `names` are the variables its steps use, with the helper each is in; `offered` are datasets that have them and are not in the list: they are used only when a run names their `rows`. `unused` lists, for each of these datasets, the columns no step names: their values change nothing.',
     params: [{ name: 'sessionId', in: 'path', required: true, schema: ID, description: 'The test.' }],
     example: { ok: true, entries: [{ datasetId: 'b1c3e1de-63c4-4b7e-9d3e-2f7f8f0a1c11', datasetName: 'Shop users', rowCount: 3, rowIds: null, environmentIds: ['0e5a3a4b-1d0f-4a8e-9f3e-6c1a2b3c4d5e'] }] },
   },

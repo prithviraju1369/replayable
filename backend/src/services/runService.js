@@ -17,6 +17,7 @@ import * as usageService from './usageService.js';
 import { jobStepDelay } from '../lib/stepDelay.js';
 import { gridCredentialOutcome } from '../lib/browserstack.js';
 import { substituteVariables } from '../lib/variables.js';
+import { placeNames } from '../lib/selectorVariables.js';
 import { testScope, routeJob } from '../lib/runRoute.js';
 import { marksOfRun, judgeExpected, judgedRow, marksToKeep, markOf } from '../lib/expectedFailure.js';
 import { checkStepSql } from '../lib/runCounts.js';
@@ -78,7 +79,8 @@ export function scopeVariables(actions, variables = {}) {
   const referenced = new Set();
   const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
   for (const a of actions || []) {
-    for (const field of ['value', 'url', 'locator_value_1', 'locator_value_2', 'locator_value_3', 'locator_value_4', 'locator_value_5', 'locator_value_6', 'locator_value_7']) {
+    for (const n of placeNames(a)) referenced.add(n);
+    for (const field of ['value', 'url']) {
       const text = a?.[field];
       if (typeof text !== 'string') continue;
       let m; while ((m = re.exec(text))) referenced.add(m[1]);
@@ -100,7 +102,7 @@ export function scopeVariables(actions, variables = {}) {
 // inside the desktop app (jobService.enqueue).
 // `order` (services/runOrderService.js): { handOn: the run keeps what the next one starts from;
 // waitFor: the run id this run waits for and starts from }.
-export async function dispatchRun(run, actions, figmaConfig, basicAuth, variables = {}, { orgId = null, execution = 'auto', requestHeaders = null, proxy = null, grid = null, browserSettings = null, engine = null, stepDelayMs = 0, requestedBy = null, fromComputer = null, order = null } = {}) {
+export async function dispatchRun(run, actions, figmaConfig, basicAuth, variables = {}, { orgId = null, execution = 'auto', requestHeaders = null, proxy = null, grid = null, browserSettings = null, engine = null, stepDelayMs = 0, requestedBy = null, fromComputer = null, order = null, pinnedWorkerId = null } = {}) {
   requestedBy = UUID.test(String(requestedBy || '')) ? requestedBy : null;
   // Read before the variables are narrowed and the steps leave: the addresses the test visits.
   const scope = testScope(substituteVariables(actions, variables));
@@ -129,9 +131,9 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
   const route = routeJob(routing);
   // What the steps need, and the test's own "Fail a step when the page…" (above): the same rule as
   // GET /run-route, so that the test page says where it runs and the run goes there.
-  const minApp = neededAppFor(substituteVariables(actions, variables), { filled: true, failWhen });
+  const minApp = neededAppFor(substituteVariables(actions, variables), { filled: true, failWhen, written: actions });
   // A run that hands on or starts from another needs an app that does (services/runOrderService.js).
-  // A test of a run plan's group (order.group = { key, pos, last }) runs on the computer that ran the
+  // A test of a batch plan's group (order.group = { key, pos, last }) runs on the computer that ran the
   // group so far, in its browser (runner engine/groupSession.js): nothing is handed through here.
   const group = order?.group && typeof order.group.key === 'string' ? order.group : null;
   const ordered = !!(order && (order.handOn || order.waitFor || group));
@@ -153,7 +155,7 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
     ...(grid ? { grid } : {}),
     ...(engine && engine !== 'chromium' ? { engine } : {}),
     ...(appNeeded ? { minApp: appNeeded } : {}),
-    // A test of a run plan's group: goes on in the browser of the group's test before it (runner groupSession.js).
+    // A test of a batch plan's group: goes on in the browser of the group's test before it (runner groupSession.js).
     ...(group ? { keep: { key: group.key, pos: group.pos, last: !!group.last } } : {}),
     ...(failWhen ? { failWhen } : {}),
     // Replay speed: a pause after each step, only in a job that nothing but the
@@ -161,7 +163,7 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
     ...(jobStepDelay(stepDelayMs, { kindRequired, grid }) ? { stepDelayMs: jobStepDelay(stepDelayMs, { kindRequired, grid }) } : {}),
     callbackUrl: process.env.CALLBACK_URL || `http://localhost:${config.port}`,
   };
-  const job = await jobService.enqueue({ orgId: resolvedOrgId, runId: run.id, payload, kindRequired, requestedBy, ownOnly, fromComputer, waiting: !!order?.waitFor });
+  const job = await jobService.enqueue({ orgId: resolvedOrgId, runId: run.id, payload, kindRequired, requestedBy, ownOnly, fromComputer, waiting: !!order?.waitFor, pinnedWorkerId });
   // The run it waits for may have ended already.
   if (order?.waitFor) await settleAfter(order.waitFor);
   return job;
@@ -726,7 +728,7 @@ export async function getRunById(id) {
             r.made,
             -- the tries that failed before the one the run ends with (lib/runRetry.js)
             r.retried,
-            -- steps its run plan left out (services/savedBatchService.js): [{ sequence, type }]; and the plan
+            -- steps its batch plan left out (services/savedBatchService.js): [{ sequence, type }]; and the plan
             r.left_out, r.group_key, r.group_pos, (SELECT json_build_object('name', b.saved_batch_name, 'tag', b.tag) FROM run_batches b WHERE b.id = r.batch_id AND b.saved_batch_id IS NOT NULL) AS run_plan,
             -- the run it waits for and starts from (services/runOrderService.js): { id, title, status }
             (SELECT json_build_object('id', src.id, 'title', ss.title, 'status', src.status, 'sessionId', src.session_id) FROM runs src JOIN sessions ss ON ss.id = src.session_id WHERE src.id = r.handover_from) AS starts_from,
@@ -758,7 +760,7 @@ export async function getRunById(id) {
   );
   const run = result.rows[0] || null;
   if (run) run.screen = screenOf(run);
-  // A helper its group ran already (run plans): whether that run passed, for the page's sentence.
+  // A helper its group ran already (batch plans): whether that run passed, for the page's sentence.
   const firsts = Array.isArray(run?.left_out) ? [...new Set(run.left_out.map(e => e.afterRun).filter(x => /^[0-9a-f-]{36}$/i.test(String(x || ''))))] : [];
   if (firsts.length) {
     const { rows } = await query('SELECT id, status FROM runs WHERE id = ANY($1::uuid[]) AND batch_id IS NOT DISTINCT FROM $2', [firsts, run.batch_id]);

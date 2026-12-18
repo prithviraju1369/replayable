@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [orgs, setOrgs] = useState<OrgSummary[]>([]);
   const [staff, setStaff] = useState(false);
   // Invite only: set until an administrator has let this person in (or when access was taken away).
-  const [access, setAccess] = useState<{ state: 'pending' | 'declined'; note: string | null } | null>(null);
+  const [access, setAccess] = useState<{ state: 'pending' | 'declined'; note: string | null; heard: { from: string; detail: string | null } | null } | null>(null);
   const [waiting, setWaiting] = useState<false | 'restarting' | 'busy'>(false);     // the server is not answering; we keep asking
 
   async function refresh() {
@@ -45,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const me = await fetchMe();
         setType(me.type); setUser(me.user); setOrg(me.org); setRole(me.role); setOrgs(me.orgs || []); setStaff(me.staff === true);
-        setAccess(me.access ? { state: me.access, note: me.accessNote ?? null } : null);
+        setAccess(me.access ? { state: me.access, note: me.accessNote ?? null, heard: me.accessHeard ?? null } : null);
         setAuthed(true); setWaiting(false); setReady(true);
         return;
       } catch (err: any) {
@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ ready, authed, type, user, org, role, orgs, refresh, switchOrg, signOut, canManage, viewOnly, staff, waiting }}>
-      {ready && authed && access ? <AccessGate email={user?.email} access={access.state} note={access.note} onCheck={refresh} /> : children}
+      {ready && authed && access ? <AccessGate email={user?.email} access={access.state} note={access.note} heard={access.heard} onCheck={refresh} /> : children}
     </AuthContext.Provider>
   );
 }

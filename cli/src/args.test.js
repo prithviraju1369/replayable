@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { resolve, getArg, apiUrlFrom, helpFor, DEFAULT_API_URL, EXIT, COMMANDS } from './args.js';
 
 test('the server is the hosted service unless --api-url or QA_API_URL says otherwise', () => {
@@ -136,4 +137,35 @@ test('the program: help on stdout with 0, a wrong command line on stderr with 2'
   assert.equal(run('worker').status, 2);
   const version = run('--version');
   assert.equal(version.status, 0); assert.match(version.stdout, /^\d+\.\d+\.\d+/);
+});
+
+test('run-batch --here: runs on this computer, screenshots online unless told otherwise', () => {
+  const r = resolve(['run-batch', '--tag', 'smoke', '--env', 'Staging', '--api-key', 'k', '--here'], {});
+  assert.deepEqual(r.options.here, { evidence: 'cloud', headed: false, proxyUrl: null, parallel: 2 });
+  assert.equal(resolve(['run-batch', '--tag', 's', '--env', 'S', '--api-key', 'k', '--here', '--parallel', '4'], {}).options.here.parallel, 4);
+  assert.equal(resolve(['run-batch', '--tag', 's', '--env', 'S', '--api-key', 'k', '--here', '--parallel', '9'], {}).kind, 'usage');
+  assert.equal(resolve(['run-batch', '--tag', 'smoke', '--env', 'Staging', '--api-key', 'k'], {}).options.here, undefined);
+  assert.equal(resolve(['run-batch', '--tag', 'smoke', '--env', 'Staging', '--api-key', 'k', '--here', '--evidence', 'disk'], {}).kind, 'usage');
+});
+
+test('run-batch --plan: a batch plan by name, in its own environment or the one given; --saved still works', () => {
+  const ask = (...a) => resolve(['run-batch', '--api-key', 'k', ...a], {});
+  assert.equal(ask('--plan', 'Checkout').options.savedBatch, 'Checkout');
+  assert.equal(ask('--plan', 'Checkout').options.environmentName, null);
+  const uat = ask('--saved', 'Checkout', '--env', 'UAT03').options;
+  assert.deepEqual([uat.savedBatch, uat.environmentName], ['Checkout', 'UAT03']);
+  assert.equal(ask('--plan', 'Checkout', '--tag', 'smoke').exitCode, EXIT.usage);
+  assert.equal(ask('--plan').exitCode, EXIT.usage);
+  assert.match(ask('--plan', '--env', 'UAT03').message, /name of the batch plan/);
+});
+
+test('every place that says how to get the browser names the version the engine runs', () => {
+  // Without a version npx fetches the newest Playwright, whose browser the engine cannot start.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const version = JSON.parse(readFileSync(`${root}runner/package.json`, 'utf8')).dependencies.playwright;
+  for (const file of ['cli/README.md', 'cli/src/args.js', 'frontend/src/pages/Workers.tsx', 'frontend/src/pages/RunPlan.tsx']) {
+    const said = readFileSync(root + file, 'utf8').match(/npx playwright(@[\d.]+)? install /g) || [];
+    assert.ok(said.length, file);
+    for (const words of said) assert.equal(words, `npx playwright@${version} install `, file);
+  }
 });

@@ -86,10 +86,13 @@ test('what the assistant\'s browser is handed: the test\'s steps with the tests 
   assert.equal(pre.steps[1].value, '{{LOGIN_PASSWORD}}');
   assert.equal(pre.variables.LOGIN_PASSWORD, 'hunter2-secret');
   assert.deepEqual(pre.privateNames, ['LOGIN_PASSWORD']);
-  // Not a test of this project, of this workspace, or one still being recorded.
+  // A test of another project of the workspace is a start too; not one of another workspace, or one still being recorded.
   const B = await workspace('elsewhere');
   await assert.rejects(startAfter.forRun(B.orgId, toCart, null, owner), { code: 'START_AFTER_NOT_FOUND' });
-  await assert.rejects(startAfter.forRun(A.orgId, toCart, B.projectId, owner), { code: 'START_AFTER_NOT_FOUND' });
+  const elsewhere = (await api('/projects', { method: 'POST', token: A.token, body: { name: 'Second shop' } })).data.project.id;
+  assert.equal((await startAfter.forRun(A.orgId, toCart, elsewhere, owner)).sessionId, toCart, 'saved in another project, started after this one');
+  const listed = (await startAfter.options({ orgId: A.orgId, projectId: elsewhere })).tests;
+  assert.ok(listed.some(t => t.id === toCart && t.projectId === A.projectId && t.projectName), 'the other project\'s tests are offered, with their project');
   await assert.rejects(startAfter.forRun(A.orgId, half, A.projectId, owner), { code: 'START_AFTER_RECORDING' });
   await assert.rejects(startAfter.forRun(A.orgId, 'cart', A.projectId, owner), { code: 'START_AFTER_INVALID' });
 });

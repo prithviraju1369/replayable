@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { Button } from '../ui';
+import { FindBox, matches } from '../ui/Picker';
 import { fetchProjects, fetchSessions, fetchEnvironments, fetchDatasets, exportBundle } from '../lib/api';
 import type { Project, Session, Environment, Dataset } from '../types';
 
@@ -10,6 +11,8 @@ export function ExportTab() {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(new Set());
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
+  const [findProject, setFindProject] = useState('');
+  const [findTest, setFindTest] = useState('');
   const [projectSessions, setProjectSessions] = useState<Session[]>([]);
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set());
   const [selectedEnvironmentNames, setSelectedEnvironmentNames] = useState<Set<string>>(new Set());
@@ -75,24 +78,31 @@ export function ExportTab() {
     <div className="space-y-6">
       <p className="text-sm text-muted">Tick what to take along, then download the file. Passwords and other secret values are never put in it. <span className="text-subtle" title="Technical detail">(The file is named replayable-export-date.json.)</span></p>
       <div>
-        <h3 className="text-sm font-semibold text-ink mb-2">Projects</h3>
-        <div className="border rounded-lg divide-y">
-          {projects.map(p => (
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <h3 className="text-sm font-semibold text-ink">Projects</h3>
+          {projects.length > 8 && <span className="text-xs text-muted">{selectedProjectIds.size ? `${selectedProjectIds.size} ticked` : 'None ticked'}</span>}
+          <FindBox value={findProject} onChange={setFindProject} count={projects.length} placeholder="Find a project" className="w-56 max-w-full ml-auto" />
+        </div>
+        <div className="border rounded-lg divide-y max-h-[28rem] overflow-y-auto">
+          {projects.filter(p => matches({ value: p.id, label: p.name }, findProject) || selectedProjectIds.has(p.id) || expandedProjectId === p.id).map(p => (
             <div key={p.id}>
               <div className="flex items-center gap-2 px-3 py-2">
-                <input
-                  type="checkbox"
-                  checked={selectedProjectIds.has(p.id)}
-                  onChange={() => toggleInSet(setSelectedProjectIds, p.id)}
-                />
-                <span className="flex-1 text-sm">{p.name}</span>
-                <button onClick={() => toggleExpand(p.id)} className="text-xs text-brand-600 hover:underline">
+                <label className="flex-1 min-w-0 flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedProjectIds.has(p.id)}
+                    onChange={() => toggleInSet(setSelectedProjectIds, p.id)}
+                  />
+                  <span className="text-sm truncate" title={p.name}>{p.name}</span>
+                </label>
+                <button onClick={() => toggleExpand(p.id)} aria-expanded={expandedProjectId === p.id} aria-label={`${expandedProjectId === p.id ? 'Hide tests of' : 'Pick tests of'} ${p.name} instead`} className="text-xs text-brand-600 hover:underline shrink-0">
                   {expandedProjectId === p.id ? 'Hide tests' : 'Pick tests instead'}
                 </button>
               </div>
               {expandedProjectId === p.id && (
-                <div className="pl-8 pb-2 space-y-1">
-                  {projectSessions.map(s => (
+                <div className="pl-8 pr-3 pb-2 space-y-1">
+                  <FindBox value={findTest} onChange={setFindTest} count={projectSessions.length} placeholder="Find a test" className="mb-1 max-w-xs" />
+                  {projectSessions.filter(s => matches({ value: s.id, label: s.title || '' }, findTest) || selectedSessionIds.has(s.id)).map(s => (
                     <label key={s.id} className="flex items-center gap-2 text-sm text-muted">
                       <input
                         type="checkbox"

@@ -3,24 +3,21 @@
 // server puts the steps in when a run is made, so every way of running does the same).
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Button, Select } from '../ui';
+import { Button } from '../ui';
+import { Picker, type PickItem } from '../ui/Picker';
 import { fetchSessions } from '../lib/api';
 import { SaveStep } from './SaveStep';
 
 interface TestRow { id: string; title: string; action_count?: number; helper?: boolean }
 
 const stepsOf = (t: TestRow) => typeof t.action_count === 'number' ? ` (${t.action_count} ${t.action_count === 1 ? 'step' : 'steps'})` : '';
-// The tests to choose from: helpers first, in a group of their own and named as helpers, then the other tests.
-export function TestOptions({ tests }: { tests: TestRow[] | null }) {
+// The tests to choose from, for the type-to-find Picker: helpers first, in a group of their own, then the other tests.
+export function testItems(tests: TestRow[] | null): PickItem[] {
   const helpers = (tests || []).filter(t => t.helper);
   const others = (tests || []).filter(t => !t.helper);
-  if (!helpers.length) return <>{others.map(t => <option key={t.id} value={t.id}>{t.title}{stepsOf(t)}</option>)}</>;
-  return (
-    <>
-      <optgroup label="Helpers">{helpers.map(t => <option key={t.id} value={t.id}>{t.title} · helper{stepsOf(t)}</option>)}</optgroup>
-      {others.length > 0 && <optgroup label="Other tests">{others.map(t => <option key={t.id} value={t.id}>{t.title}{stepsOf(t)}</option>)}</optgroup>}
-    </>
-  );
+  const item = (t: TestRow, group?: string): PickItem => ({ value: t.id, label: t.title, group, note: stepsOf(t).trim().replace(/^\(|\)$/g, '') || undefined, keywords: t.helper ? 'helper' : undefined });
+  if (!helpers.length) return others.map(t => item(t));
+  return [...helpers.map(t => item(t, 'Helpers')), ...others.map(t => item(t, 'Other tests'))];
 }
 
 // The tests of the project that can be used here: every one but this test itself.
@@ -52,10 +49,8 @@ export function RunTestEditor({ value, projectId, ownId, onSave }: { value: stri
       </p>
       {gone && <p className="text-danger-fg">“{parsed.title || 'The test this step names'}” is not among this project's tests any more, so this test cannot run. Choose another, or remove the step.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={chosen} onChange={e => setChosen(e.target.value)} aria-label="The test whose steps run here" className="!w-auto max-w-full text-xs" disabled={tests === null}>
-          <option value="">{tests === null ? 'Reading the tests…' : 'Choose a test…'}</option>
-          <TestOptions tests={tests} />
-        </Select>
+        <Picker value={chosen} onChange={setChosen} items={testItems(tests)} label="The test whose steps run here" className="!w-72 max-w-full" disabled={tests === null}
+          placeholder={tests === null ? 'Reading the tests…' : 'Choose a test…'} searchPlaceholder="Find a test" recentKey="run-test" />
         <SaveStep dirty={!!picked && chosen !== (parsed.sessionId || '')} onSave={() => picked && onSave(JSON.stringify({ sessionId: picked.id, title: picked.title }))} />
         {current && <Link to={`/tests/${current.id}`} className="text-brand-700 hover:underline">Open “{current.title}”</Link>}
       </div>

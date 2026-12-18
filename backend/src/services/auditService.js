@@ -60,6 +60,7 @@ const NAME_SQL = {
   environment: 'SELECT name FROM environments WHERE id = $1',
   dataset: 'SELECT name FROM datasets WHERE id = $1',
   placeholder: 'SELECT name FROM dynamic_placeholders WHERE id = $1',
+  page_element: 'SELECT name FROM page_elements WHERE id = $1',
   user: 'SELECT email AS name FROM users WHERE id = $1',
 };
 export async function nameOf(type, id) {

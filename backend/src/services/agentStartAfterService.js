@@ -4,7 +4,8 @@
 // page it ends on. The new test keeps that as ONE step, "Run the steps of <that test>" (a `run-test`
 // step, lib/includedTests.js), followed only by the steps of its own use case.
 //
-//   options()   the project's tests a run may start after: the person chooses one, or an address.
+//   options()   the tests a run may start after: the chosen project's first, then those of the
+//               workspace's other projects (owner 2026-12-18); the person chooses one, or an address.
 //   forRun()    that test's steps and values as a run of it gets them, for the assistant's browser.
 import { query } from '../db/connection.js';
 import { actionsForRun } from './includedTestsService.js';
@@ -15,18 +16,18 @@ import { refusalReason } from '../lib/browserRunSecrets.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (status, code, message) => Object.assign(new Error(message), { status, code });
 
-export const MAX_CANDIDATES = 60;
+export const MAX_CANDIDATES = 2000;   // every test of a large workspace (review 2026-12-18: 200 hid most of 640)
 const short = (t, n) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 // An address without what is private or noise in it: the page, not the query.
 const pageOf = (url) => { try { const u = new URL(String(url)); return `${u.origin}${u.pathname}`; } catch { return null; } };
 
-/** The tests of a project a run may start after: finished recordings with steps, helpers first, then
- * the newest. Each says how many steps it has and the page it ends on (its last passing run's last
+/** The tests a run may start after, from every project of the workspace: the chosen project's first,
+ * then the others by name; in each, helpers first, then the newest. Finished recordings with steps. Each says how many steps it has and the page it ends on (its last passing run's last
  * page, else where its last step was recorded). */
 export async function candidates(orgId, projectId) {
   if (!UUID.test(String(projectId || ''))) return [];
   const { rows } = await query(
-    `SELECT s.id, s.title, s.is_helper,
+    `SELECT s.id, s.title, s.is_helper, s.project_id, p.name AS project_name,
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS steps,
             COALESCE(
               (SELECT rr.page_url FROM runs r JOIN run_results rr ON rr.run_id = r.id
@@ -34,10 +35,11 @@ export async function candidates(orgId, projectId) {
                 ORDER BY r.started_at DESC NULLS LAST, rr.sequence DESC LIMIT 1),
               (SELECT a.url FROM actions a WHERE a.session_id = s.id AND a.url IS NOT NULL ORDER BY a.sequence DESC LIMIT 1)) AS ends_at
        FROM sessions s JOIN projects p ON p.id = s.project_id
-      WHERE s.project_id = $1 AND p.org_id = $2 AND s.status <> 'recording' AND (s.code->>'shared' = 'true') IS NOT TRUE
+      WHERE p.org_id = $2 AND s.status <> 'recording' AND (s.code->>'shared' = 'true') IS NOT TRUE
         AND EXISTS (SELECT 1 FROM actions a WHERE a.session_id = s.id)
-      ORDER BY s.is_helper DESC, s.created_at DESC LIMIT $3`, [projectId, orgId, MAX_CANDIDATES]);
-  return rows.map(r => ({ id: r.id, title: r.title || 'Untitled test', helper: r.is_helper === true, steps: r.steps, endsAt: pageOf(r.ends_at) }));
+      ORDER BY (s.project_id = $1) DESC, lower(p.name), p.id, s.is_helper DESC, s.created_at DESC LIMIT $3`, [projectId, orgId, MAX_CANDIDATES]);
+  return rows.map(r => ({ id: r.id, title: r.title || 'Untitled test', helper: r.is_helper === true, steps: r.steps, endsAt: pageOf(r.ends_at),
+    projectId: r.project_id, projectName: r.project_name || 'Untitled project' }));
 }
 
 /** The tests a run may start after: the person chooses one, or starts at an address. (A first version
@@ -50,14 +52,15 @@ export async function options({ orgId, projectId }) {
 
 /** The test a run starts after, as a run of it gets it: its steps (with the steps of the tests it uses
  * in their places), the values those steps need, and which of them are private (never shown to the
- * model or the person). A test of another workspace or project is one that does not exist. */
+ * model or the person). A test of any project of the workspace may be chosen (owner 2026-12-18); one of
+ * another workspace is one that does not exist. `projectId` (where the new test is saved) is not a limit. */
 export async function forRun(orgId, sessionId, projectId = null, auth = null) {
   if (!UUID.test(String(sessionId || ''))) throw bad(422, 'START_AFTER_INVALID', 'The test to start after is not a test');
   const { rows: [s] } = await query(
     `SELECT s.id, s.title, s.project_id, s.status, s.created_by,
             (SELECT e.id FROM environments e WHERE e.id = s.default_environment_id AND e.org_id = p.org_id) AS environment_id
        FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1 AND p.org_id = $2`, [sessionId, orgId]);
-  if (!s || (projectId && s.project_id !== projectId)) throw bad(404, 'START_AFTER_NOT_FOUND', 'The test to start after is not in this project');
+  if (!s) throw bad(404, 'START_AFTER_NOT_FOUND', 'The test to start after is not in this workspace');
   const title = s.title || 'Untitled test';
   if (s.status === 'recording') throw bad(422, 'START_AFTER_RECORDING', `“${title}” is still being recorded, so a run cannot start after it yet`);
   let prepared, includedSessionIds;

@@ -16,12 +16,14 @@ import * as handoverService from './handoverService.js';
  * these runs (payload.minApp). */
 export const HANDOVER_APP = '1.1.43';
 export const withHandoverApp = (minApp) => (!minApp || olderThan(minApp, HANDOVER_APP) ? HANDOVER_APP : minApp);
-/** The first app that runs a run plan's group in one browser kept open (runner engine/groupSession.js). */
+/** The first app that runs a batch plan's group in one browser kept open (runner engine/groupSession.js). */
 export const GROUP_APP = '1.1.44';
 export const withGroupApp = (minApp) => (!minApp || olderThan(minApp, GROUP_APP) ? GROUP_APP : minApp);
 /** What the rest of a group says when the computer running it went away (owner 2026-12-14). */
 export const CANNOT_RUN_HERE = 'Skipped: the computer running this group cannot run this test (it needs a newer app, another browser, or a site only another computer reaches). Put it in a group of its own, or run the group on a computer that can run all its tests.';
 export const COMPUTER_GONE = 'Skipped: the computer running this group stopped responding. Use "Run this group again" on the batch.';
+// The same for a batch a pipeline runs on its own machine (`qa-runner run-batch --here`): no group.
+export const PIPELINE_GONE = 'Skipped: the pipeline computer running this batch stopped responding (the job was stopped or the machine went away). Start the pipeline again.';
 
 /** The helper a test starts with: its first step runs the steps of a helper test of the same
  * project that can run. → { id, title, stepId } or null. */
@@ -46,7 +48,7 @@ const skipWords = (title, why) => why === 'no-handover'
  * Safe to call more than once, and for any run. */
 export async function settleAfter(sourceRunId) {
   const { rows: [src] } = await query(
-    `SELECT r.id, r.status, r.hand_on, r.group_key, r.worker_id, r.failure_reason, s.title FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
+    `SELECT r.id, r.status, r.hand_on, r.group_key, r.handover_from, r.worker_id, r.failure_reason, s.title, EXISTS (SELECT 1 FROM jobs j WHERE j.run_id = r.id) AS sent_out FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
   if (!src || !['completed', 'failed', 'skipped'].includes(src.status)) return { queued: 0, skipped: 0 };
   const { rows: waiting } = await query(
     `SELECT r.id, r.batch_id, r.group_key FROM runs r JOIN jobs j ON j.run_id = r.id AND j.status = 'waiting' WHERE r.handover_from = $1`, [sourceRunId]);
@@ -55,6 +57,12 @@ export async function settleAfter(sourceRunId) {
   // on the same computer (pinned at lease). Only a group whose computer went away is skipped.
   const grouped = waiting.filter(w => w.group_key && w.group_key === src.group_key);
   if (grouped.length) {
+    // A test of the group that could not even be sent out is passed by: the next one goes on from the
+    // one before it, which may still be running.
+    if (src.status === 'failed' && !src.sent_out && src.handover_from) {
+      await query('UPDATE runs SET handover_from = $2 WHERE id = ANY($1::uuid[])', [grouped.map(w => w.id), src.handover_from]);
+      return settleAfter(src.handover_from);
+    }
     if (src.status === 'skipped') {
       const reason = src.failure_reason === COMPUTER_GONE ? COMPUTER_GONE : `Skipped: “${src.title || 'The test before it'}” in its group did not run.`;
       for (const w of grouped) await skipRun(w.id, reason);

@@ -17,6 +17,7 @@ import environmentRoutes from './routes/environments.js';
 import datasetRoutes from './routes/datasets.js';
 import savedBatchRoutes from './routes/savedBatches.js';
 import dynamicPlaceholderRoutes from './routes/dynamicPlaceholders.js';
+import pageElementRoutes from './routes/pageElements.js';
 import copyStepsRoutes from './routes/copySteps.js';
 import figmaProxyRoutes from './routes/figmaProxy.js';
 import exportImportRoutes from './routes/exportImport.js';
@@ -240,6 +241,7 @@ app.use('/api/environments', environmentRoutes);
 app.use('/api/datasets', datasetRoutes);
 app.use('/api/saved-batches', savedBatchRoutes);
 app.use('/api/dynamic-placeholders', dynamicPlaceholderRoutes);   // values a workspace defines once ({{CHECK_IN}})
+app.use('/api/page-elements', pageElementRoutes);              // the selectors of a workspace in one place
 app.use('/api/projects/:projectId/figma', figmaProxyRoutes);
 app.use('/api', exportImportRoutes);
 app.use('/api', codeImportRoutes);                // tests brought over from a codebase

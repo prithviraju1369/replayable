@@ -19,7 +19,8 @@ export async function requireAccess(req, res, next) {
   try {
     const auth = req.auth;
     // Our own machines (the runner key) and the operator's keys are nobody's account.
-    if (!deps.inviteOnly() || auth?.type === 'system' || auth?.type === 'legacy' || auth?.access === 'approved') return next();
+    // Open (the default): everybody is in except a person an administrator removed.
+    if ((!deps.inviteOnly() && auth?.access !== 'declined') || auth?.type === 'system' || auth?.type === 'legacy' || auth?.access === 'approved') return next();
     // An address nobody has confirmed asks for nothing yet: requireVerifiedEmail, just before
     // this, has let through only the two things such a person may do.
     if (auth?.type === 'user' && auth.emailVerified === false && deps.verification() === 'required') return next();

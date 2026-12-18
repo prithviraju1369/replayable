@@ -1,4 +1,4 @@
-// Run plans (saved batches, helpers and batch order part 4, owner 2026-12-12; run plans 2026-12-14):
+// Batch plans (saved batches, helpers and batch order part 4, owner 2026-12-12; batch plans 2026-12-14):
 // a name, an environment and the tests in lines (groups). A group runs its tests in order on ONE
 // computer, in one browser kept open between them, each going on where the one before it ended,
 // also after a failure; groups run side by side on whatever computers are free, sharing nothing.
@@ -14,6 +14,12 @@
 //     a Jira sprint or version (`scope`), limited to `project_ids`; and it says how it runs: `device`
 //     (null = each test at its recorded size), `engines` (every test and group once per browser) and
 //     `ai_analysis`. `selection` in what is returned says which of these it is, in one shape.
+//   - A plan may have a TAB per environment (owner 2026-12-16, migration 148): a full copy of the plan,
+//     a row of its own with `parent_id`, changed on its own. The name and what the plan is for are the
+//     main plan's. A batch in an environment that has a tab runs by the tab (`forEnvironment`).
+//   - A test may stand in groups several times (owner 2026-12-16), also twice in one group; on its own
+//     it stands once. `group_rows`, by place: a dataset row of its own for that test there, used
+//     instead of the row the group runs with. Its left-out steps are the same wherever it stands.
 import * as testData from './testDataService.js';
 import { query } from '../db/connection.js';
 import { getDeviceProfile, requireDeviceForEngines } from '../lib/devices.js';
@@ -23,18 +29,21 @@ export const MAX_LINES = 200, MAX_PER_LINE = 20, MAX_TAG = 100;
 const bad = (message, code = 'INVALID', status = 400) => Object.assign(new Error(message), { status, code });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The lines as given, checked: tests of this organization, each once. */
-async function cleanLines(orgId, raw) {
+/** The lines as given, checked: tests of this organization. In groups a test may stand several times; a test
+ * on its own (a line of one test with no name) stands in the plan once. */
+async function cleanLines(orgId, raw, groupNames) {
   if (!Array.isArray(raw)) throw bad('lines must be a list of lists of test ids');
   const lines = raw.map(l => (Array.isArray(l) ? l : [l]).map(String)).filter(l => l.length);
   if (lines.length > MAX_LINES) throw bad(`A saved batch holds up to ${MAX_LINES} lines`);
   if (lines.some(l => l.length > MAX_PER_LINE)) throw bad(`A line holds up to ${MAX_PER_LINE} tests`);
   const ids = lines.flat();
   if (ids.some(id => !UUID.test(id))) throw bad('Every test must be a test id');
-  if (new Set(ids).size !== ids.length) throw bad('A test is in this batch twice: each test runs once in a saved batch', 'DUPLICATE_TEST');
+  const named = (i) => typeof groupNames?.[i] === 'string' && !!groupNames[i].trim();
+  for (const [i, l] of lines.entries()) if (l.length === 1 && !named(i) && ids.filter(id => id === l[0]).length > 1) throw bad('A test that runs on its own is in this plan once: to run it again, put it in a group', 'DUPLICATE_TEST');
   if (ids.length) {
-    const { rows } = await query('SELECT s.id, s.title FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1::uuid[]) AND p.org_id = $2', [ids, orgId]);
-    if (rows.length !== ids.length) throw bad('A test of this batch is not one of this workspace\'s tests', 'NOT_FOUND', 404);
+    const unique = [...new Set(ids)];
+    const { rows } = await query('SELECT s.id, s.title FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1::uuid[]) AND p.org_id = $2', [unique, orgId]);
+    if (rows.length !== unique.length) throw bad('A test of this batch is not one of this workspace\'s tests', 'NOT_FOUND', 404);
     // A test with a data list may be anywhere in a group: before the group's last test it runs once,
     // as written (nothing can go on from several runs), and the plan says so (`dataNotUsed`).
     // A group runs with data as a copy of the group (part 4).
@@ -131,12 +140,12 @@ async function selectionFree(orgId, { tag, scope, projectIds }, exceptId = null)
   const where = projectIds ? ' for these projects' : '';
   for (const r of rows) {
     if (!same(r.project_ids, projectIds)) continue;
-    if (tag) { if (r.tag === tag) throw bad(`This tag has a run plan${where} already`, 'TAG_TAKEN', 409); continue; }
+    if (tag) { if (r.tag === tag) throw bad(`This tag has a batch plan${where} already`, 'TAG_TAKEN', 409); continue; }
     const o = r.scope || {};
     if (r.tag || o.kind !== scope.kind) continue;
-    if (scope.kind === 'all') throw bad(projectIds ? 'These projects have a run plan for all their tests already' : 'There is a run plan for every test of the workspace already', 'SELECTION_TAKEN', 409);
-    if (scope.kind === 'story' && String(o.story).toLowerCase() === scope.story.toLowerCase()) throw bad(`This story has a run plan${where} already`, 'SELECTION_TAKEN', 409);
-    if (scope.kind === 'jira' && o.of === scope.of && String(o.id) === scope.id) throw bad(`This Jira ${scope.of} has a run plan${where} already`, 'SELECTION_TAKEN', 409);
+    if (scope.kind === 'all') throw bad(projectIds ? 'These projects have a batch plan for all their tests already' : 'There is a batch plan for every test of the workspace already', 'SELECTION_TAKEN', 409);
+    if (scope.kind === 'story' && String(o.story).toLowerCase() === scope.story.toLowerCase()) throw bad(`This story has a batch plan${where} already`, 'SELECTION_TAKEN', 409);
+    if (scope.kind === 'jira' && o.of === scope.of && String(o.id) === scope.id) throw bad(`This Jira ${scope.of} has a batch plan${where} already`, 'SELECTION_TAKEN', 409);
   }
 }
 const cleanGroupNames = (raw, lines) => {
@@ -159,7 +168,8 @@ const cleanGroupHelpers = (raw, lines) => {
     return out;
   });
 };
-/** Copies of a group or a test (part 4): [{ name, datasetId, rowIds, environmentIds }], up to 20, names unique. */
+/** Copies of a group or a test (part 4): [{ name, datasetId, rowIds, environmentIds }], up to 20, names unique.
+ * With data, the group or test runs once per row only; `alsoPlain` on any of its copies: once without data too. */
 const MAX_COPIES = 20;
 async function cleanCopyList(orgId, raw, of) {
   if (raw == null) return [];
@@ -170,7 +180,7 @@ async function cleanCopyList(orgId, raw, of) {
     const name = String(c?.name ?? '').replace(/\s+/g, ' ').trim();
     if (!name || name.length > 100) throw bad('Give each copy a name of 1 to 100 characters');
     if (out.some(x => x.name.toLowerCase() === name.toLowerCase())) throw bad(`Two copies of ${of} are called “${name}”`, 'COPY_NAME_TAKEN');
-    out.push({ name, ...(await testData.cleanEntry(orgId, c)) });
+    out.push({ name, ...(await testData.cleanEntry(orgId, c)), ...(c.alsoPlain === true ? { alsoPlain: true } : {}) });
   }
   return out;
 }
@@ -180,6 +190,30 @@ async function cleanGroupCopies(orgId, raw, lines) {
   for (const [i] of lines.entries()) out.push(await cleanCopyList(orgId, list[i], `group ${i + 1}`));
   return out;
 }
+/** By place, as the lines: { datasetId, rowId } or null. `known`: what the plan has already (a row deleted
+ * since must not stop another change from being saved; the page says it, and the plan does not start with it). */
+async function cleanGroupRows(orgId, raw, lines, names, known = []) {
+  if (raw != null && !Array.isArray(raw)) throw bad('groupRows is a list with one list per line');
+  const had = new Set(known.flat().filter(Boolean).map(r => `${r.datasetId}:${r.rowId}`));
+  const out = [];
+  for (const [i, l] of lines.entries()) {
+    const line = [];
+    for (const [j] of l.entries()) {
+      const r = raw?.[i]?.[j];
+      if (r == null || !names[i]) { line.push(null); continue; }
+      const one = { datasetId: String(r.datasetId), rowId: String(r.rowId) };
+      if (!had.has(`${one.datasetId}:${one.rowId}`)) await testData.cleanEntry(orgId, { datasetId: one.datasetId, rowIds: [one.rowId] });
+      line.push(one);
+    }
+    out.push(line);
+  }
+  return out;
+}
+/** New lines without `groupRows`: each test keeps the row it had in its line. */
+const carryRows = (before, lines) => lines.map((l, i) => {
+  const was = (before.lines[i] || []).map((id, j) => ({ id, row: before.group_rows?.[i]?.[j] || null }));
+  return l.map(id => { const at = was.findIndex(w => w.id === id); return at < 0 ? null : was.splice(at, 1)[0].row; });
+});
 async function cleanTestCopies(orgId, raw) {
   if (raw == null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('testCopies is { testId: [copy] }');
@@ -221,11 +255,15 @@ async function cleanLeftOut(orgId, raw) {
   return out;
 }
 
-const COLS = `b.id, b.org_id, b.name, b.tag, b.scope, b.project_ids, b.device, b.engines, b.ai_analysis,
-  (SELECT array_agg(p.name ORDER BY lower(p.name)) FROM projects p WHERE p.id = ANY(b.project_ids)) AS project_names,
-  b.environment_id, e.name AS environment_name, b.lines, b.group_names, b.group_helpers, b.group_copies, b.test_copies, b.left_out, b.created_at, b.updated_at,
-  (SELECT r.id FROM run_batches r WHERE r.saved_batch_id = b.id ORDER BY r.created_at DESC LIMIT 1) AS last_batch_id,
-  (SELECT r.status FROM run_batches r WHERE r.saved_batch_id = b.id ORDER BY r.created_at DESC LIMIT 1) AS last_status`;
+// `m`: the main plan (the row itself when it is no tab): the name and what the plan is for are its.
+const COLS = `b.id, b.org_id, b.parent_id, m.name, m.tag, m.scope, m.project_ids, b.device, b.engines, b.ai_analysis,
+  (SELECT array_agg(p.name ORDER BY lower(p.name)) FROM projects p WHERE p.id = ANY(m.project_ids)) AS project_names,
+  (SELECT json_agg(json_build_object('id', t.id, 'main', t.parent_id IS NULL, 'environment_id', t.environment_id, 'environment_name', te.name) ORDER BY t.parent_id IS NOT NULL, t.created_at)
+     FROM saved_batches t LEFT JOIN environments te ON te.id = t.environment_id WHERE t.id = m.id OR t.parent_id = m.id) AS tabs,
+  b.environment_id, e.name AS environment_name, b.lines, b.group_names, b.group_helpers, b.group_copies, b.group_rows, b.test_copies, b.left_out, b.created_at, b.updated_at,
+  (SELECT r.id FROM run_batches r WHERE r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id) ORDER BY r.created_at DESC LIMIT 1) AS last_batch_id,
+  (SELECT r.status FROM run_batches r WHERE r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id) ORDER BY r.created_at DESC LIMIT 1) AS last_status`;
+const FROM = 'FROM saved_batches b JOIN saved_batches m ON m.id = COALESCE(b.parent_id, b.id) LEFT JOIN environments e ON e.id = b.environment_id';
 
 /** With the tests' names and projects, for the page: lines of { id, title, project, helper }. */
 // A tag's plan also lists its tests in no group (`loose`), as they run now; and a group's test that
@@ -249,22 +287,26 @@ async function withTests(rows) {
     const helpersOf = new Map();
     for (const u of uses) { const l = helpersOf.get(u.session_id) || []; if (!l.some(x => x.id === u.id)) l.push({ id: u.id, title: u.title || 'Helper' }); helpersOf.set(u.session_id, l); }
     const withData = await testData.hasData(ids);
+    const ownRows = (r.group_rows || []).flat().filter(Boolean);
+    const { rows: rowNames } = ownRows.length ? await query('SELECT r.id, r.identifier, d.name FROM dataset_rows r JOIN datasets d ON d.id = r.dataset_id WHERE d.org_id = $1 AND r.id = ANY($2::uuid[])', [r.org_id, ownRows.map(x => x.rowId)]) : { rows: [] };
+    const rowOf = new Map(rowNames.map(x => [x.id, x]));
+    const atPlace = (id, own) => ({ ...one(id), ...(own ? { row: { ...own, dataset: rowOf.get(own.rowId)?.name || null, name: rowOf.get(own.rowId)?.identifier || null, ...(rowOf.has(own.rowId) ? {} : { gone: true }) } } : {}) });
     const one = (id) => by.get(id)
       ? { id, title: by.get(id).title, project: by.get(id).project, helper: by.get(id).is_helper, helpers: helpersOf.get(id) || [], ...(withData.has(id) ? { data: true } : {}), ...(inSelection && !inSelection.has(id) ? { untagged: true } : {}) }
       : { id, title: null, gone: true };
     const { org_id, scope, ...rest } = r;
-    out.push({ ...rest, selection: sel, project_ids: r.project_ids || null, project_names: r.project_names || null, engines: Array.isArray(r.engines) && r.engines.length ? r.engines : null, group_names: cleanGroupNames(r.group_names, r.lines || []), group_helpers: cleanGroupHelpers(r.group_helpers, r.lines || []), group_copies: (r.lines || []).map((_, i) => (r.group_copies || [])[i] || []), test_copies: r.test_copies || {}, tests: (r.lines || []).map(l => l.map(one)), loose: loose.map(one) });
+    out.push({ ...rest, selection: sel, project_ids: r.project_ids || null, project_names: r.project_names || null, engines: Array.isArray(r.engines) && r.engines.length ? r.engines : null, group_names: cleanGroupNames(r.group_names, r.lines || []), group_helpers: cleanGroupHelpers(r.group_helpers, r.lines || []), group_copies: (r.lines || []).map((_, i) => (r.group_copies || [])[i] || []), test_copies: r.test_copies || {}, group_rows: (r.lines || []).map((l, i) => l.map((_, j) => r.group_rows?.[i]?.[j] || null)), tests: (r.lines || []).map((l, i) => l.map((id, j) => atPlace(id, r.group_rows?.[i]?.[j]))), loose: loose.map(one) });
   }
   return out;
 }
 
 export async function list(orgId) {
-  const { rows } = await query(`SELECT ${COLS} FROM saved_batches b LEFT JOIN environments e ON e.id = b.environment_id WHERE b.org_id = $1 ORDER BY lower(b.name)`, [orgId]);
+  const { rows } = await query(`SELECT ${COLS} ${FROM} WHERE b.org_id = $1 AND b.parent_id IS NULL ORDER BY lower(b.name)`, [orgId]);
   return withTests(rows);
 }
 export async function get(orgId, id) {
   if (!UUID.test(String(id))) return null;
-  const { rows } = await query(`SELECT ${COLS} FROM saved_batches b LEFT JOIN environments e ON e.id = b.environment_id WHERE b.org_id = $1 AND b.id = $2`, [orgId, id]);
+  const { rows } = await query(`SELECT ${COLS} ${FROM} WHERE b.org_id = $1 AND b.id = $2`, [orgId, id]);
   return rows[0] ? (await withTests(rows))[0] : null;
 }
 /** By id or by name (any case): how CI and the command line name one. */
@@ -272,14 +314,16 @@ export async function find(orgId, idOrName) {
   const key = String(idOrName || '').trim();
   if (!key) return null;
   if (UUID.test(key)) return get(orgId, key);
-  const { rows } = await query('SELECT id FROM saved_batches WHERE org_id = $1 AND lower(name) = lower($2)', [orgId, key]);
+  const { rows } = await query('SELECT id FROM saved_batches WHERE org_id = $1 AND parent_id IS NULL AND lower(name) = lower($2)', [orgId, key]);
   return rows[0] ? get(orgId, rows[0].id) : null;
 }
+const tabTaken = () => bad('This environment has a tab in this plan already', 'ENVIRONMENT_HAS_TAB', 409);
 const taken = (err) => {
-  if (err.code === '23505') return /tag/.test(err.constraint || err.message || '') ? bad('This tag has a run plan already', 'TAG_TAKEN', 409) : bad('A run plan with this name exists already', 'NAME_TAKEN', 409);
+  if (err.code === '23505' && err.constraint === 'saved_batches_parent_env') return tabTaken();
+  if (err.code === '23505') return /tag/.test(err.constraint || err.message || '') ? bad('This tag has a batch plan already', 'TAG_TAKEN', 409) : bad('A batch plan with this name exists already', 'NAME_TAKEN', 409);
   return err;
 };
-export async function create(orgId, { name, environmentId, lines, tag, scope, projectIds, device, engines, aiAnalysis, groupNames, groupHelpers, groupCopies, testCopies, leftOut }, userId = null) {
+export async function create(orgId, { name, environmentId, lines, tag, scope, projectIds, device, engines, aiAnalysis, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut }, userId = null) {
   const t = cleanTag(tag);
   const sc = t ? null : cleanScope(scope), pr = t || sc ? await cleanProjects(orgId, projectIds) : null;
   const how = cleanRunSettings(device, engines);
@@ -289,26 +333,39 @@ export async function create(orgId, { name, environmentId, lines, tag, scope, pr
   const inProjects = (what) => (names.length ? `${what} · ${names.join(', ')}` : what).slice(0, 120);
   let fallback = t ? inProjects(t) : null;
   if (!t && sc) fallback = sc.kind === 'story' ? inProjects(sc.story) : sc.kind === 'jira' ? inProjects(sc.name || `Jira ${sc.of} ${sc.id}`) : names.length ? `All tests of ${names.join(', ')}`.slice(0, 120) : 'All tests';
-  const n = cleanName(name ?? fallback), env = await cleanEnvironment(orgId, environmentId), l = await cleanLines(orgId, lines ?? []);
+  const n = cleanName(name ?? fallback), env = await cleanEnvironment(orgId, environmentId), l = await cleanLines(orgId, lines ?? [], groupNames);
   const g = cleanGroupNames(groupNames, l), gh = cleanGroupHelpers(groupHelpers, l), lo = await cleanLeftOut(orgId, leftOut);
-  const gc = await cleanGroupCopies(orgId, groupCopies, l), tc = await cleanTestCopies(orgId, testCopies);
+  const gc = await cleanGroupCopies(orgId, groupCopies, l), tc = await cleanTestCopies(orgId, testCopies), gr = await cleanGroupRows(orgId, groupRows, l, g);
   try {
-    const { rows: [b] } = await query('INSERT INTO saved_batches (org_id, name, environment_id, lines, created_by, tag, group_names, left_out, group_helpers, group_copies, test_copies, scope, project_ids, device, engines, ai_analysis) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id', [orgId, n, env, JSON.stringify(l), userId, t, JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), sc ? JSON.stringify(sc) : null, pr, how.device, how.engines ? JSON.stringify(how.engines) : null, aiAnalysis === true]);
+    const { rows: [b] } = await query('INSERT INTO saved_batches (org_id, name, environment_id, lines, created_by, tag, group_names, left_out, group_helpers, group_copies, test_copies, scope, project_ids, device, engines, ai_analysis, group_rows) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id', [orgId, n, env, JSON.stringify(l), userId, t, JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), sc ? JSON.stringify(sc) : null, pr, how.device, how.engines ? JSON.stringify(how.engines) : null, aiAnalysis === true, JSON.stringify(gr)]);
     return get(orgId, b.id);
   } catch (err) { throw taken(err); }
 }
-export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds }) {
-  const before = await get(orgId, id);
+export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds }) {
+  let before = await get(orgId, id);
   if (!before) return null;
+  // A tab's name, projects and Jira stories are the whole plan's: changed there, for every tab.
+  if (before.parent_id && (name !== undefined || projectIds !== undefined || jiraStories !== undefined)) {
+    await update(orgId, before.parent_id, { name, projectIds, jiraStories });
+    name = projectIds = jiraStories = undefined;
+    before = await get(orgId, id);
+  }
+  // One tab per environment; a tab is always for one (a run as recorded is the main plan's).
+  if (environmentId !== undefined && (environmentId || null) !== before.environment_id) {
+    if (before.parent_id && !environmentId) throw bad('A tab is for an environment: choose one');
+    if (environmentId && before.tabs.some(t => t.id !== id && t.environment_id === environmentId)) throw tabTaken();
+  }
   const n = name === undefined ? before.name : cleanName(name);
   const env = environmentId === undefined ? before.environment_id : await cleanEnvironment(orgId, environmentId);
-  const l = lines === undefined ? before.lines : await cleanLines(orgId, lines);
+  const l = lines === undefined ? before.lines : await cleanLines(orgId, lines, groupNames === undefined ? before.group_names : groupNames);
   // Names follow their lines: new lines without names given keep the names they had, by position.
   const g = cleanGroupNames(groupNames === undefined ? before.group_names : groupNames, l);
   const gh = cleanGroupHelpers(groupHelpers === undefined ? before.group_helpers : groupHelpers, l);
   const lo = leftOut === undefined ? before.left_out : await cleanLeftOut(orgId, leftOut);
   const gc = groupCopies === undefined ? (before.group_copies || []).slice(0, l.length).concat(Array(Math.max(0, l.length - (before.group_copies || []).length)).fill([])) : await cleanGroupCopies(orgId, groupCopies, l);
   const tc = testCopies === undefined ? (before.test_copies || {}) : await cleanTestCopies(orgId, testCopies);
+  const gr = await cleanGroupRows(orgId, groupRows === undefined ? carryRows(before, l) : groupRows, l, g, before.group_rows || []);
+  if (before.parent_id) for (const c of [...gc, ...Object.values(tc)].flat()) c.environmentIds = null;
   // How it runs: what is not given stays as it was.
   const how = cleanRunSettings(device === undefined ? before.device : device, engines === undefined ? before.engines : engines);
   const ai = aiAnalysis === undefined ? before.ai_analysis === true : aiAnalysis === true;
@@ -327,9 +384,35 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
   }
   try {
     await query('UPDATE saved_batches SET device = $3, engines = $4, ai_analysis = $5 WHERE id = $1 AND org_id = $2', [id, orgId, how.device, how.engines ? JSON.stringify(how.engines) : null, ai]);
-    await query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc)]);
+    await query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, group_rows = $11, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), JSON.stringify(gr)]);
   } catch (err) { throw taken(err); }
   return get(orgId, id);
+}
+/** A tab for another environment: a full copy of the plan (or of the tab `id`) as it is now, changed on
+ * its own from here on. Data that is only for other environments stays out of the copy. */
+export async function addEnvironment(orgId, id, environmentId, userId = null) {
+  const from = await get(orgId, id);
+  if (!from) return null;
+  const env = await cleanEnvironment(orgId, environmentId);
+  if (!env) throw bad('Choose the environment the tab is for');
+  if (from.tabs.some(t => t.environment_id === env)) throw tabTaken();
+  const forIt = (list) => (list || []).filter(c => !c.environmentIds || c.environmentIds.includes(env)).map(c => ({ ...c, environmentIds: null }));
+  const tc = Object.fromEntries(Object.entries(from.test_copies || {}).map(([t, l]) => [t, forIt(l)]).filter(([, l]) => l.length));
+  try {
+    const { rows: [b] } = await query(
+      `INSERT INTO saved_batches (org_id, parent_id, name, environment_id, created_by, lines, group_names, left_out, group_helpers, device, engines, ai_analysis, group_rows, group_copies, test_copies)
+       SELECT org_id, COALESCE(parent_id, id), name, $3, $4, lines, group_names, left_out, group_helpers, device, engines, ai_analysis, group_rows, $5, $6 FROM saved_batches WHERE id = $1 AND org_id = $2 RETURNING id`,
+      [id, orgId, env, userId, JSON.stringify((from.group_copies || []).map(forIt)), JSON.stringify(tc)]);
+    return get(orgId, b.id);
+  } catch (err) { throw taken(err); }
+}
+/** The plan a batch in this environment runs by: the environment's tab, else the main plan.
+ * `environment` null = as recorded: the main plan. */
+export async function forEnvironment(orgId, plan, environment) {
+  if (environment && plan.environment_id === environment.id) return plan;
+  const tabs = plan.tabs || [];
+  const at = (environment && tabs.find(t => !t.main && t.environment_id === environment.id)) || tabs.find(t => t.main);
+  return !at || at.id === plan.id ? plan : (await get(orgId, at.id)) || plan;
 }
 /** The plan of a tag: the one for exactly these projects, else the tag's plan for every project; or null. */
 export async function forTag(orgId, tag, projectIds = null) {
@@ -360,7 +443,7 @@ export async function forSelection(orgId, { tag = null, story = null, all = fals
  * in no group is a line of its own (helper tests are not run on their own). A test of a group that no
  * longer has the tag, or is not of `projectIds`, stays in its line with the reason it cannot run
  * (`notNow`): the tests after it started from it, so the rest of its line is skipped, said.
- * → { lines, names, notNow: Map<testId, reason> } */
+ * → { lines, names, helpers, copies, rows (by place), notNow: Map<testId, reason> } */
 export async function linesNow(orgId, plan, { projectIds = null } = {}) {
   const scoped = projectIds && projectIds.length ? projectIds : null;
   const notNow = new Map();
@@ -369,7 +452,7 @@ export async function linesNow(orgId, plan, { projectIds = null } = {}) {
   const sel = selectionOf(plan);
   if (sel.kind === 'picked' && !scoped) {
     const names = cleanGroupNames(plan.group_names, plan.lines || []);
-    return { lines: plan.lines || [], names, helpers: cleanGroupHelpers(plan.group_helpers, plan.lines || []), copies: (plan.lines || []).map((l, i) => copiesOf(l, i, names[i])), notNow };
+    return { lines: plan.lines || [], names, helpers: cleanGroupHelpers(plan.group_helpers, plan.lines || []), copies: (plan.lines || []).map((l, i) => copiesOf(l, i, names[i])), rows: plan.group_rows || [], notNow };
   }
   const match = await matching(orgId, plan);
   const inSelection = match ? new Set(match.map(x => x.id)) : null;
@@ -377,7 +460,7 @@ export async function linesNow(orgId, plan, { projectIds = null } = {}) {
   const { rows: placedRows } = placedIds.length ? await query('SELECT s.id, s.project_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE p.org_id = $1 AND s.id = ANY($2::uuid[])', [orgId, placedIds]) : { rows: [] };
   const by = new Map([...placedRows, ...(match || [])].map(r => [r.id, { ...r, tagged: !inSelection || inSelection.has(r.id) }]));
   const inScope = (r) => !scoped || scoped.includes(r.project_id);
-  const lines = [], names = [], helpers = [], copies = [];
+  const lines = [], names = [], helpers = [], copies = [], rows = [];
   const choices = cleanGroupHelpers(plan.group_helpers, plan.lines || []);
   (plan.lines || []).forEach((l, i) => {
     // A line whose tests are all out (none of the selection, none of these projects) is not this batch's.
@@ -388,16 +471,18 @@ export async function linesNow(orgId, plan, { projectIds = null } = {}) {
       else if (r && !inScope(r)) notNow.set(id, 'it is not in the projects chosen for this batch');
     }
     const nm = (plan.group_names || [])[i] || (l.length > 1 ? `Group ${i + 1}` : '');
-    lines.push(l); names.push(nm); helpers.push(choices[i]); copies.push(copiesOf(l, i, nm));
+    lines.push(l); names.push(nm); helpers.push(choices[i]); copies.push(copiesOf(l, i, nm)); rows.push((plan.group_rows || [])[i] || []);
   });
   if (match) {
     const placed = new Set(placedIds);
-    for (const r of match) if (!placed.has(r.id) && !r.is_helper && inScope(r)) { lines.push([r.id]); names.push(''); helpers.push({}); copies.push((plan.test_copies || {})[r.id] || []); }
+    for (const r of match) if (!placed.has(r.id) && !r.is_helper && inScope(r)) { lines.push([r.id]); names.push(''); helpers.push({}); copies.push((plan.test_copies || {})[r.id] || []); rows.push([]); }
   }
-  return { lines, names, helpers, copies, notNow };
+  return { lines, names, helpers, copies, rows, notNow };
 }
 export async function remove(orgId, id) {
   if (!UUID.test(String(id))) return false;
+  // A tab's earlier batches stay the plan's.
+  await query('UPDATE run_batches SET saved_batch_id = t.parent_id FROM saved_batches t WHERE run_batches.saved_batch_id = t.id AND t.id = $1 AND t.org_id = $2 AND t.parent_id IS NOT NULL', [id, orgId]);
   const { rowCount } = await query('DELETE FROM saved_batches WHERE id = $1 AND org_id = $2', [id, orgId]);
   return rowCount > 0;
 }

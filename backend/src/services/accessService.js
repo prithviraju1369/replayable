@@ -9,6 +9,7 @@
 import { query, withTransaction } from '../db/connection.js';
 import { staffEmails } from '../lib/staff.js';
 import { emailConfig, isEmailAddress, sendEmail } from './emailService.js';
+import { cleanSource, cameFromText, heardText, HEARD } from '../lib/signupSource.js';
 
 export const deps = { sendEmail: (...a) => sendEmail(...a) };
 const MAILS_AN_HOUR = 20;       // to the administrators: a flood of sign-ups is one page, not a flood of mail
@@ -57,11 +58,26 @@ export async function setNote(userId, text) {
   await query(`UPDATE users SET access_note = $2 WHERE id = $1 AND access_status = 'pending'`, [userId, String(text || '').trim().slice(0, NOTE_MAX) || null]);
 }
 
+// How the person found Replayable. The source is kept once, only on an account made in the
+// last ten minutes (a Google sign-in of an old account carries one too and is passed by).
+export async function recordSource(userId, raw) {
+  const src = cleanSource(raw);
+  if (!src || !userId) return;
+  try { await query(`UPDATE users SET signup_source = $2 WHERE id = $1 AND signup_source IS NULL AND created_at > NOW() - interval '10 minutes'`, [userId, JSON.stringify(src)]); }
+  catch { /* never in the way of signing up */ }
+}
+export async function setHeard(userId, from, detail) {
+  const f = Object.hasOwn(HEARD, from) ? from : null;
+  const d = f ? String(detail || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120) || null : null;
+  await query(`UPDATE users SET heard_from = $2, heard_detail = $3 WHERE id = $1 AND access_status = 'pending'`, [userId, f, d]);
+}
+export async function heardOf(userId) { const { rows } = await query('SELECT heard_from, heard_detail FROM users WHERE id = $1', [userId]); return rows[0]?.heard_from ? { from: rows[0].heard_from, detail: rows[0].heard_detail } : null; }
+
 export async function noteOf(userId) { const { rows } = await query('SELECT access_note FROM users WHERE id = $1', [userId]); return rows[0]?.access_note || null; }
 
 // ── The administrators' side ─────────────────────────────────────────────────
 
-const PERSON = `u.id, u.email, u.name, u.created_at, u.last_login_at, u.access_note AS note, u.access_decided_at AS decided_at, d.email AS decided_by,
+const PERSON = `u.id, u.email, u.name, u.created_at, u.last_login_at, u.access_note AS note, u.signup_source, u.heard_from, u.heard_detail, u.access_decided_at AS decided_at, d.email AS decided_by,
   CASE WHEN u.password_hash IS NOT NULL THEN 'Password' ELSE 'Single sign-on' END AS method`;
 const FROM = `FROM users u LEFT JOIN users d ON d.id = u.access_decided_by`;
 
@@ -79,7 +95,9 @@ export async function overview({ q = '' } = {}, env = process.env) {
     query(`SELECT i.email, i.created_at, b.email AS invited_by FROM access_invites i LEFT JOIN users b ON b.id = i.invited_by
            WHERE NOT EXISTS (SELECT 1 FROM users u WHERE LOWER(u.email) = i.email AND u.access_status = 'approved') ORDER BY i.created_at DESC LIMIT 500`),
   ]);
-  return { waiting: waiting.rows, declined: declined.rows, people: people.rows, approved: total.rows[0].n, invites: invites.rows };
+  // `cameFrom` and `heard`: how the person found Replayable, in words (lib/signupSource.js).
+  const found = ({ signup_source, heard_from, heard_detail, ...p }) => ({ ...p, cameFrom: cameFromText(signup_source), heard: heardText(heard_from, heard_detail) });
+  return { waiting: waiting.rows.map(found), declined: declined.rows.map(found), people: people.rows.map(found), approved: total.rows[0].n, invites: invites.rows };
 }
 
 export async function waitingCount(env = process.env) {

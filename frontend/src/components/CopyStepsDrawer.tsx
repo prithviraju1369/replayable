@@ -1,3 +1,4 @@
+import { Picker } from '../ui/Picker';
 import { useState, useEffect } from 'react';
 import { stepSummary } from '../lib/stepLabels';
 import { useNavigate } from 'react-router';
@@ -29,6 +30,12 @@ function stepDesc(action: Action): string {
 }
 
 export function CopyStepsDrawer({ sessionId, sessionTitle, actions, onClose, onChanged }: Props) {
+  // Escape closes the panel; one inside an open list (ui/Picker) closes only that list.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
   const navigate = useNavigate();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 'shared': the steps MOVE into a new test of this project and this test runs them from it.
@@ -126,7 +133,7 @@ export function CopyStepsDrawer({ sessionId, sessionTitle, actions, onClose, onC
             <Copy className="w-5 h-5 text-brand-600" />
             <h3 className="text-lg font-semibold text-ink">Copy steps</h3>
           </div>
-          <button onClick={onClose} className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" aria-hidden /></button>
         </div>
 
         <div className="px-6 py-4 border-b">
@@ -193,11 +200,7 @@ export function CopyStepsDrawer({ sessionId, sessionTitle, actions, onClose, onC
 
           {mode === 'new' && (
             <div className="space-y-2">
-              <Select
-                value={newProjectId}
-                onChange={e => setNewProjectId(e.target.value)} className="w-full text-sm">
-                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
+              <Picker value={newProjectId} onChange={setNewProjectId} label="Project of the new test" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
               <input
                 value={newTitle}
                 onChange={e => setNewTitle(e.target.value)}
@@ -209,22 +212,13 @@ export function CopyStepsDrawer({ sessionId, sessionTitle, actions, onClose, onC
 
           {mode === 'existing' && (
             <div className="space-y-2">
-              <Select
-                value={existingProjectId}
-                onChange={e => handleExistingProjectChange(e.target.value)} className="w-full text-sm">
-                <option value="">Select project…</option>
-                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
+              <Picker value={existingProjectId} onChange={handleExistingProjectChange} label="Project of the test" placeholder="Select project…" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
 
               {loadingExisting && <p className="text-xs text-subtle">Loading…</p>}
 
               {!loadingExisting && existingProjectId && (
-                <Select
-                  value={existingSessionId}
-                  onChange={e => handleExistingSessionChange(e.target.value)} className="w-full text-sm">
-                  <option value="">Select test…</option>
-                  {existingProjectSessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-                </Select>
+                <Picker value={existingSessionId} onChange={handleExistingSessionChange} label="Test to copy the steps into" placeholder="Select test…" searchPlaceholder="Find a test"
+                  items={existingProjectSessions.filter(s => s.id !== sessionId).map(s => ({ value: s.id, label: s.title || 'Untitled test' })).sort((a, b) => a.label.localeCompare(b.label))} />
               )}
 
               {!loadingExisting && existingSessionId && (

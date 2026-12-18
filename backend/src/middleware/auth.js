@@ -97,6 +97,9 @@ export async function resolveAuth(token) {
       // its maker's access, and when nobody of the workspace is let in (middleware/access.js).
       `SELECT k.id, k.org_id, k.kind, k.scopes,
               CASE WHEN c.id IS NOT NULL AND c.access_status <> 'approved' THEN c.access_status
+                   -- Everybody of the workspace removed: 'declined', so the key stops also while sign-up is open.
+                   WHEN EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = k.org_id)
+                        AND NOT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = k.org_id AND u.access_status <> 'declined') THEN 'declined'
                    WHEN EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = k.org_id)
                         AND NOT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = k.org_id AND u.access_status = 'approved') THEN 'pending'
                    ELSE 'approved' END AS access_status

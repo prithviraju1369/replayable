@@ -157,6 +157,7 @@ function whyHidden(step, out, guessed) {
   const sent = new Set();
   if (spec) sentIn(spec, null, sent);
   sentInText(step.url, null, sent);
+  sentIn(step.extra_headers, null, sent);
   put(sent, 'sent');
 }
 const SECRET_SOURCES = new Set(['environment_secret', 'dataset_secret', 'recorded']);

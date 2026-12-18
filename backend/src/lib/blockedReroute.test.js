@@ -40,6 +40,6 @@ test('what "blocked" is read from: the step the engine marked, not the ones skip
   assert.equal(blockOf([]), null); assert.equal(blockOf(null), null);
 });
 
-test('a test of a run plan\'s group stays on the group\'s computer: its browser and the rest of the group are there', () => {
+test('a test of a batch plan\'s group stays on the group\'s computer: its browser and the rest of the group are there', () => {
   assert.deepEqual(rerouteBlocked({ ...ok, job: { ...job, payload: { keep: { key: 'b:0', pos: 1, last: false } } } }), { go: false, why: 'group' });
 });

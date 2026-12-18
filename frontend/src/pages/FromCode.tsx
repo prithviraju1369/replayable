@@ -2,6 +2,7 @@
 // or other tests and writes one file; here it is looked at and made into tests. Nothing is
 // stored before the person has seen what comes over and what does not.
 // (backend services/codeImportService.js; the kit: scripts/build-migration-kit.mjs.)
+import { Picker } from '../ui/Picker';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -282,10 +283,8 @@ export function FromCode() {
 
               <div className="grid gap-3 sm:grid-cols-2 pt-1">
                 <Field label="Put them into">
-                  <Select value={project} onChange={e => { setChosen(true); setProject(e.target.value); }} disabled={!!busy} className="w-full">
-                    <option value={NEW}>A new project</option>
-                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </Select>
+                  <Picker value={project} onChange={v => { setChosen(true); setProject(v); }} disabled={!!busy} label="Put them into" searchPlaceholder="Find a project" recentKey="project"
+                    items={[{ value: NEW, label: 'A new project' }, ...projects.map(p => ({ value: p.id, label: p.name, group: 'Your projects' }))]} />
                 </Field>
                 {!params.get('project') && !chosen && again && <p className="text-muted self-end pb-1.5">These tests are in this project already: they are updated there.</p>}
                 {project === NEW && <Field label="Name of the project"><Input value={name} onChange={e => setName(e.target.value)} maxLength={100} placeholder="Web shop" /></Field>}

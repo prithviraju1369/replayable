@@ -5,6 +5,7 @@ import './index.css';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { stashJiraReturn } from './lib/jiraReturn';
 import { startAnalytics } from './lib/analytics';
+import { noteCameFrom } from './lib/cameFrom';
 import { watchForNewVersion } from './lib/newVersion';
 import { Toaster } from 'sonner';
 import { applyTheme, readTheme, useTheme } from './lib/theme';
@@ -12,6 +13,7 @@ import { applyTheme, readTheme, useTheme } from './lib/theme';
 // First of all: an address Atlassian sent somebody back with does not stay as it is.
 stashJiraReturn();
 applyTheme(readTheme());
+noteCameFrom();
 startAnalytics();
 watchForNewVersion();
 

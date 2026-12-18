@@ -5,7 +5,7 @@ import * as identity from '../services/identityService.js';
 import * as handoff from '../services/handoffService.js';
 import { staffLevel } from './staff.js';
 import { accessMode } from '../lib/access.js';
-import { setNote, noteOf } from '../services/accessService.js';
+import { setNote, noteOf, recordSource, setHeard, heardOf } from '../services/accessService.js';
 import * as audit from '../services/auditService.js';
 import { createSupportRequest } from '../services/supportService.js';
 import { query } from '../db/connection.js';
@@ -35,6 +35,7 @@ publicAuthRouter.post('/register', async (req, res) => {
     const { email, password, name, orgName } = req.body || {};
     if (!password) return res.status(400).json({ ok: false, error: 'password is required' });
     const { user } = await identity.registerUser({ email, password, name, orgName });
+    await recordSource(user.id, req.body?.source);
     const session = await identity.issueUserToken(user.id);
     const mail = await accountEmail.sendVerification(user);
     await audit.record(req, { orgId: session.org?.id, action: 'organization.created', actor: { type: 'user', userId: session.user?.id, email: session.user?.email }, target: { type: 'organization', id: session.org?.id, name: session.org?.name } });
@@ -161,7 +162,7 @@ protectedAuthRouter.get('/me', async (req, res) => {
       // `orgs` = where this session may go: a single sign-on session stays in its organization,
       // any other session does not see the ones that require single sign-on.
       const [user, org, reach] = await Promise.all([identity.getUser(req.auth.userId), identity.getOrg(req.orgId), identity.reachableOrgs(req.auth.userId, { ssoOrgId: req.auth.ssoOrgId || null })]);
-      return res.json({ ok: true, type: 'user', user, org, role: req.auth.role, orgs: reach.open, ...(req.auth.ssoOrgId ? { sso: true } : {}), ...(staff ? { staff: true } : {}), ...(req.access ? { access: req.access, accessNote: await noteOf(req.auth.userId) } : {}) });
+      return res.json({ ok: true, type: 'user', user, org, role: req.auth.role, orgs: reach.open, ...(req.auth.ssoOrgId ? { sso: true } : {}), ...(staff ? { staff: true } : {}), ...(req.access ? { access: req.access, accessNote: await noteOf(req.auth.userId), accessHeard: await heardOf(req.auth.userId) } : {}) });
     }
     const org = req.orgId ? await identity.getOrg(req.orgId) : null;
     res.json({ ok: true, type: req.auth.type, user: null, org, role: req.auth.role, orgs: org ? [{ ...org, role: req.auth.role }] : [] });
@@ -284,7 +285,9 @@ protectedAuthRouter.post('/account/deletion-request', async (req, res) => {
 protectedAuthRouter.put('/access-note', async (req, res) => {
   try {
     if (req.auth.type !== 'user') return res.status(403).json({ ok: false, error: 'Sign in first' });
-    await setNote(req.auth.userId, req.body?.note);
+    // `heardFrom` (with `heardDetail`): "How did you hear about Replayable?", added 2026-12-16.
+    if (req.body?.note !== undefined) await setNote(req.auth.userId, req.body.note);
+    if (req.body?.heardFrom !== undefined) await setHeard(req.auth.userId, req.body.heardFrom, req.body.heardDetail);
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
 });

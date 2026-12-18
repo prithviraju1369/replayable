@@ -1,3 +1,4 @@
+import { Picker } from '../ui/Picker';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -374,11 +375,7 @@ export function MergeWorkspace({ initialSessions = [], onClose }: Props) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">Save to project</label>
-                <Select
-                  value={targetProjectId}
-                  onChange={e => setTargetProjectId(e.target.value)} className="w-full text-sm">
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </Select>
+                <Picker value={targetProjectId} onChange={setTargetProjectId} label="Save to project" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
               </div>
             </div>
 

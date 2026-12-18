@@ -86,7 +86,11 @@ export function evidenceForJob(job, own) {
   return job?.evidence === 'cloud' ? 'cloud' : job?.evidence === 'device' ? 'device' : own;
 }
 
-export async function runWorker({ apiUrl, workerKey, name, kind = 'local', evidence = 'device', servePort = 4711, headed = false, proxyUrl = null, installBrowsers = false, log = console }) {
+// `loop`: more for the worker loop (runner worker.js startWorkerLoop): how `run-batch --here`
+// takes only its own batch's runs (`leaseOptions`), learns its worker (`onWorker`) and stops
+// (`signal`, `handBackSignal`). `serve: false`: no screenshot server (a pipeline's machine
+// is gone by the time anyone looks).
+export async function runWorker({ apiUrl, workerKey, name, kind = 'local', evidence = 'device', servePort = 4711, headed = false, proxyUrl = null, installBrowsers = false, log = console, serve = true, loop = {} }) {
   if (!workerKey) throw new Error('A worker API key is required (--worker-key or QA_WORKER_KEY). Create one under Settings → API keys with kind "worker".');
   if (!['device', 'cloud'].includes(evidence)) throw new Error('--evidence must be device or cloud');
   const dir = evidenceDir();
@@ -103,9 +107,10 @@ export async function runWorker({ apiUrl, workerKey, name, kind = 'local', evide
   // Where "Firefox is not installed on this computer" sends the person (browserDownload.js installHint).
   process.env.QA_BROWSER_INSTALL_HINT = kind === 'desktop' ? 'desktop' : 'cli';
 
-  if (evidence === 'device') await startEvidenceServer(dir, servePort, log);
+  if (evidence === 'device' && serve) await startEvidenceServer(dir, servePort, log);
 
-  await startWorkerLoop({
+  return startWorkerLoop({
+    ...loop,
     apiUrl, token: workerKey, kind, name, log,
     // Read again between jobs: a browser installed while the worker runs is offered at once.
     // `jobEvidence`: this worker uploads the pictures of a job that says so (evidenceForJob).

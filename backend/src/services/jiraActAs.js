@@ -16,7 +16,8 @@ export async function mayActAs(orgId, userId, since) {
             EXISTS (SELECT 1 FROM sso_configs c WHERE c.org_id = m.org_id AND c.require_sso) AS sso_required
        FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND m.user_id = $2`, [orgId, userId]);
   if (!m || m.role === 'viewer') return 'NOT_A_MEMBER';
-  if (inviteOnly() && m.access_status !== 'approved' && (await settle(userId)) !== 'approved') return 'NO_ACCESS';
+  // A person an administrator removed never acts, also while sign-up is open (middleware/access.js).
+  if (m.access_status === 'declined' || (inviteOnly() && m.access_status !== 'approved' && (await settle(userId)) !== 'approved')) return 'NO_ACCESS';
   // Signed out everywhere (or a new password) since asking: nothing more is done in their name.
   if (m.sessions_valid_after && new Date(m.sessions_valid_after) > new Date(since)) return 'SIGNED_OUT';
   if (m.sso_required && m.role !== 'owner') return 'SSO';

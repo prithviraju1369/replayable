@@ -201,6 +201,13 @@ export interface Action {
   url: string | null;
   locator_type: string | null;
   locator_value_1: string | null;
+  /** The other ways the step finds its element, in the order they count. */
+  locator_value_2?: string | null;
+  locator_value_3?: string | null;
+  locator_value_4?: string | null;
+  locator_value_5?: string | null;
+  locator_value_6?: string | null;
+  locator_value_7?: string | null;
   input_type: string | null;
   value: string | null;
   visual_check_data: any | null;

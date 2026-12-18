@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeRun, leaseRun, checksNothing } from './summary.js';
+import { summarizeRun, leaseRun, runsToTake, checksNothing } from './summary.js';
 
 const r = (sequence, status, extra = {}) => ({ sequence, status, ...extra });
 
@@ -76,4 +76,10 @@ test('a test from code with no check left is named; a recorded one without check
   assert.equal(checksNothing([{ action_type: 'click', code }, { action_type: 'api-call', value: '{"checks":[{"kind":"status","warnOnly":true}]}' }]), true);
   assert.equal(checksNothing([{ action_type: 'click' }]), false);
   assert.equal(checksNothing(null), false);
+});
+
+test('runsToTake: the helper first, then one run per data row; an ordinary test is one run', () => {
+  assert.deepEqual(runsToTake({ run: { id: 'a' } }), [{ id: 'a', name: 'The test', helper: false }]);
+  assert.deepEqual(runsToTake({ run: { id: 'a' }, runs: [{ id: 'a', label: 'London' }, { id: 'b', label: 'Paris' }] }).map(r => [r.id, r.name]), [['a', 'London'], ['b', 'Paris']]);
+  assert.deepEqual(runsToTake({ run: { id: 'a' }, helperRun: { id: 'h', title: 'Sign in' } }).map(r => [r.id, r.name, r.helper]), [['h', 'Sign in', true], ['a', 'The test', false]]);
 });

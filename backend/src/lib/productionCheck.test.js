@@ -14,10 +14,10 @@ test('the local development file is refused, with every reason listed', () => {
   for (const needle of ['development password', 'AUTH_JWT_SECRET', 'RUNNER_KEY', 'DASHBOARD_URL']) assert.ok(r.errors.some(e => e.includes(needle)), needle);
   for (const needle of ['TRUST_PROXY', 'S3_BUCKET']) assert.ok(r.warnings.some(w => w.includes(needle)), needle);
 });
-test('invite only needs somebody who can let people in; open is said', () => {
+test('open by default; invite only needs somebody who can let people in', () => {
   const { STAFF_EMAILS, ...nobody } = good;
-  assert.ok(productionCheck(nobody).errors.some(e => /STAFF_EMAILS/.test(e))); assert.ok(productionCheck({ ...good, ACCESS_MODE: 'opne' }).ok);
-  const open = productionCheck({ ...nobody, ACCESS_MODE: 'open' }); assert.ok(open.ok && open.warnings.some(w => /ACCESS_MODE=open/.test(w)));
+  assert.ok(productionCheck(nobody).ok, 'open: nobody has to let anybody in');
+  assert.ok(productionCheck({ ...nobody, ACCESS_MODE: 'invite' }).errors.some(e => /STAFF_EMAILS/.test(e)));
 });
 test('shared secrets and a plain-http dashboard are errors', () => {
   assert.ok(productionCheck({ ...good, AUTH_JWT_SECRET: good.SECRET_ENCRYPTION_KEY }).errors.some(e => /differ/.test(e)));

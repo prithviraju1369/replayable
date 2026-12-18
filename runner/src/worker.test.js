@@ -215,3 +215,22 @@ test('startWorkerLoop: a reporter call answered STALE_ATTEMPT ends the job witho
   });
   assert.equal(calls.filter(c => c.path.endsWith('/complete')).length, 0);
 });
+
+test('startWorkerLoop: refused by the server, a pipeline stops at once; a server that is restarting is asked again', async () => {
+  let n = 0;
+  const answering = (statuses) => async () => { const s = statuses[Math.min(n++, statuses.length - 1)]; return { status: s, ok: s < 400, json: async () => (s < 400 ? { worker: { id: 'w', kind: 'ci', name: 'n' } } : { error: 'Unauthorized' }) }; };
+  const quiet = { log() {}, error() {} };
+  await assert.rejects(startWorkerLoop({ apiUrl: 'http://x', token: 'k', execute: async () => {}, pollMs: 1, log: quiet, stopWhenRefused: true, fetchImpl: answering([401]) }), (e) => e.status === 401);
+  assert.equal(n, 1);
+  n = 0; const stop = new AbortController();
+  await startWorkerLoop({ apiUrl: 'http://x', token: 'k', execute: async () => {}, pollMs: 1, log: quiet, stopWhenRefused: true, fetchImpl: answering([503, 429, 201]), signal: stop.signal, onWorker: () => stop.abort() });
+  assert.equal(n, 3);
+});
+
+test('not reached: the reason is said, and a pipeline gives up after its time instead of asking for ever', async () => {
+  const said = []; let n = 0;
+  const fetchImpl = async () => { n++; throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:443'), { code: 'ECONNREFUSED' }) }); };
+  await assert.rejects(startWorkerLoop({ apiUrl: 'http://x', token: 'k', execute: async () => {}, pollMs: 1, giveUpAfterMs: 20, log: { log() {}, error: (m) => said.push(m) }, stopWhenRefused: true, fetchImpl }), /could not reach http:\/\/x \(ECONNREFUSED: connect ECONNREFUSED 10\.0\.0\.1:443\)/);
+  assert.ok(n > 1);
+  assert.match(said[0], /could not reach/);
+});

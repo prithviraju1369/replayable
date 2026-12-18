@@ -130,7 +130,10 @@ export async function handleClick(page, action) {
     }).catch(() => {});
   }
 
-  if (action.value && FILLABLE_INPUT_TYPES.has(action.input_type)) {
+  // A field nobody can type in (a date box that opens a calendar) was only clicked: the value is
+  // what it showed while recording. Typing it waited ten seconds and failed the step (a real
+  // date picker, 2026-12-16).
+  if (action.value && FILLABLE_INPUT_TYPES.has(action.input_type) && !(await locator.evaluate(el => el.readOnly === true).catch(() => false))) {
     await locator.fill(action.value, { timeout: ACTION_TIMEOUT_MS });
     // Old sessions recorded click+value on the last field with no explicit submit
     // action (the extension didn't capture the submit event yet). Submit the form

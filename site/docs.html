@@ -166,6 +166,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
             <tr><th scope="row"><a href="#get_run_network">The network log of a run</a></th><td><span class="method method-get">GET</span> <code>/runs/{runId}/network-log</code></td><td><code>get_run_network</code></td></tr>
             <tr><th scope="row"><a href="#run_batch">Run every test with a tag</a></th><td><span class="method method-post">POST</span> <code>/runs/batch</code></td><td><code>run_batch</code></td></tr>
             <tr><th scope="row"><a href="#list_batches">List batches</a></th><td><span class="method method-get">GET</span> <code>/runs/batch</code></td><td><code>list_batches</code></td></tr>
+            <tr><th scope="row"><a href="#list_batch_plans">List batch plans</a></th><td><span class="method method-get">GET</span> <code>/saved-batches</code></td><td><code>list_batch_plans</code></td></tr>
             <tr><th scope="row"><a href="#get_batch">A batch and its runs</a></th><td><span class="method method-get">GET</span> <code>/runs/batch/{batchId}</code></td><td><code>get_batch</code></td></tr>
             <tr><th scope="row"><a href="#get_traceability">Stories with their test cases, results and bugs</a></th><td><span class="method method-get">GET</span> <code>/traceability</code></td><td><code>get_traceability</code></td></tr>
             <tr><th scope="row"><a href="#getTestData">Read a test's data list</a></th><td><span class="method method-get">GET</span> <code>/sessions/{sessionId}/data</code></td><td>API only</td></tr>
@@ -310,6 +311,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
             <tr><th scope="row"><code>environmentId</code></th><td>body</td><td>id</td><td>The environment whose variables the run uses. Default: the test's own default environment.</td></tr>
             <tr><th scope="row"><code>device</code></th><td>body</td><td>text</td><td>A device profile id from the list of devices, for phone and tablet sizes. Left out, the run takes the screen size the test was recorded at when it has one, else <code>desktop</code>. Default <code>desktop</code>.</td></tr>
             <tr><th scope="row"><code>datasets</code></th><td>body</td><td>list of ids</td><td>A test with a data list runs once for each row of the datasets of its list that are for the run's environment (the answer then has <code>runs</code>, one per row, and <code>matrixId</code>). This narrows it to these datasets of the list; <code>[]</code> runs it once, as written.</td></tr>
+            <tr><th scope="row"><code>rows</code></th><td>body</td><td>list of ids</td><td>Only these rows, for this run only: one run for each. They may also be rows of a dataset that is not in the test's list, such as the one a helper inside the test needs. A row that was deleted, or that the list does not give the run's environment, refuses the run (400 <code>ROW_NOT_IN_LIST</code>).</td></tr>
           </tbody>
         </table></div>
         <pre class="spec">curl -X POST http://localhost:5001/api/sessions/{sessionId}/run \
@@ -515,10 +517,10 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>tag</code></th><td>body</td><td>text</td><td>Run the tests with this tag. Give one of <code>tag</code>, <code>story</code> and <code>all</code>, never two. When the tag has a run plan (made on the Batches page; a tag may have one for every project and one for a set of projects, and the plan for exactly the <code>projectIds</code> given here comes first), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here, on the device and in the browsers the plan names unless <code>device</code> is given here. The same holds for a <code>story</code> and for <code>all</code>: when a run plan exists for that story, or for all tests of the same <code>projectIds</code>, the batch runs by it.</td></tr>
+            <tr><th scope="row"><code>tag</code></th><td>body</td><td>text</td><td>Run the tests with this tag. Give one of <code>tag</code>, <code>story</code> and <code>all</code>, never two. When the tag has a batch plan (made on the Batches page; a tag may have one for every project and one for a set of projects, and the plan for exactly the <code>projectIds</code> given here comes first), the batch runs by it: its groups in their order, its other tests side by side, and the steps it leaves out left out, in the environment given here, on the device and in the browsers the plan names unless <code>device</code> is given here. The same holds for a <code>story</code> and for <code>all</code>: when a batch plan exists for that story, or for all tests of the same <code>projectIds</code>, the batch runs by it.</td></tr>
             <tr><th scope="row"><code>story</code></th><td>body</td><td>text</td><td>Run the tests linked to this story id.</td></tr>
             <tr><th scope="row"><code>all</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code> runs every completed test of <code>projectIds</code>, or of every project without them, instead of the tests with a tag or a story.</td></tr>
-            <tr><th scope="row"><code>savedBatch</code></th><td>body</td><td>text</td><td>The name (or id) of a run plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on <code>environmentName</code> (or <code>environmentId</code>) when one is given; on its own device or screen size unless <code>device</code> is given; in its own browsers (a plan in several browsers runs every test and every group once in each); and with an AI summary when the plan asks for one. Given without <code>tag</code>, <code>story</code> or <code>all</code>.</td></tr>
+            <tr><th scope="row"><code>savedBatch</code></th><td>body</td><td>text</td><td>The name (or id) of a batch plan (formerly a saved batch), made on the Batches page. It runs its own tests in its own order: a group runs on one computer, in one browser, each test going on where the one before it ended, also after a failure; groups run side by side. It runs on its own environment, or on <code>environmentName</code> (or <code>environmentId</code>) when one is given (by the plan's tab for that environment, when it has one); on its own device or screen size unless <code>device</code> is given; in its own browsers (a plan in several browsers runs every test and every group once in each); and with an AI summary when the plan asks for one. Given without <code>tag</code>, <code>story</code> or <code>all</code>.</td></tr>
             <tr><th scope="row"><code>environmentName</code></th><td>body</td><td>text</td><td>The name of the environment to run against, from the list of environments. Required unless <code>asRecorded</code> is <code>true</code> or a <code>savedBatch</code> is named (then it is used instead of the plan's own).</td></tr>
             <tr><th scope="row"><code>asRecorded</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code>, sent without <code>environmentName</code>, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers <code>As recorded</code> as its <code>environment_name</code>.</td></tr>
             <tr><th scope="row"><code>projectIds</code></th><td>body</td><td>list of ids</td><td>Only tests of these projects. Default: every project.</td></tr>
@@ -569,6 +571,50 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
     }
   ],
   &quot;next&quot;: null
+}</pre></details>
+      </article>
+
+      <article class="op" id="list_batch_plans">
+        <h3>List batch plans</h3>
+        <p class="op-line"><span class="method method-get">GET</span> <code>/saved-batches</code> <span class="op-tool">MCP tool <code>list_batch_plans</code></span></p>
+        <p>The batch plans of the workspace, made on the Batches page. A batch plan holds which tests run (a tag, a story, a Jira sprint, all tests of projects, or tests picked by hand), their order in groups, their data and the environment. <code>environments</code> are the environments the plan has a tab of its own for; any other environment runs the first tab on its own address. A plan runs with <code>savedBatch</code> set to its name on the batch call.</p>
+        <p class="op-keys">Keys that may call it: organization, CI.</p>
+        <pre class="spec">curl http://localhost:5001/api/saved-batches \
+  -H &quot;Authorization: Bearer $REPLAYABLE_KEY&quot;</pre>
+        <details><summary>Example answer</summary><pre class="spec">{
+  &quot;ok&quot;: true,
+  &quot;savedBatches&quot;: [
+    {
+      &quot;id&quot;: &quot;b5ccd1c0-63d3-44fc-a5d7-51e428e939d6&quot;,
+      &quot;name&quot;: &quot;Smoke&quot;,
+      &quot;selection&quot;: {
+        &quot;kind&quot;: &quot;tag&quot;,
+        &quot;tag&quot;: &quot;smoke&quot;
+      },
+      &quot;environment_name&quot;: &quot;staging&quot;,
+      &quot;tabs&quot;: [
+        {
+          &quot;id&quot;: &quot;b5ccd1c0-63d3-44fc-a5d7-51e428e939d6&quot;,
+          &quot;main&quot;: true,
+          &quot;environment_name&quot;: &quot;staging&quot;
+        }
+      ],
+      &quot;project_names&quot;: [
+        &quot;Shop&quot;
+      ],
+      &quot;tests&quot;: [
+        [
+          {
+            &quot;id&quot;: &quot;0b9a&quot;,
+            &quot;title&quot;: &quot;Sign in&quot;
+          }
+        ]
+      ],
+      &quot;loose&quot;: [],
+      &quot;last_status&quot;: &quot;completed&quot;,
+      &quot;last_batch_id&quot;: null
+    }
+  ]
 }</pre></details>
       </article>
 
@@ -709,7 +755,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       <article class="op" id="getTestData">
         <h3>Read a test's data list</h3>
         <p class="op-line"><span class="method method-get">GET</span> <code>/sessions/{sessionId}/data</code> <span class="op-tool">API only</span></p>
-        <p>The datasets a test runs with: each for the environments named (<code>environmentIds</code> null = every environment), with every row (<code>rowIds</code> null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written.</p>
+        <p>The datasets a test runs with: each for the environments named (<code>environmentIds</code> null = every environment), with every row (<code>rowIds</code> null) or the rows chosen. A run in an environment runs once for each row of the datasets for it; with none, once as written. <code>names</code> are the variables its steps use, with the helper each is in; <code>offered</code> are datasets that have them and are not in the list: they are used only when a run names their <code>rows</code>. <code>unused</code> lists, for each of these datasets, the columns no step names: their values change nothing.</p>
         <p class="op-keys">Keys that may call it: organization, CI.</p>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>

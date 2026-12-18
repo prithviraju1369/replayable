@@ -66,7 +66,7 @@ export function browserListLines(installed) {
   const lines = ['Browsers on this computer'];
   for (const id of ALL) {
     const label = id === 'webkit' ? "WebKit (Safari's engine)" : NAMES[id];
-    lines.push(`  ${label.padEnd(26)}${installed.includes(id) ? 'installed' : `not installed   qa-runner browsers install ${id}`}`);
+    lines.push(`  ${label.padEnd(26)}${installed.includes(id) ? 'installed' : `not installed   ${process.env.QA_CLI_NAME || 'qa-runner'} browsers install ${id}`}`);
   }
   return lines;
 }

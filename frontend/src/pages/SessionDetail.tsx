@@ -1,6 +1,6 @@
 import { WhichOne } from '../components/fromCode/WhichOne';
-import { TestDataList } from '../components/TestDataList';
-import { fetchTestData, type TestDataEntry } from '../lib/api';
+import { TestDataList, UnusedColumns } from '../components/TestDataList';
+import { fetchDatasetRows, fetchTestData, type TestDataEntry } from '../lib/api';
 import { useState, useEffect, useRef } from 'react';
 import { Crumbs, crumbsOf } from '../components/Crumbs';
 import { callRuleWords, ordinal } from '../lib/stepWords.js';
@@ -25,9 +25,14 @@ import { NotBrought, Opens, count } from '../components/fromCode/parts';
 import { humanizeStepError } from '../lib/stepErrors';
 import { useDesktopStatus } from '../lib/desktop';
 import { toast } from 'sonner';
-import { fetchSession, apiFetch, fetchRunResults, triggerRun, getExportUrl, updateAction, deleteAction, addVisualCheck, addSpacingCheck, insertAction, insertActions, fetchEnvironments, patchSession, reorderActions, removeKnownFault, fetchPropagationCandidates, fetchDevices, fetchGridBrowsers, type DeviceProfile, type GridBrowser, type LocalEngine, fetchProjects } from '../lib/api';
-import type { PropagationCandidate } from '../lib/api';
-import { PropagateLocatorDialog } from '../components/PropagateLocatorDialog';
+import { fetchSession, apiFetch, fetchRunResults, triggerRun, getExportUrl, updateAction, deleteAction, addVisualCheck, addSpacingCheck, insertAction, insertActions, fetchEnvironments, patchSession, reorderActions, removeKnownFault, fetchDevices, fetchGridBrowsers, type DeviceProfile, type GridBrowser, type LocalEngine, fetchProjects } from '../lib/api';
+import { ElementDialog, sayChanged } from '../components/ElementDialog';
+import { StepElement } from '../components/ElementLine';
+import { changeElement, elementsOfTest } from '../lib/pageElementData';
+import type { PageElement } from '../lib/pageElements';
+import { LOCATOR_FIELDS, type LocatorField } from '../lib/selectorVariables';
+import { StepLocators } from '../components/StepLocators';
+import { wrongInStep } from '../lib/selectorVariables';
 import { AddStepDialog } from '../components/AddStepDialog';
 import { SessionLiveIndicator } from '../components/SessionLiveIndicator';
 import { SplitSessionDrawer } from '../components/SplitSessionDrawer';
@@ -114,8 +119,8 @@ function TestTitle({ title, editable, onSave }: { title: string; editable: boole
   );
 }
 
-function EditableCell({ value, onSave, mono, highlight, label = 'Edit value' }: { label?: string; value: string; onSave: (v: string) => void; mono?: boolean; highlight?: boolean }) {
-  const [editing, setEditing] = useState(false);
+function EditableCell({ value, onSave, mono, highlight, label = 'Edit value', wrap, startOpen = false }: { label?: string; value: string; onSave: (v: string) => void; mono?: boolean; highlight?: boolean; wrap?: boolean; startOpen?: boolean }) {
+  const [editing, setEditing] = useState(startOpen);
   const [draft, setDraft] = useState(value);
   // The step's title says "Unsaved change" until this is saved or given up (components/SaveStep.tsx).
   useUnsaved(editing && draft !== value);
@@ -125,7 +130,7 @@ function EditableCell({ value, onSave, mono, highlight, label = 'Edit value' }: 
       <div className="group flex items-center gap-1">
         {highlight
           ? <VarHighlight text={value} />
-          : <span className={`truncate ${mono ? 'font-mono text-xs' : ''}`}>{value || '-'}</span>}
+          : <span className={`${wrap ? 'break-all' : 'truncate'} ${mono ? 'font-mono text-xs' : ''}`}>{value || '-'}</span>}
         <button onClick={() => { setDraft(value); setEditing(true); }}
           className="p-0.5 text-subtle hover:text-brand-600 rounded focus-visible:ring-2 focus-visible:ring-brand-300 outline-none" aria-label={label} title={label}>
           <Pencil className="w-3 h-3" />
@@ -255,9 +260,49 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   // The test's data list (components/TestDataList): which datasets this run uses, unticked ones left out.
   const [dataList, setDataList] = useState<TestDataEntry[]>([]);
   const [dataOff, setDataOff] = useState<string[]>([]);
-  useEffect(() => { fetchTestData(sessionId).then(r => setDataList(r.entries)).catch(() => {}); }, [sessionId]);
+  // The rows of each dataset of the list that this run may use, and those unticked for this run only.
+  const [dataRows, setDataRows] = useState<Record<string, { id: string; identifier: string }[]>>({});
+  const [rowsOff, setRowsOff] = useState<string[]>([]);
+  useEffect(() => {
+    let mine = true;
+    for (const e of dataList) fetchDatasetRows(e.datasetId).then(r => mine && setDataRows(prev => ({ ...prev, [e.datasetId]: r.rows.filter(x => !e.rowIds || e.rowIds.includes(x.id)) }))).catch(() => {});
+    return () => { mine = false; };
+  }, [dataList]);
+  // Datasets that fit the steps (a helper's included) and are not in the list: offered unticked.
+  const [offeredIds, setOfferedIds] = useState<string[]>([]);
+  const [unusedColumns, setUnusedColumns] = useState<Record<string, string[]>>({});
+  const [dataNames, setDataNames] = useState<{ name: string; helper: string | null }[]>([]);
+  useEffect(() => {
+    fetchTestData(sessionId).then(r => {
+      const ids = (r.offered || []).map(o => o.datasetId);
+      setOfferedIds(ids); setDataOff(ids); setDataNames(r.names || []); setUnusedColumns(r.unused || {}); setDataList([...r.entries, ...(r.offered || [])]);
+    }).catch(() => {});
+  }, [sessionId]);
   const runEnvId = environmentId === NO_ENVIRONMENT ? null : environmentId || defaultEnvironmentId || null;
   const dataForRun = dataList.filter(e => !e.environmentIds || (runEnvId && e.environmentIds.includes(runEnvId)));
+  const dataOn = dataForRun.filter(e => !dataOff.includes(e.datasetId));
+  const rowsOn = (e: TestDataEntry) => (dataOff.includes(e.datasetId) ? [] : (dataRows[e.datasetId] || []).filter(r => !rowsOff.includes(r.id)));
+  // Without the names of the rows (still loading, or not read) a dataset runs with all of them.
+  const rowCountOn = dataOn.reduce((n, e) => n + (dataRows[e.datasetId] ? rowsOn(e).length : e.rowIds?.length ?? e.rowCount ?? 0), 0);
+  // The run names its rows when some are unticked, and for a dataset that is only offered: then the names of
+  // the rows of every dataset ticked must be here first.
+  const namesRows = dataOn.some(e => offeredIds.includes(e.datasetId) || (dataRows[e.datasetId] || []).some(r => rowsOff.includes(r.id)));
+  const rowsMissing = namesRows && dataOn.some(e => !dataRows[e.datasetId]);
+  // Why datasets are offered: the variables, and the helper they are in.
+  const namesSaid = [...new Set(dataNames.map(n => n.name))].slice(0, 4).map(n => `{{${n}}}`).join(', ');
+  const namesIn = [...new Set(dataNames.map(n => n.helper).filter(Boolean))].map(h => `“${h}”`).join(' and ');
+  function tickDataset(e: TestDataEntry, on: boolean) {
+    const ids = (dataRows[e.datasetId] || []).map(r => r.id);
+    setRowsOff(prev => prev.filter(id => !ids.includes(id)));
+    setDataOff(prev => on ? prev.filter(x => x !== e.datasetId) : [...new Set([...prev, e.datasetId])]);
+  }
+  function tickRow(e: TestDataEntry, rowId: string, on: boolean) {
+    const ids = (dataRows[e.datasetId] || []).map(r => r.id);
+    const now = rowsOn(e).map(r => r.id), next = on ? [...now, rowId] : now.filter(id => id !== rowId);
+    if (!next.length) return tickDataset(e, false);
+    setDataOff(prev => prev.filter(x => x !== e.datasetId));
+    setRowsOff(prev => [...prev.filter(id => !ids.includes(id)), ...ids.filter(id => !next.includes(id))]);
+  }
   const speedContext = { extensionFeatures: extension ? extensionFeatures() : [], cloudBrowsers: pickedGrid.length > 0 || extraEngines };
   const speeds = ready ? speedOptions(execution, speedContext) : [];
   const speedWhyNot = ready ? speedHint(execution, speedContext) : null;
@@ -306,7 +351,8 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
     }
     // An id, or 'none' for "no environment" said on purpose (the backend then skips the test's default).
     if (environmentId) options.environmentId = environmentId;
-    if (execution !== 'browser' && dataOff.length && dataForRun.length) options.datasets = dataForRun.map(e => e.datasetId).filter(id => !dataOff.includes(id));
+    if (execution !== 'browser' && dataOff.length && dataForRun.length) options.datasets = dataOn.map(e => e.datasetId);
+    if (execution !== 'browser' && namesRows) options.rows = dataOn.flatMap(e => rowsOn(e).map(r => r.id));
     // The platform chooses the place. Only a slowed-down run names one: a computer of the
     // organization's, the only place a run is slowed (backend lib/stepDelay.js).
     options.execution = execution === 'browser' ? 'browser' : execution === 'local' && stepDelayFor(chosenSpeed) > 0 ? 'local' : 'auto';
@@ -338,7 +384,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   const chip = (on: boolean, locked = false) => cx('inline-flex items-center gap-2 h-8 px-2.5 rounded-md border text-sm transition-colors',
     locked ? 'opacity-60 cursor-not-allowed border-line bg-card text-muted' : on ? 'cursor-pointer border-brand-300 bg-brand-50 text-brand-800' : 'cursor-pointer border-line bg-card text-ink hover:border-line-strong');
   const LABEL = 'block text-xs font-medium text-muted mb-1';
-  const cannotStart = !ready || !saying.canRun || !execution || (execution !== 'browser' && runCount === 0);
+  const cannotStart = (execution !== 'browser' && rowsMissing) || !ready || !saying.canRun || !execution || (execution !== 'browser' && runCount === 0);
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onCancel}>
@@ -387,14 +433,39 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
               {dataForRun.length > 0 && execution !== 'browser' && (
                 <fieldset className="order-2 sm:col-span-2 text-xs" data-testid="run-data">
                   <legend className={LABEL}>Data</legend>
-                  <p className="text-muted mb-1">It runs once for each row of the datasets ticked{dataForRun.every(e => dataOff.includes(e.datasetId)) ? '; with none ticked, once as written' : ''}.</p>
-                  {dataForRun.map(e => (
-                    <label key={e.datasetId} className="mr-4 inline-flex items-center gap-1">
-                      <input type="checkbox" checked={!dataOff.includes(e.datasetId)} onChange={ev => setDataOff(prev => ev.target.checked ? prev.filter(x => x !== e.datasetId) : [...prev, e.datasetId])} />
-                      {e.datasetName} · {e.rowIds ? e.rowIds.length : e.rowCount} {(e.rowIds ? e.rowIds.length : e.rowCount) === 1 ? 'row' : 'rows'}
-                    </label>
-                  ))}
+                  <p className="text-muted mb-1.5">Tick the rows for this run: the test runs once for each. {rowCountOn > 0 ? <b className="font-medium text-ink">{rowCountOn === 1 ? '1 run' : `${rowCountOn} runs`}</b> : <b className="font-medium text-ink">None ticked: it runs once, as recorded</b>}</p>
+                  {namesSaid && dataForRun.some(e => offeredIds.includes(e.datasetId)) && <p className="text-muted mb-1.5">This test uses <span className="font-mono text-ink">{namesSaid}</span>{namesIn && <> (in the helper {namesIn})</>}. The row you tick gives the value.</p>}
+                  <div className="space-y-2">
+                    {dataForRun.map(e => {
+                      const rows = dataRows[e.datasetId], on = rowsOn(e).length, all = rows?.length ?? e.rowIds?.length ?? e.rowCount ?? 0;
+                      const ticked = !dataOff.includes(e.datasetId), some = ticked && !!rows && on < rows.length;
+                      return (
+                        <div key={e.datasetId} className="border border-line rounded-md">
+                          <label className="flex items-center gap-2 px-2.5 py-1.5 font-medium text-ink">
+                            <input type="checkbox" checked={ticked && !some} ref={el => { if (el) el.indeterminate = some; }} onChange={() => tickDataset(e, !ticked || some)} />
+                            <span className="truncate">{e.datasetName}{e.helper && <span className="font-normal text-muted"> · from the helper “{e.helper}”</span>}</span>
+                            <span className="ml-auto shrink-0 font-normal text-muted">{rows ? `${on} of ${all} ${all === 1 ? 'row' : 'rows'}` : `${all} ${all === 1 ? 'row' : 'rows'}`}</span>
+                          </label>
+                          {ticked && <UnusedColumns names={unusedColumns[e.datasetId]} helpers={[...new Set([...dataNames.map(n => n.helper), e.helper].filter((h): h is string => !!h))]} className="px-2.5 pb-1.5" />}
+                          {!!rows?.length && (
+                            <ul className="max-h-36 overflow-y-auto border-t border-line py-1">
+                              {rows.map(r => (
+                                <li key={r.id}><label className="flex items-center gap-2 pl-7 pr-2.5 py-1 text-ink hover:bg-raised">
+                                  <input type="checkbox" checked={ticked && !rowsOff.includes(r.id)} onChange={ev => tickRow(e, r.id, ev.target.checked)} />
+                                  <span className="truncate">{r.identifier}</span>
+                                </label></li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-subtle mt-1.5">Only for this run. To change what the test always uses, go to Data on the test’s page.</p>
                 </fieldset>
+              )}
+              {dataForRun.length > 0 && execution === 'browser' && (
+                <p className="order-2 sm:col-span-2 text-xs text-muted">A run in this browser uses the recorded values. To run with rows of a dataset, run on a computer with the desktop app or in the cloud.</p>
               )}
               {/* Said only when it applies: the form stays short for the ordinary run. */}
               {environments.length > 0 && environmentId === NO_ENVIRONMENT && (
@@ -1013,9 +1084,9 @@ export function SessionDetail() {
   const [showAddSpacingCheck, setShowAddSpacingCheck] = useState(false);
   const [showSplit, setShowSplit] = useState(false);
   const [showCopySteps, setShowCopySteps] = useState(false);
-  const [propagationCandidates, setPropagationCandidates] = useState<PropagationCandidate[] | null>(null);
-  const [propagationActionId, setPropagationActionId] = useState<string | null>(null);
-  const [propagationNewValue, setPropagationNewValue] = useState('');
+  // The page element of each step (lib/pageElements.ts), and the one being changed.
+  const [elements, setElements] = useState<Record<string, PageElement>>({});
+  const [changingElement, setChangingElement] = useState<{ element: PageElement; actionId: string; startWith?: string[]; paste?: boolean } | null>(null);
   const [showAddStep, setShowAddStep] = useState(false);
   const [addStepAfter, setAddStepAfter] = useState<number | null>(null);
   // "Compare it with another value": Add step opened set to a comparison of what that step remembers.
@@ -1203,7 +1274,8 @@ export function SessionDetail() {
       toast.dismiss(pending);
       setRunTriggered(true);
       // Several browsers at once: land on the matrix instead of the first run.
-      navigate(data.matrixId ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
+      // One row chosen: its own page says more than a table of one.
+      navigate(data.matrixId && data.runs?.length !== 1 ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
     } catch (err: any) {
       toast.dismiss(pending);
       toast.error(err.message || 'Could not start the run', { duration: 8000 });
@@ -1233,20 +1305,31 @@ export function SessionDetail() {
     }
   }
 
+  // Which element each step uses: asked again whenever a step came, went or finds its element another way.
+  const finds = actions.map(a => `${a.id}:${LOCATOR_FIELDS.map(f => a[f] || '').join('|')}`).join('\n');
+  function loadElements() { if (sessionId && actions.length) elementsOfTest(sessionId).then(setElements).catch(() => {}); }
+  useEffect(() => { const t = setTimeout(loadElements, 150); return () => clearTimeout(t); }, [sessionId, finds]); // eslint-disable-line react-hooks/exhaustive-deps
+  function reloadSteps() {
+    if (!sessionId) return;
+    fetchSession(sessionId).then(data => { setSession(data.session); setActions(data.actions); }).catch(console.error);
+    loadElements();
+  }
+  // One selector of a step, saved in its line: used elsewhere too, the person is asked where it goes.
+  async function handleSelector(step: Action, field: LocatorField, value: string) {
+    const element = elements[step.id];
+    const next = LOCATOR_FIELDS.map(f => (f === field ? value : step[f]) || '').map(v => v.trim()).filter(Boolean);
+    if (!element || !next.length) { await handleUpdateAction(step.id, field, value); return; }
+    if (element.steps > 1) { setChangingElement({ element, actionId: step.id, startWith: next }); return; }
+    try { sayChanged(await changeElement(element.id, { locators: next, scope: 'step', actionId: step.id, version: element.version }), reloadSteps); reloadSteps(); }
+    catch (err: any) { toast.error(err?.message || 'The change could not be saved. Try again.'); }
+  }
+
   async function handleUpdateAction(actionId: string, field: string, value: string | number | null) {
     try {
       const { action: updated } = await updateAction(actionId, { [field]: value });
       setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
       // Every change to a step says that it was kept (the usability review of 2026-12-06, B7).
       toast.success(SAVED_TOAST);
-      if (field === 'locator_value_1') {
-        const { candidates } = await fetchPropagationCandidates(actionId);
-        if (candidates.length > 0) {
-          setPropagationActionId(actionId);
-          setPropagationNewValue(String(value));
-          setPropagationCandidates(candidates);
-        }
-      }
     } catch (err) {
       console.error('Failed to update action:', err);
       toast.error((err as Error).message || 'The change could not be saved. Try again.');
@@ -1617,13 +1700,9 @@ export function SessionDetail() {
           onClose={() => setShowCopySteps(false)}
         />
       )}
-      {propagationCandidates && propagationActionId && (
-        <PropagateLocatorDialog
-          actionId={propagationActionId}
-          newValue={propagationNewValue}
-          candidates={propagationCandidates}
-          onClose={() => { setPropagationCandidates(null); setPropagationActionId(null); }}
-        />
+      {changingElement && sessionId && (
+        <ElementDialog element={changingElement.element} step={{ actionId: changingElement.actionId, sessionId }} startWith={changingElement.startWith} paste={changingElement.paste}
+          onClose={() => setChangingElement(null)} onSaved={reloadSteps} />
       )}
       {pasteAt && (
         <PasteStepsDialog initialText={pasteAt.text} afterSequence={pasteAt.after}
@@ -2068,6 +2147,11 @@ export function SessionDetail() {
                             )}
                           </div>
                         )}
+                        {(() => { const wrong = wrongInStep(a); return wrong && (
+                          <p className="border-t border-line px-4 py-2 text-[13px] text-warning-fg" data-testid="variable-written-wrong">
+                            This variable is not written right: <span className="font-mono text-xs">{wrong.text}</span>. Write it as <span className="font-mono text-xs">{`{{${wrong.name}}}`}</span>, or the run cannot put its value in.
+                          </p>
+                        ); })()}
                         {editable && faultFor === a.id && <KnownFaultField passedLast={!failedLast} onSave={why => handleSetKnownFault(a.id, why)} onCancel={() => setFaultFor(null)} />}
                         {open && !reorderMode && (
                           <UnsavedContext.Provider value={reporterFor(a.id)}><StepNameContext.Provider value={`step ${a.sequence}`}>
@@ -2087,14 +2171,15 @@ export function SessionDetail() {
                               {showTarget && !showTechnical && hasElement(a) && (
                                 <>
                                   <dt className="text-xs text-subtle pt-0.5">Acts on</dt>
-                                  <dd className="min-w-0 text-muted text-xs pt-0.5">{a.code?.locator && !a.code.always && !a.code.learned ? 'The next run finds it the way your code does, and remembers how for the runs after it.' : 'The test finds it on the page by itself. How it does that is under “Technical details”.'}</dd>
+                                  <dd className="min-w-0 text-muted text-xs pt-0.5">{elements[a.id] ? <StepElement element={elements[a.id]} editable={editable} onChange={paste => setChangingElement({ element: elements[a.id], actionId: a.id, paste })} onReload={reloadSteps} /> : a.code?.locator && !a.code.always && !a.code.learned ? 'The next run finds it the way your code does, and remembers how for the runs after it.' : 'The test finds it on the page by itself. How it does that is under “Technical details”.'}</dd>
                                 </>
                               )}
                               {showTarget && showTechnical && (
                                 <>
-                                  <dt className="text-xs text-subtle pt-0.5" title="How the test finds what this step acts on (also called a selector)">Locator</dt>
+                                  <dt className="text-xs text-subtle pt-0.5" title="How the test finds what this step acts on (also called locators)">Selectors</dt>
                                   <dd className="min-w-0 text-ink">
-                                    <EditableCell label="Edit what it acts on" value={a.locator_value_1 || ''} onSave={v => handleUpdateAction(a.id, 'locator_value_1', v)} mono />
+                                    {elements[a.id] && <div className="mb-1.5"><StepElement element={elements[a.id]} editable={editable} onChange={paste => setChangingElement({ element: elements[a.id], actionId: a.id, paste })} onReload={reloadSteps} /></div>}
+                                    <StepLocators step={a} editable={editable} edit={(field, value, label, startOpen) => <EditableCell label={label} value={value} onSave={v => handleSelector(a, field, v)} mono wrap startOpen={startOpen} />} />
                                     {a.frame_chain && a.frame_chain.length > 0 && <div className="mt-0.5 text-xs text-subtle break-all" title={a.frame_chain.map(h => h.url || h.selectors[0] || 'frame').join(' → ')}>Inside a frame: {a.frame_chain.map(h => h.name || h.selectors[0] || h.url || 'frame').join(' → ')}</div>}
                                   </dd>
                                 </>
@@ -2464,7 +2549,7 @@ export function SessionDetail() {
           )}
 
           <SidePanel title="Data" icon={<Database className="w-3.5 h-3.5" aria-hidden />}>
-            <TestDataList sessionId={session.id} environments={projectEnvironments} readOnly={!editable} />
+            <TestDataList sessionId={session.id} environments={projectEnvironments} readOnly={!editable} isHelper={!!session.is_helper} steps={actions.map(a => `${a.id}${a.value || ''}`).join()} />
           </SidePanel>
 
           {((session.secret_names?.length ?? 0) > 0 || ((session.meta as any)?.secretsToEnter?.length ?? 0) > 0) && (

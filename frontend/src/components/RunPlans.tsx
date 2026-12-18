@@ -1,6 +1,7 @@
-// Run plans on the Batches page (owner 2026-12-14): the one way to run several tests. The list of
+// Batch plans on the Batches page (owner 2026-12-14): the one way to run several tests. The list of
 // plans, making one (for every test of a project, a tag, a story, a Jira sprint or version, or tests
 // picked by hand), and starting one. A plan is opened and changed on its own page (pages/RunPlan.tsx).
+import { PickMany } from '../ui/Picker';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -8,7 +9,7 @@ import { ListOrdered, Play, Plus, Trash2, X } from 'lucide-react';
 import { Button, IconButton, Field, Input, Select, StatusBadge, Callout, Badge, EmptyState, useDialog, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
-import { listSavedBatches, createSavedBatch, deleteSavedBatch, runSavedBatch, readJiraForPlan, previewRunBatch, fetchTags, fetchStories, type SavedBatch, type SavedBatchInput } from '../lib/api';
+import { listSavedBatches, createSavedBatch, deleteSavedBatch, runSavedBatch, readJiraForPlan, previewRunBatch, fetchTags, fetchStories, type SavedBatch, type SavedBatchInput, type PlanTab } from '../lib/api';
 import { jiraBugSpaces, jiraBugTypes, jiraPlans, useJira, type JiraPlans } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
 
@@ -47,13 +48,17 @@ export function planSummary(plan: SavedBatch): string {
   const parts = [`${groups} ${groups === 1 ? 'group' : 'groups'}`, `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`];
   if (out > 0) parts.push(`${out} ${out === 1 ? 'step' : 'steps'} left out`);
   const copies = (plan.group_copies || []).reduce((n, c) => n + (c?.length || 0), 0) + Object.values(plan.test_copies || {}).reduce((n, c) => n + c.length, 0);
-  if (copies > 0) parts.push(`${copies} ${copies === 1 ? 'copy' : 'copies'} with other data`);
+  const ownRows = (plan.group_rows || []).flat().filter(Boolean).length;
+  if (copies > 0) parts.push(`${copies} ${copies === 1 ? 'dataset' : 'datasets'}`);
+  if (ownRows > 0) parts.push(`${ownRows} ${ownRows === 1 ? 'test' : 'tests'} with a row of ${ownRows === 1 ? 'its' : 'their'} own`);
   return parts.join(' · ');
 }
 /** Where and in what it runs: "runs in Staging · Chrome and Firefox". */
 export function planHow(plan: SavedBatch): string {
   return [`runs in ${plan.environment_name || 'the environment each test was recorded in'}`, ...(plan.engines?.length ? [engineNames(plan.engines)] : [])].join(' · ');
 }
+/** What a tab of a plan is called: its environment. */
+export const tabName = (t: PlanTab) => t.environment_name || (t.main ? 'As recorded' : 'Deleted environment');
 export const planIsEmpty = (p: SavedBatch) => !p.lines.flat().length && !p.loose.length;
 
 type Bugs = { space: string; typeId: string; picture: boolean };
@@ -176,7 +181,7 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const starter = usePlanStarter();
-  const load = () => { setLoadError(''); return listSavedBatches().then(d => { setPlans(d.savedBatches); return d.savedBatches; }).catch((err: any) => { setLoadError(err?.message || 'The run plans could not be read'); return null; }); };
+  const load = () => { setLoadError(''); return listSavedBatches().then(d => { setPlans(d.savedBatches); return d.savedBatches; }).catch((err: any) => { setLoadError(err?.message || 'The batch plans could not be read'); return null; }); };
   useEffect(() => { load(); }, []);
   // The search opens a tag as /batches?tag=…, also while this page is open already: the tag's plan
   // opens, or making one for it is offered.
@@ -187,19 +192,19 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
   }, [askedTag, plans === null]);
 
   async function remove(p: SavedBatch) {
-    if (!(await confirm({ title: `Delete the run plan “${p.name}”?`, message: 'Its tests stay. Results of earlier runs stay under Past batches.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await deleteSavedBatch(p.id); toast.success('The run plan is deleted'); load(); }
+    if (!(await confirm({ title: `Delete the batch plan “${p.name}”?`, message: `${p.tabs.length > 1 ? `Its copies for ${p.tabs.filter(t => !t.main).map(tabName).join(', ')} go with it. ` : ''}Its tests stay. Results of earlier runs stay under Past batches.`, confirmLabel: 'Delete', danger: true }))) return;
+    try { await deleteSavedBatch(p.id); toast.success('The batch plan is deleted'); load(); }
     catch (err: any) { toast.error(err.message || 'It could not be deleted'); }
   }
 
   return (
-    <section aria-label="Run plans" data-testid="saved-batches" className="mb-8 border border-line rounded-md bg-card">
+    <section aria-label="Batch plans" data-testid="saved-batches" className="mb-8 border border-line rounded-md bg-card">
       <div className="flex items-start justify-between gap-3 p-4">
         <div>
-          <h2 className="text-sm font-semibold text-ink">Run plans</h2>
-          <p className="text-sm text-muted mt-1">A run plan says which tests run together and how: the environment, the screen size and the browsers. Make it once, then run it here, on a schedule or from your pipeline. Open a plan to change how it runs.</p>
+          <h2 className="text-sm font-semibold text-ink">Batch plans</h2>
+          <p className="text-sm text-muted mt-1">A batch plan says which tests run together and how: the environment, the screen size and the browsers. Make it once, then run it here, on a schedule or from your pipeline. Open a plan to change how it runs.</p>
         </div>
-        {!making && !!plans?.length && <Button size="sm" onClick={() => setMaking(true)} data-testid="saved-batch-new"><Plus className="w-3.5 h-3.5" aria-hidden /> New run plan</Button>}
+        {!making && !!plans?.length && <Button size="sm" onClick={() => setMaking(true)} data-testid="saved-batch-new"><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>}
       </div>
 
       {loadError && <Callout tone="danger" className="mx-4 mb-4">{loadError} <button type="button" className="underline" onClick={() => load()}>Try again</button></Callout>}
@@ -218,19 +223,20 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
                     : <StatusBadge status={p.last_status} />)}
                 </div>
                 <p className="text-xs text-muted mt-0.5" data-testid="saved-batch-line">{planSummary(p)} · {planHow(p)}</p>
+                {p.tabs.length > 1 && <p className="text-xs text-muted mt-0.5" data-testid="saved-batch-tabs">Also has its own copy for {p.tabs.filter(t => !t.main).map((t, i) => <span key={t.id}>{i > 0 && ', '}<Link to={planPath(t.id)} className="underline">{tabName(t)}</Link></span>)}</p>}
               </div>
-              <Button size="sm" onClick={() => starter.run(p)} disabled={starter.starting !== null || planIsEmpty(p)} title={planIsEmpty(p) ? 'This plan has no test yet' : undefined}><Play className="w-3.5 h-3.5" aria-hidden /> {starter.starting === p.id ? 'Starting…' : 'Run'}</Button>
+              <Button size="sm" onClick={() => starter.run(p)} disabled={starter.starting !== null || planIsEmpty(p)} title={planIsEmpty(p) ? 'This plan has no test yet' : undefined}><Play className="w-3.5 h-3.5" aria-hidden /> {starter.starting === p.id ? 'Starting…' : p.tabs.length > 1 && p.environment_name ? `Run in ${p.environment_name}` : 'Run'}</Button>
               <Button size="sm" variant="secondary" onClick={() => navigate(planPath(p.id))}>Open</Button>
-              <IconButton size="sm" tone="danger" label={`Delete the run plan ${p.name}`} onClick={() => remove(p)}><Trash2 /></IconButton>
+              <IconButton size="sm" tone="danger" label={`Delete the batch plan ${p.name}`} onClick={() => remove(p)}><Trash2 /></IconButton>
             </li>
           ))}
         </ul>
       )}
       {plans && plans.length === 0 && !making && (
         <div className="border-t border-line" data-testid="run-plans-empty">
-          <EmptyState className="py-8" icon={<ListOrdered />} title="No run plan yet"
-            hint="To run several tests together, make a run plan: choose the tests (a whole project, a tag, a story, or tests you pick), then press Run."
-            action={<Button size="sm" onClick={() => setMaking(true)}><Plus className="w-3.5 h-3.5" aria-hidden /> New run plan</Button>} />
+          <EmptyState className="py-8" icon={<ListOrdered />} title="No batch plan yet"
+            hint="To run several tests together, make a batch plan: choose the tests (a whole project, a tag, a story, or tests you pick), then press Run."
+            action={<Button size="sm" onClick={() => setMaking(true)}><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>} />
         </div>
       )}
       {starter.dialog}
@@ -321,9 +327,8 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
   const projectChoice = kind !== 'picked' && projects.length > 1 ? (
     <div className={kind === 'all' ? '' : 'mt-3'} data-testid="new-plan-projects">
       <span className="block text-xs font-medium text-muted mb-1">{kind === 'all' ? 'Which projects? (choose none for every project)' : 'Only in these projects (choose none for every project)'}</span>
-      <div className="flex flex-wrap gap-1.5">
-        {projects.map(p => <button key={p.id} type="button" aria-pressed={projectIds.includes(p.id)} className={chip(projectIds.includes(p.id))} onClick={() => setProjectIds(prev => prev.includes(p.id) ? prev.filter(x => x !== p.id) : [...prev, p.id])}>{p.name}</button>)}
-      </div>
+      <PickMany label="Projects of the plan" items={projects.map(p => ({ value: p.id, label: p.name }))} chosen={projectIds} onClear={() => setProjectIds([])}
+        onToggle={id => setProjectIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])} />
       {kind === 'tag' && <p className="text-xs text-muted mt-1">A tag can have one plan for each project, for example the smoke tests of one project only.</p>}
     </div>
   ) : null;
@@ -360,8 +365,8 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
   );
   return (
     <div className="mx-4 mb-4 p-4 border border-line rounded-md bg-raised/60" data-testid="saved-batch-editor">
-      <p className="text-sm font-semibold text-ink">New run plan</p>
-      {askedTag && <p className="text-sm text-muted mt-1" data-testid="run-plan-asked-tag">The tag “{askedTag}” has no run plan yet. Make one to run its tests together.</p>}
+      <p className="text-sm font-semibold text-ink">New batch plan</p>
+      {askedTag && <p className="text-sm text-muted mt-1" data-testid="run-plan-asked-tag">The tag “{askedTag}” has no batch plan yet. Make one to run its tests together.</p>}
       <p className="text-xs font-medium text-muted mt-3 mb-1.5" id="new-plan-which">Which tests should it run?</p>
       <div role="radiogroup" aria-labelledby="new-plan-which" className="grid sm:grid-cols-2 gap-2 mb-3">
         {kinds.map(k => (
@@ -378,7 +383,7 @@ function NewPlan({ plans, askedTag, onCancel, onMade }: { plans: SavedBatch[]; a
           {matches === 0 ? `No test matches right now${where}. The plan stays empty until one does.` : `Right now that is ${matches} ${matches === 1 ? 'test' : 'tests'}${where}.`}
         </p>
       )}
-      {taken && <Callout tone="info" className="mt-3"><span data-testid="new-plan-taken">There is a run plan for this already: <Link to={planPath(taken.id)} className="underline font-medium">{taken.name}</Link>. Open it to run or change it.</span></Callout>}
+      {taken && <Callout tone="info" className="mt-3"><span data-testid="new-plan-taken">There is a batch plan for this already: <Link to={planPath(taken.id)} className="underline font-medium">{taken.name}</Link>. Open it to run or change it.</span></Callout>}
       {error && <Callout tone="danger" className="mt-3">{error}</Callout>}
       <div className="flex flex-wrap items-center gap-2 mt-3">
         <Button size="sm" onClick={make} disabled={busy || !ready || !!taken}>{busy ? 'Making…' : 'Make the plan'}</Button>

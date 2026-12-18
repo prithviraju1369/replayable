@@ -434,6 +434,14 @@ export async function updateAction(actionId, fields) {
     // found there, and no longer by the code's own locator.
     if (fields.locator_value_1) sets.push(`code = CASE WHEN code ? 'locator' THEN (code - 'always') || '{"learned":["edited"]}'::jsonb ELSE code END`);
   }
+  // The other ways the step finds its element (the test page's "Technical details"); empty takes one away.
+  for (const n of [2, 3, 4, 5, 6, 7]) {
+    const given = fields[`locator_value_${n}`];
+    if (given === undefined || fields.which !== undefined) continue;
+    if (given !== null && typeof given !== 'string') throw Object.assign(new Error('A locator is a text'), { code: 'BAD_INPUT' });
+    sets.push(`locator_value_${n} = $${idx++}`); params.push(given && given.trim() ? given : null);
+    if (!sets.some(x => x.startsWith('locator_edited_independently'))) sets.push('locator_edited_independently = CASE WHEN source_action_id IS NOT NULL THEN true ELSE locator_edited_independently END');
+  }
   // Which one, when the code's locator finds several (a step that came from code).
   if (fields.which !== undefined && fields.locator_value_1 === undefined) {
     const { rows: [was] } = await query('SELECT code FROM actions WHERE id = $1', [actionId]);
@@ -477,7 +485,8 @@ export async function updateAction(actionId, fields) {
   const result = await query(
     `UPDATE actions SET ${sets.join(', ')} WHERE id = $1
      RETURNING id, session_id, sequence, action_type, url, locator_type,
-       locator_value_1, input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, code, known_fault`,
+       locator_value_1, locator_value_2, locator_value_3, locator_value_4, locator_value_5, locator_value_6, locator_value_7,
+       input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, code, known_fault`,
     params
   );
   const row = result.rows[0] || null;

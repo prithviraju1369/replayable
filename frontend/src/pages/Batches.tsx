@@ -12,7 +12,7 @@ type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed
 // A finished batch in which some tests ran and check nothing: amber, with the sentence of its own page, never "Passed" (round three, D2).
 const checksNothing = (b: RunBatchSummary) => b.status === 'completed' && (b.unchecked_count ?? 0) > 0;
 
-// Batches: the run plans (the one way to run several tests, owner 2026-12-14: "if we can create plans
+// Batches: the batch plans (the one way to run several tests, owner 2026-12-14: "if we can create plans
 // correctly there is no batch separately required") and, under them, the result of every run.
 export function Batches() {
   usePageTitle('Batches');
@@ -114,7 +114,7 @@ export function Batches() {
             <tbody>
               {paging.rows.map(b => (
                 <TR key={b.id}>
-                  <TD>{b.saved_batch_id ? <Link to={`/batches/plans/${b.saved_batch_id}`} className="hover:underline" title="Open the run plan">{matchLabel(b)}</Link> : matchLabel(b)}
+                  <TD>{b.saved_batch_id ? <Link to={`/batches/plans/${b.saved_batch_id}`} className="hover:underline" title="Open the batch plan">{matchLabel(b)}</Link> : matchLabel(b)}
                     {(!!b.browsers?.length || b.triggered_by === 'schedule') && <span className="block text-xs text-muted mt-0.5" data-testid="batch-row-how">{[b.browsers?.length ? engineNames(b.browsers) : '', b.triggered_by === 'schedule' ? 'started by a schedule' : ''].filter(Boolean).join(' · ')}</span>}
                   </TD>
                   <TD className="text-muted">{b.environment_name}</TD>

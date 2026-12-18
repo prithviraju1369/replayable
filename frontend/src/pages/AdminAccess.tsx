@@ -6,8 +6,14 @@ import { Section, Callout, Badge, Button, Input, Table, THead, TH, TR, TD } from
 import { DateTime } from '../ui/format';
 import { useConfirm } from '../ui/confirm';
 
-interface Person { id: string; email: string; name: string | null; created_at: string; last_login_at: string | null; note: string | null; decided_at: string | null; decided_by: string | null; method: string; teams?: string[] | null; staff?: boolean }
+interface Person { id: string; email: string; name: string | null; created_at: string; last_login_at: string | null; note: string | null; decided_at: string | null; decided_by: string | null; method: string; teams?: string[] | null; staff?: boolean; cameFrom?: string | null; heard?: string | null }
 interface Access { mode: 'invite' | 'open'; canManage: boolean; waiting: Person[]; declined: Person[]; people: Person[]; approved: number; invites: { email: string; created_at: string; invited_by: string | null }[]; done?: { email?: string; emailed?: boolean; approved?: boolean } }
+
+// How the person found Replayable: their own answer, then where the visit came from.
+const Found = ({ p }: { p: Person }) => !p.heard && !p.cameFrom ? <span className="text-subtle">Not known</span> : <>
+  {p.heard && <span className="block">Says: {p.heard}</span>}
+  {p.cameFrom && <span className="block text-xs text-muted">Came from: {p.cameFrom}</span>}
+</>;
 
 const Who = ({ p }: { p: Person }) => <><span className="break-all">{p.email}</span>{p.name && <span className="block text-xs text-subtle">{p.name}</span>}</>;
 
@@ -48,11 +54,12 @@ export function AdminAccess({ onChange }: { onChange: () => void }) {
       <div className="space-y-5" data-testid="admin-access">
         {data.waiting.length === 0 ? <p className="text-sm text-muted">Nobody is waiting.</p> : (
           <Table>
-            <THead><tr><TH>Waiting</TH><TH>Wants it for</TH><TH>Signed up with</TH><TH>Since</TH>{canManage && <TH />}</tr></THead>
+            <THead><tr><TH>Waiting</TH><TH>Wants it for</TH><TH>Found us</TH><TH>Signed up with</TH><TH>Since</TH>{canManage && <TH />}</tr></THead>
             <tbody>{data.waiting.map(p => (
               <TR key={p.id}>
                 <TD className="max-w-[16rem]"><Who p={p} />{!!p.teams?.length && <span className="block text-xs text-subtle">Invited to the workspace {p.teams.join(', ')}</span>}</TD>
                 <TD className="max-w-[22rem] whitespace-pre-wrap break-words">{p.note || <span className="text-subtle">Nothing said</span>}</TD>
+                <TD className="max-w-[18rem] break-words"><Found p={p} /></TD>
                 <TD className="whitespace-nowrap">{p.method}</TD>
                 <TD className="whitespace-nowrap"><DateTime value={p.created_at} /></TD>
                 {canManage && <TD align="right"><span className="inline-flex gap-2"><Button size="sm" disabled={busy === p.id} onClick={() => approve(p)} aria-label={`Approve ${p.email}`}>Approve</Button><Button size="sm" variant="secondary" disabled={busy === p.id} onClick={() => decline(p)} aria-label={`Decline ${p.email}`}>Decline</Button></span></TD>}
@@ -82,10 +89,11 @@ export function AdminAccess({ onChange }: { onChange: () => void }) {
             <div className="w-60 max-w-full"><Input value={find} onChange={e => setFind(e.target.value)} placeholder="Find by name or email" aria-label="Find a person with access" /></div>
           </div>
           <Table>
-            <THead><tr><TH>Person</TH><TH>Signed up with</TH><TH>Let in</TH><TH>Last sign-in</TH>{canManage && <TH />}</tr></THead>
+            <THead><tr><TH>Person</TH><TH>Found us</TH><TH>Signed up with</TH><TH>Let in</TH><TH>Last sign-in</TH>{canManage && <TH />}</tr></THead>
             <tbody>{data.people.map(p => (
               <TR key={p.id}>
                 <TD className="max-w-[18rem]"><Who p={p} /></TD>
+                <TD className="max-w-[18rem] break-words"><Found p={p} /></TD>
                 <TD className="whitespace-nowrap">{p.method}</TD>
                 <TD className="whitespace-nowrap">{p.decided_at ? <><DateTime value={p.decided_at} />{p.decided_by && <span className="text-subtle"> by {p.decided_by}</span>}</> : <span className="text-subtle">Had an account before</span>}</TD>
                 <TD className="whitespace-nowrap"><DateTime value={p.last_login_at} /></TD>

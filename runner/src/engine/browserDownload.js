@@ -85,6 +85,6 @@ export function installEngine(engine, { cliPath, execPath = process.execPath, en
 // workers always had.
 export function installHint(engine, where = process.env.QA_BROWSER_INSTALL_HINT) {
   if (where === 'desktop') return `Install it in the desktop app under Where tests run → Browsers on this computer, or run it in the cloud.`;
-  if (where === 'cli') return `Install it with "qa-runner browsers install ${engine}", or run it in the cloud.`;
+  if (where === 'cli') return `Install it with "${process.env.QA_CLI_NAME || 'qa-runner'} browsers install ${engine}", or run it in the cloud.`;
   return `Run it in the cloud, or install it with "npx playwright install ${engine}".`;
 }

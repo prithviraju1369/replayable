@@ -2,6 +2,8 @@
 // The runner has the same helper (runner/src/engine/variables.js) for jobs it executes;
 // this copy serves runs the backend hands to the Chrome extension, which replays in the
 // user's own browser and must never receive the unresolved environment.
+import { fillNode, fillPlaces, placeNames, fillSelector, writtenWrong, LOCATOR_FIELDS } from './selectorVariables.js';
+
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const SUBSTITUTED_FIELDS = ['value', 'url'];
 
@@ -19,7 +21,7 @@ export function substituteString(text, variables) {
 // for every other step whose value is a JSON spec.
 // Several options of one list are kept as a JSON list of their words.
 const isSpec = (type, value) => JSON_SPEC_TYPES.has(type) || (type === 'select' && /^\s*\[/.test(String(value ?? '')));
-const JSON_SPEC_TYPES = new Set(['assert-network-request', 'assert-network-not-called', 'assert-element-has', 'assert-page', 'assert-list', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'block-start', 'condition', 'email', 'assert-compare', 'browser', 'element', 'assert-browser']);
+const JSON_SPEC_TYPES = new Set(['assert-network-request', 'assert-network-not-called', 'assert-element-has', 'assert-page', 'assert-list', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'block-start', 'condition', 'email', 'assert-compare', 'browser', 'element', 'assert-browser', 'assert-looks-same', 'assert-accessible', 'dialog', 'upload']);
 // A step that DEFINES a name ("Remember a value"): its own spec is never read as using one.
 const DEFINING_TYPES = new Set(['remember']);
 const NAME = /^[A-Z][A-Z0-9_]*$/;
@@ -35,21 +37,16 @@ export function rememberedByStep(action) {
   const names = type === 'remember' ? [spec.name] : (Array.isArray(spec.remember) ? spec.remember.map(r => r?.name) : []);
   return names.filter(n => typeof n === 'string' && NAME.test(n));
 }
-function substituteDeep(node, variables) {
-  if (typeof node === 'string') return substituteString(node, variables);
-  if (Array.isArray(node)) return node.map(n => substituteDeep(n, variables));
-  if (node && typeof node === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(node)) out[k] = substituteDeep(v, variables);
-    return out;
-  }
-  return node;
-}
+// A selector inside the settings is filled in as a selector (selectorVariables.js).
+const substituteDeep = (node, variables) => fillNode(node, variables, substituteString);
 export function substituteSpecValue(value, variables) {
   if (typeof value !== 'string' || !value.includes('{{')) return value;
   try { return JSON.stringify(substituteDeep(JSON.parse(value), variables)); }
   catch { return substituteString(value, variables); }
 }
+
+// Of a dialog step only the answer it types is the person's; the rest is what the page said.
+const dialogAnswer = (value) => { try { return JSON.parse(value)?.promptText ?? null; } catch { return null; } };
 
 // "Either … or …" holds whole steps, each with a spec of its own inside: every one of them is
 // filled in as the step it is.
@@ -79,6 +76,10 @@ export function substituteVariables(actions, variables = {}) {
     const any = type === 'assert-any' ? checksOf(action.value) : null;
     if (any) out.value = JSON.stringify({ ...any, checks: substituteVariables(any.checks, variables) });
     else if (isSpec(type, action.value)) out.value = substituteSpecValue(action.value, variables);
+    // Where a drag lets go is a selector.
+    else if (type === 'drag') out.value = fillSelector(action.value, variables);
+    // What the step looks for on the page, its frames, its headers.
+    Object.assign(out, fillPlaces(action, variables));
     if (codeParts(action)) out.code = { ...action.code, ...substituteDeep(codeParts(action), variables) };
     return out;
   });
@@ -219,6 +220,8 @@ export function referencedInStep(action) {
   const type = action.action_type ?? action.actionType;
   namesIn(action.url, names);
   namesInDeep(codeParts(action), names);
+  for (const n of placeNames(action)) names.add(n);
+  if (type === 'dialog') namesIn(dialogAnswer(action.value), names);
   if (NOT_INSPECTED.has(type) || DEFINING_TYPES.has(type)) return names;
   const any = type === 'assert-any' ? checksOf(action.value) : null;
   if (any) { for (const c of any.checks) for (const n of referencedInStep(c)) names.add(n); return names; }
@@ -242,6 +245,23 @@ export function unresolvedVariables(actions, variables = {}) {
     for (const name of rememberedByStep(action)) remembered.add(name);
   }
   return [...byName.entries()].map(([name, steps]) => ({ name, steps }));
+}
+// A variable written so that the run would type its letters, or look for them: {{USERNAME}), {{{{DAY}}}}
+// (selectorVariables.js writtenWrong). Every place of a step, but not what a page said (a dialog's
+// message) and not the label of a remembered value. → [{ step, text, name, doubled }]
+export function variablesWrittenWrong(actions) {
+  const out = [];
+  (actions || []).forEach((a, i) => {
+    if (!a) return;
+    const type = a.action_type ?? a.actionType;
+    const said = type === 'dialog' ? dialogAnswer(a.value) : type === 'remember' ? null : a.value;
+    const json = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : v);
+    for (const text of [a.url, said, ...LOCATOR_FIELDS.map(f => a[f]), json(a.frame_chain), json(a.extra_headers)]) {
+      const wrong = writtenWrong(text);
+      if (wrong) { out.push({ step: Number(a.sequence ?? i + 1), ...wrong }); break; }
+    }
+  });
+  return out;
 }
 // Every name the steps use, whatever defines it.
 export function referencedNames(actions) {

@@ -24,6 +24,7 @@ export const OWNERSHIP_SQL = {
   environment: 'SELECT 1 FROM environments WHERE id = $1 AND org_id = $2',
   dataset: 'SELECT 1 FROM datasets WHERE id = $1 AND org_id = $2',
   placeholder: 'SELECT 1 FROM dynamic_placeholders WHERE id = $1 AND org_id = $2',
+  pageElement: 'SELECT 1 FROM page_elements WHERE id = $1 AND org_id = $2',
 };
 
 const BODY_FIELDS = {
@@ -32,11 +33,11 @@ const BODY_FIELDS = {
   environmentId: 'environment', default_environment_id: 'environment', defaultEnvironmentId: 'environment',
   datasetId: 'dataset', datasetIds: 'dataset', datasetRowId: null,
   actionId: 'action', actionIds: 'action', afterActionId: 'action',
-  runId: 'run', batchId: 'batch',
+  runId: 'run', batchId: 'batch', pageElementId: 'pageElement',
 };
 // Ids the routes check by themselves (a row within its dataset, an action within a test's
 // copies): nothing is asked about them here, but they are written in one form all the same.
-const OTHER_ID_FIELDS = new Set(['datasetRowId', 'rowIds', 'targetActionIds', 'matrixId', 'workerId']);
+const OTHER_ID_FIELDS = new Set(['datasetRowId', 'rowIds', 'targetActionIds', 'matrixId', 'workerId', 'earlierId']);
 // Objects that carry ids of their own (copy-steps sends { target: { projectId, sessionId } }).
 const MAX_DEPTH = 4;
 
@@ -74,6 +75,10 @@ export function resourcesInPath(pathname) {
     case 'environments': push('environment', a); break;
     case 'datasets': push('dataset', a); break;
     case 'dynamic-placeholders': push('placeholder', a); break;
+    case 'page-elements':
+      if (a === 'of-test') push('session', b);
+      else push('pageElement', a);
+      break;
     default: break;
   }
   return out;

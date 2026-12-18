@@ -1,3 +1,4 @@
+import { Picker } from '../ui/Picker';
 import { screenshotKeeping } from '../lib/screenshots';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -9,6 +10,7 @@ import { useConfirm } from '../ui/confirm';
 import { Select, Button, Badge } from '../ui';
 import { ScheduleJiraBugs } from './ScheduleJiraBugs';
 import { DESKTOP_DOWNLOAD_URL } from '../lib/links';
+import { tabName } from './RunPlans';
 import { jiraScheduleAsks, useJira, type JiraScheduleAsk } from '../lib/jira';
 import { BROWSER_NAMES, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 
@@ -50,7 +52,8 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   const [busy, setBusy] = useState(false);
   const [sessions, setSessions] = useState<{ id: string; title: string; project: string }[]>([]);
   const [pickSession, setPickSession] = useState('');
-  // Saved batches can be scheduled from app 1.1.43 (an older app would start them as a test).
+  // Batch plans can be scheduled from app 1.1.43 (an older app would start them as a test). A plan with a tab
+  // per environment is offered once for each: a tab is started by its own id, in its environment.
   const [savedBatches, setSavedBatches] = useState<{ id: string; name: string }[]>([]);
   const [pickEvery, setPickEvery] = useState<string>(DAILY);
   const [pickTime, setPickTime] = useState('09:00');
@@ -63,13 +66,12 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
     (async () => {
       try {
         const { projects } = await apiFetch<{ projects: { id: string; name: string }[] }>('/projects');
+        // Every project's tests at once (one after the other was slow with many projects).
+        const lists = await Promise.all(projects.map(p => apiFetch<{ sessions: { id: string; title: string; status: string }[] }>(`/sessions?projectId=${p.id}`).then(r => ({ p, r })).catch(() => null)));
         const all: { id: string; title: string; project: string }[] = [];
-        for (const p of projects) {
-          const r = await apiFetch<{ sessions: { id: string; title: string; status: string }[] }>(`/sessions?projectId=${p.id}`);
-          for (const x of r.sessions) if (x.status === 'completed') all.push({ id: x.id, title: x.title, project: p.name });
-        }
+        for (const l of lists) if (l) for (const x of l.r.sessions) if (x.status === 'completed') all.push({ id: x.id, title: x.title, project: l.p.name });
         setSessions(all);
-        listSavedBatches().then(r => setSavedBatches(r.savedBatches.map(b => ({ id: b.id, name: b.name })))).catch(() => {});
+        listSavedBatches().then(r => setSavedBatches(r.savedBatches.flatMap(b => (b.tabs.length > 1 ? b.tabs.map(t => ({ id: t.id, name: `${b.name} · ${tabName(t)}` })) : [{ id: b.id, name: b.name }])))).catch(() => {});
         if (!pickSession && all[0]) setPickSession(all[0].id);
       } catch { /* the schedules form just stays empty */ }
     })();
@@ -100,7 +102,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
 
   async function addSchedule() {
     const batch = pickSession.startsWith('batch:') ? savedBatches.find(b => `batch:${b.id}` === pickSession) : null;
-    const x = batch ? { id: batch.id, title: batch.name, project: 'Saved batch' } : sessions.find(v => v.id === pickSession); if (!x) return;
+    const x = batch ? { id: batch.id, title: batch.name, project: 'Batch plan' } : sessions.find(v => v.id === pickSession); if (!x) return;
     const daily = canDaily && pickEvery === DAILY;
     if (daily && !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickTime)) { toast.error('Choose a time of day'); return; }
     const first = s!.schedules.length === 0;
@@ -118,7 +120,7 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
   }
   async function runNow(sessionId: string, kind?: string) {
     if (kind === 'saved-batch') {
-      try { await runSavedBatch(sessionId); toast.success('The run plan has started'); } catch (err: any) { toast.error(err.message || 'Could not start'); }
+      try { await runSavedBatch(sessionId); toast.success('The batch plan has started'); } catch (err: any) { toast.error(err.message || 'Could not start'); }
       return;
     }
     const r = await d!.runNow(sessionId); if (!r.ok) toast.error(r.error || 'Could not start'); else toast.success('Run queued for this computer');
@@ -185,14 +187,9 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
         ) : (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Run</span>
-            <Select value={pickSession} onChange={e => setPickSession(e.target.value)} className="max-w-xs" aria-label="Test to schedule">
-              {savedBatches.length > 0 && canSavedBatches ? (
-                <>
-                  <optgroup label="Saved batches">{savedBatches.map(b => <option key={b.id} value={`batch:${b.id}`}>{b.name}</option>)}</optgroup>
-                  <optgroup label="Tests">{sessions.map(x => <option key={x.id} value={x.id}>{x.project} / {x.title}</option>)}</optgroup>
-                </>
-              ) : sessions.map(x => <option key={x.id} value={x.id}>{x.project} / {x.title}</option>)}
-            </Select>
+            <Picker value={pickSession} onChange={setPickSession} className="!w-72 max-w-full" label="Test to schedule" searchPlaceholder="Find a test, project or plan" recentKey="schedule" testId="schedule-test"
+              items={[...(savedBatches.length > 0 && canSavedBatches ? savedBatches.map(b => ({ value: `batch:${b.id}`, label: b.name, group: 'Batch plans' })) : []),
+                ...sessions.map(x => ({ value: x.id, label: x.title, group: x.project }))]} />
             <Select value={canDaily ? pickEvery : (pickEvery === DAILY ? '60' : pickEvery)} onChange={e => setPickEvery(e.target.value)} aria-label="How often">
               {canDaily && <option value={DAILY}>Every day at</option>}
               {EVERY.map(([m, l]) => <option key={m} value={m}>{l}</option>)}

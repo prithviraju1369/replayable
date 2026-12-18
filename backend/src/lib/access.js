@@ -1,9 +1,8 @@
-// Invite only, or open to everybody? ACCESS_MODE=open lets anyone in who signs up; any other
-// value, and no value on the live service, means invite only: a mistake keeps the door shut.
+// Open to everybody who signs up (the owner, 2026-12-18: "remove ask for access"). Invite only
+// (every new account waits for an administrator) is kept only as a lever: ACCESS_MODE=invite.
+// A person an administrator removed stays out either way (middleware/access.js).
 export function accessMode(env = process.env) {
-  const set = String(env.ACCESS_MODE || '').trim().toLowerCase();
-  if (set === 'open') return 'open';
-  return set || env.NODE_ENV === 'production' ? 'invite' : 'open';
+  return String(env.ACCESS_MODE || '').trim().toLowerCase() === 'invite' ? 'invite' : 'open';
 }
 export const inviteOnly = (env = process.env) => accessMode(env) === 'invite';
 /** What a new account starts as. */

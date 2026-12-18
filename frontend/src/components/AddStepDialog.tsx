@@ -3,7 +3,8 @@ import { Plus, X } from 'lucide-react';
 import { wordsLocators, type WordsKind } from '../lib/wordsLocators';
 import { Select, useDialog } from '../ui';
 import { stepLabel, plainStep, scrollValue } from '../lib/stepLabels';
-import { useProjectTests, TestOptions } from './RunTestEditor';
+import { useProjectTests, testItems } from './RunTestEditor';
+import { Picker } from '../ui/Picker';
 import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf, type BlockSpec } from './BlockEditor';
 import { plainTarget } from '../lib/stepLabels';
 import { compareSentence } from '../lib/stepWords.js';
@@ -329,7 +330,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <Plus className="w-5 h-5 text-brand-600" />
             <h3 className="text-lg font-semibold text-ink">Add step</h3>
           </div>
-          <button onClick={onClose} className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" aria-hidden /></button>
         </div>
 
         {/* A refusal is of the fields as they were when "Add step" was pressed: a change to one takes it away. */}
@@ -343,7 +344,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <label className="block text-xs font-medium text-muted mb-1">Where it goes</label>
             <Select
               value={shownAfter}
-              onChange={e => { setAfterSeq(e.target.value); setPlaceChosen(true); }} className="w-full text-sm">
+              onChange={e => { setAfterSeq(e.target.value); setPlaceChosen(true); }} aria-label="Where it goes" className="w-full text-sm">
               <option value="start">Before step 1 (beginning)</option>
               {actions.map(a => (
                 <option key={a.id} value={String(a.sequence)}>
@@ -627,10 +628,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
           {actionType === 'run-test' && (
             <div>
               <label className="block text-xs font-medium text-muted mb-1">The test whose steps run here</label>
-              <Select value={otherTest} onChange={e => setOtherTest(e.target.value)} className="w-full text-sm" disabled={tests === null}>
-                <option value="">{tests === null ? 'Reading the tests…' : (tests.length ? 'Choose a test…' : 'This project has no other test yet')}</option>
-                <TestOptions tests={tests} />
-              </Select>
+              <Picker value={otherTest} onChange={setOtherTest} items={testItems(tests)} label="The test whose steps run here" disabled={tests === null || !tests.length}
+                placeholder={tests === null ? 'Reading the tests…' : (tests.length ? 'Choose a test…' : 'This project has no other test yet')} searchPlaceholder="Find a test" recentKey="run-test" testId="add-step-run-test" />
               <p className="mt-1 text-xs text-muted">For what many tests share, such as signing in: record it once, make it a helper on its page, and run its steps here. Change that test and every test that uses it follows.</p>
             </div>
           )}
