@@ -263,7 +263,9 @@ test('people moving steps while everything is linked and changed: nobody gets an
   const mover = async (k) => { while (!stop) { const t = tests[(k * 17 + moves) % tests.length]; await reorderSessionActions(t.id, [...t.steps].sort(() => Math.random() - 0.5)); moves++; } };
   const movers = Promise.all([1, 2, 3, 4].map(mover)).catch((err) => err);
   try {
-    for (let i = 0; i < 4; i++) { await query('UPDATE actions SET element_id = NULL WHERE id = ANY($1)', [tests[i].steps]); await el.linkSteps(w.org); }
+    // One step at a time: a statement of this test's own that wrote six steps at once waited in a circle with a
+    // mover now and then and was ended by the database itself, which said nothing about the product.
+    for (let i = 0; i < 4; i++) { for (const id of tests[i].steps) await query('UPDATE actions SET element_id = NULL WHERE id = $1', [id]); await el.linkSteps(w.org); }
     const e = (await el.list(w.org)).find((x) => x.locators[0] === '#a');
     for (let i = 0; i < 3; i++) await el.change(w.org, e.id, { locators: [`#a${i}`, '.x'] });
   } finally { stop = true; }

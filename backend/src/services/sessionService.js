@@ -375,6 +375,11 @@ export function renumberAfterInsert(sequences, insertAt) {
 
 export async function deleteAction(actionId) {
   return withTransaction(async (client) => {
+    const { rows: [found] } = await client.query('SELECT session_id FROM actions WHERE id = $1', [actionId]);
+    if (!found) return null;
+    // One change of a test's steps at a time (reorderService.js): the step's number is read once
+    // this one has its turn, so a move that ended a moment ago is counted.
+    await client.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [found.session_id]);
     const { rows: [action] } = await client.query(
       'SELECT session_id, sequence FROM actions WHERE id = $1',
       [actionId]

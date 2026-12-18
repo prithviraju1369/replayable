@@ -137,6 +137,8 @@ export async function copySteps(sourceId, actionIds, target) {
 
   const result = await withTransaction(async (client) => {
     let session = targetSessionRow;
+    // Steps pasted into a test wait their turn behind any other change of its steps (reorderService.js).
+    if (session) await client.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [session.id]);
     if (target.mode === 'new') {
       // A copy keeps the test's "Fail a step when the page…" (lib/failWhen.js; NULL stays NULL) and
       // how many times a failed run of it is tried again (lib/runRetry.js).

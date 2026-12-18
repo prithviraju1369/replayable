@@ -396,6 +396,7 @@ router.patch('/:id/actions/reorder', async (req, res) => {
                  : err.code === 'SESSION_NOT_COMPLETED' ? 400
                  : err.code === 'DUPLICATE_ACTION_ID' ? 400
                  : err.code === 'UNKNOWN_ACTION_ID' ? 400
+                 : err.code === 'BUSY' ? 409
                  : 500;
     res.status(status).json({ ok: false, error: err.message });
   }
