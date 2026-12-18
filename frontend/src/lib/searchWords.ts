@@ -12,6 +12,8 @@ export interface SearchEntry { id: string; label: string; group: string; to: str
  * Settings (the third look of 2026-12-07, finding 10: "Flaky test: here “Try again when a run fails”" was the only
  * line, and nothing said where pressing it leads, unlike "slack", which listed "Go to: Settings").
  */
+// The parts of the guide that are not one of its tables, by their place on the page (pages/Guide.tsx).
+const GUIDE_TOP: Record<string, string> = { how: 'How it works', parts: 'The parts of Replayable', 'first-tests': 'Your first five tests', 'can-test': 'What you can test', tools: 'Works with your other tools', 'set-up': 'Where things are set up', words: 'Words a tester may know' };
 const PLACES: Record<string, string> = {
   '/projects': 'Projects', '/batches': 'Batches', '/traceability': 'Traceability', '/datasets': 'Datasets', '/dynamic-placeholders': 'Dynamic placeholders', '/page-elements': 'Page elements', '/environments': 'Environments', '/workers': 'Where tests run',
 };
@@ -19,7 +21,7 @@ export function placeName(to: string, guide: GuideLists): string {
   const [path, part] = to.split('#');
   if (path === '/settings') { const s = SETTINGS_SECTIONS.find(x => x.id === part); return s ? `Settings, “${s.label}”` : 'Settings'; }
   if (path === '/guide') {
-    const title = part === 'first-tests' ? 'Your first five tests' : part === 'advanced-steps' ? 'Advanced steps' : part === 'words' ? 'Words a tester may know' : guide.FEATURE_GUIDE.find(x => x.id === part)?.title;
+    const title = GUIDE_TOP[part || ''] || (part === 'advanced-steps' ? 'Advanced steps' : guide.FEATURE_GUIDE.find(x => x.id === part)?.title);
     return title ? `The guide, “${title}”` : 'The guide';
   }
   return PLACES[path] || '';
@@ -61,6 +63,11 @@ export const SETTINGS_SECTIONS: { id: string; label: string; keywords: string }[
 ];
 
 const guideParts = ({ FEATURE_GUIDE, FIRST_TESTS }: GuideLists): SearchEntry[] => [
+  { id: 'guide-how', label: 'Guide: How it works', group: 'Guide', to: '/guide#how', keywords: 'how to use start begin overview order record check run result getting started' },
+  { id: 'guide-parts', label: 'Guide: The parts of Replayable', group: 'Guide', to: '/guide#parts', keywords: 'recorder chrome extension web app dashboard desktop app windows mac command line npx npm cli ask replayable ai assistants claude chatgpt cursor which do i need install' },
+  { id: 'guide-can-test', label: 'Guide: What you can test', group: 'Guide', to: '/guide#can-test', keywords: 'what can i test be tested check sorted list email api database download accessibility figma browsers phone staging' },
+  { id: 'guide-tools', label: 'Guide: Works with your other tools', group: 'Guide', to: '/guide#tools', keywords: 'integrations integrate jira zephyr xray testrail slack figma browserstack pipeline jenkins github actions gitlab harness claude chatgpt cursor sso okta' },
+  { id: 'guide-set-up', label: 'Guide: Where things are set up', group: 'Guide', to: '/guide#set-up', keywords: 'configure configuration settings where set up options change' },
   { id: 'guide-first-tests', label: 'Guide: Your first five tests', group: 'Guide', to: '/guide#first-tests', keywords: `examples start begin how to first test ${FIRST_TESTS.map(t => t.title).join(' ')} cart login` },
   ...FEATURE_GUIDE.map(s => ({ id: `guide-${s.id}`, label: `Guide: ${s.title}`, group: 'Guide', to: `/guide#${s.id}`, keywords: s.items.filter(i => !i.advanced).map(i => i.name).join(' ') })),
   { id: 'guide-advanced-steps', label: 'Guide: Advanced steps', group: 'Guide', to: '/guide#advanced-steps', keywords: FEATURE_GUIDE.flatMap(s => s.items.filter(i => i.advanced).map(i => i.name)).join(' ') },

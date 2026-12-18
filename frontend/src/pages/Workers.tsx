@@ -101,7 +101,7 @@ export function Workers() {
           <div className="space-y-2 border-t border-line pt-3">
             <p className="text-muted">For a server, a build pipeline or a computer without the desktop app, the command-line runner runs the same tests. It needs Node.js 20 or later.</p>
             <ol className="list-decimal ml-5 space-y-1 text-muted">
-              <li>Create a key for a runner on a computer under Settings → API keys (choose <strong>Runs tests on a computer (runner)</strong> in the list there). It is shown once.</li>
+              <li>Create a key for that computer under Settings → API keys (choose <strong>Computer key (runs tests on a computer)</strong> in the list there). It is shown once.</li>
               <li>On that computer, start the runner with the key:</li>
             </ol>
             <pre className="bg-card border border-line rounded px-3 py-2 text-xs overflow-x-auto">{`${CLI_COMMAND} worker --worker-key qa_worker_…${apiUrl === CLI_DEFAULT_SERVER ? '' : ` --api-url ${apiUrl}`}`}</pre>

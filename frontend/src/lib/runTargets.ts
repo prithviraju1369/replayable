@@ -90,7 +90,7 @@ export function engineNote(t: RunTargets, picked: string[], execution: Execution
   const verb = (ids: string[]) => (ids.length > 1 ? 'are' : 'is');
   if (execution === 'local' && toFetch.length) return `${listNames(toFetch)} ${verb(toFetch)} not on your computer yet. It is downloaded there when this run starts (a few hundred MB, once), and the test runs when the download is done.`;
   if (execution === 'auto' && toFetch.length) return `${listNames(toFetch)} ${verb(toFetch)} not on your computer yet, so this run goes to the cloud. To run ${toFetch.length > 1 ? 'them' : 'it'} on your computer, install ${toFetch.length > 1 ? 'them' : 'it'} there first: in the desktop app, Where tests run → Browsers on this computer.`;
-  if (missing.length) return `To run ${listNames(missing)} on a computer of yours: in the desktop app (version ${DESKTOP_ENGINES_VERSION} or later), open Where tests run → Browsers on this computer; with the command-line runner, "qa-runner browsers install ${missing.join(' ')}".`;
+  if (missing.length) return `To run ${listNames(missing)} on a computer of yours: in the desktop app (version ${DESKTOP_ENGINES_VERSION} or later), open Where tests run → Browsers on this computer; from the command line, "npx qa-runner browsers install ${missing.join(' ')}".`;
   return null;
 }
 

@@ -1,7 +1,10 @@
-// Everything a person can do with a test, and how: what the recorder records by itself,
-// the checks added while recording, the steps added on the test's page, the same test
-// with other data, running and reading. ONE list, shown in the dashboard (/guide) and
-// written out as a document (scripts/print-feature-guide.mjs), so people can see what a test can do.
+// How to use Replayable (/guide in the dashboard). First the direction: the order of things
+// (HOW_IT_WORKS), the parts and what each is for (GUIDE_PARTS), what can be tested (CAN_TEST).
+// Then everything a person can do with a test, and how (FEATURE_GUIDE): what the recorder
+// records by itself, the checks added while recording, the steps added on the test's page,
+// the same test with other data, running and reading. Last the tools it works with
+// (WORKS_WITH) and where each thing is set up (SET_UP). ONE source, shown in the dashboard
+// and written out as a document (scripts/print-feature-guide.mjs).
 //
 // The names are the product's own labels: featureGuide.test.ts fails when an entry of the
 // recorder's "+ Add check" menu or of the dashboard's "Add step" list is missing here or
@@ -38,7 +41,7 @@ export interface FirstTest { id: string; title: string; record: string[]; check:
 // "Your first five tests": the tests nearly every site needs, written as what a person does. Before the tables.
 export const FIRST_TESTS: FirstTest[] = [
   { id: 'sign-in', title: 'Sign in',
-    record: ['Open your site’s sign-in page, click the Replayable icon and press “Record this site”.', 'Type the email and the password of a test account and press your site’s sign-in button.'],
+    record: ['Open your site’s sign-in page, click the Replayable icon and, under “Record this site”, press “Record”.', 'Type the email and the password of a test account and press your site’s sign-in button.'],
     check: ['Press “+ Add check”, choose “Something on the page” and click what only a signed-in person sees, such as your name or “My account”.', 'Tick the line that says what it reads, press “Add check”, then “Stop”.'],
     tip: 'The password is kept encrypted and shown as {{PASSWORD}}, never as what you typed.' },
   { id: 'search', title: 'Search',
@@ -67,7 +70,7 @@ export const QA_WORDS: QaWord[] = [
   { term: 'Assertion', here: 'Check: something that must be true on the page, such as “It says Products”', where: 'While recording: “+ Add check”. Later: on the test’s page.', to: '/guide#checks' },
   { term: 'Test case', here: 'Test', where: 'A project’s Tests page. The key of the same test in Zephyr, Xray or TestRail is its “Linked test case”.', to: '/projects' },
   { term: 'Test suite, test cycle', here: 'Batch: several tests run together, for example every test that has the same tag', where: 'Batches → “New batch plan” → “The tests with a tag”.', to: '/batches' },
-  { term: 'Test plan', here: 'Batches', where: 'Batches → “New batch plan”: all tests of a project, or the ones with a tag or a story.', to: '/batches' },
+  { term: 'Test plan', here: 'Batch plan: which tests run together, and how', where: 'Batches → “New batch plan”: all tests of a project, or the ones with a tag or a story.', to: '/batches' },
   { term: 'Regression, smoke', here: 'Tags', where: 'The test’s page → “Tags and links”. Run them under Batches → “New batch plan” → “The tests with a tag”.', to: '/batches' },
   { term: 'Test execution', here: 'Run', where: 'A project’s Runs page, and each test’s page.', to: '/projects' },
   { term: 'Expected and actual result', here: 'Expected / What happened', where: 'A run’s page, on each step.', to: '/guide#run' },
@@ -83,6 +86,161 @@ export const QA_WORDS: QaWord[] = [
   { term: 'Environment (staging, live)', here: 'Environment', where: 'Environments: the website address and the sign-ins a run uses.', to: '/environments' },
 ];
 
+// ---- How to use Replayable: the order of things, the parts, what can be tested, where things are set up ----
+// These lists come before and after the tables; a link's `to` is a page of the dashboard,
+// 'download' (how to build the desktop app) or 'extension' (how to build the recorder).
+// featureGuide.test.ts holds every `to` to a page or a Settings section that exists.
+
+/** One step of using Replayable, in the order a person does them. */
+export interface HowStep { title: string; text: string; where: string }
+export const HOW_IT_WORKS: HowStep[] = [
+  { title: 'Record', where: 'In Chrome, with the Replayable Recorder',
+    text: 'Open your site, click the Replayable icon and, under “Record this site”, press “Record”. Use the site as a customer would: each click and everything you type becomes a step. No project yet? The recorder makes one, named after your site.' },
+  { title: 'Say what must be true', where: 'In Chrome, on the recorder’s toolbar',
+    text: 'Press “+ Add check” and click what should be there, such as “Thank you for your order”. Then press “Stop”: the test opens here, as steps in words.' },
+  { title: 'Run it', where: 'Here, on the test’s page',
+    text: 'Press “Run test”. Replayable chooses where it runs: your own computer with the desktop app, a teammate’s, the server’s own runner (“our cloud” on the pages), or your own Chrome when nothing else can.' },
+  { title: 'Read the result', where: 'Here, on the run’s page',
+    text: 'Every step shows what was expected, what happened and a screenshot. A failed step says which value was wrong.' },
+  { title: 'Run them all, again and again', where: 'Batches, the desktop app, your pipeline',
+    text: 'Put tests into a batch plan. Run it with one press, at set times with the desktop app, or from your pipeline each time your code changes.' },
+];
+
+/** What costs nothing, said once under the steps. */
+export const WHAT_IS_FREE = 'Replayable is open source and runs on your own server: nothing on this page needs a paid plan. The AI and BrowserStack run on your own accounts with those companies.';
+
+/** One part of Replayable: what it is for, what a person does with it, and how to get it. */
+export interface GuidePart { id: string; name: string; /** when a person needs it, as a small mark on the card */ when: string; forWhat: string; does: string[]; get: string; link?: { label: string; to: string } }
+export const GUIDE_PARTS: GuidePart[] = [
+  { id: 'recorder', when: 'Install this first', name: 'Replayable Recorder, in Chrome', forWhat: 'Records a test while you use your site.',
+    does: ['Records clicks, typing, lists, keys, pages and tabs as steps.', 'Adds checks with “+ Add check”.', 'Copies an element of your site, to paste under Page elements.', 'Runs a test in your own Chrome when no computer can take it.'],
+    get: 'It is not in the Chrome Web Store: build it from its own repository (replayable-recorder) and load it in Chrome. Then click its icon and sign in: a page of this site opens and you confirm.',
+    link: { label: 'How to build and load the recorder', to: 'extension' } },
+  { id: 'dashboard', when: 'Nothing to install', name: 'This web app', forWhat: 'Where your tests live after you recorded them.',
+    does: ['Read and change a test’s steps without recording again.', 'Run tests, read results, run many together under Batches.', 'Keep what tests share: environments, datasets, page elements.', 'Settings: people, keys, and the tools Replayable works with.'],
+    get: 'Nothing to install. Everything below that says “here” is in this web app.',
+    link: { label: 'Open Projects', to: '/projects' } },
+  { id: 'desktop', when: 'Next, when you run tests often', name: 'Desktop app, for Windows and Mac', forWhat: 'Runs tests on your own computer, in the background.',
+    does: ['Tests run on your own computer, as many as you like.', 'Reaches every site you can reach, also one that only your company’s network can open. The server’s own runner can open it only when the server is inside that network.', 'Runs tests at set times, such as every night (schedules). The computer has to be on, with the app open.', 'Ask Replayable works in a browser on your computer.'],
+    get: 'You can skip it at first: without it a test runs on the server’s runner or in your own Chrome. Build it from the desktop folder of the repository, open it and press sign in: your browser opens, and you confirm the code the app shows. It then shows this web app as its window.',
+    link: { label: 'How to build the desktop app', to: 'download' } },
+  { id: 'cli', when: 'Optional, for developers', name: 'Command line, “npx qa-runner”', forWhat: 'For developers: runs tests where nobody sits, such as a build pipeline.',
+    does: ['In a pipeline (Jenkins, GitHub Actions, GitLab, Harness): “npx qa-runner run-batch --here” runs a batch plan on the pipeline’s own machine and fails the build when a test fails.', 'On a server or a computer without the desktop app: “npx qa-runner worker” keeps it connected and runs the tests your workspace sends.', 'Writes the results as a JUnit file.'],
+    get: 'A tester does not need it. It is run from a checkout of the Replayable repository (after npm install at its root). The machine needs Node.js 20 or later and the test browser, no desktop app, and a key from Settings → API keys: a Pipeline key for a pipeline, a Computer key for a computer. A batch plan’s page has the command to copy; Where tests run has the others, under “Advanced: run tests from the command line”.',
+    link: { label: 'Open API keys', to: '/settings#api-keys' } },
+  { id: 'ask', when: 'Optional', name: 'Ask Replayable', forWhat: 'The AI inside Replayable.',
+    does: ['Creates a test from a sentence: it does what you describe in a real browser and records each step as a normal test. You keep the test or discard it.', '“Summarize with AI” on a finished run says why it failed and what to do.', '“Ask about this run” answers questions about one run.'],
+    get: 'It is in the menu on the left. Before anybody can use it, an owner or admin saves the workspace’s own AI key (Claude, OpenAI or Gemini) under Settings → Ask Replayable. You pay the AI company directly; Replayable adds no charge.',
+    link: { label: 'Open Ask Replayable', to: '/agent' } },
+  { id: 'assistants', when: 'Optional', name: 'AI assistants: Claude, ChatGPT, Cursor', forWhat: 'Runs your tests from the assistant you already use.',
+    does: ['In a chat, the assistant starts a test or a batch plan and reads the results for you.', 'It cannot create or change tests. Creating a test from a sentence is Ask Replayable, inside this web app.'],
+    get: 'Settings → Connected apps: copy the address into the assistant as a connector, and approve it when your browser opens. Each person connects their own.',
+    link: { label: 'Open Connected apps', to: '/settings#connected-apps' } },
+];
+
+/** Something a person wants to be sure of, what to use for it, and the part of the guide that says how. */
+export interface CanTest { want: string; use: string; to: string }
+export const CAN_TEST: CanTest[] = [
+  { want: 'The page says and shows the right thing', use: '“+ Add check” → “Something on the page”: what it says, that it is shown, that it can be clicked, what a field holds.', to: '/guide#checks' },
+  { want: 'The right page opened, and nothing wrong is on it', use: '“+ Add check” → “The whole page”: its address or title, a text it says or does not say.', to: '/guide#checks' },
+  { want: 'A list is right: sorted, counted, adds up', use: '“Something on the page”, then click two of its values: “Several values together”.', to: '/guide#checks' },
+  { want: 'A value carries on, such as an order number or the basket’s count', use: '“Remember it for later” on the check’s card, then compare or type it in a later step.', to: '/guide#checks' },
+  { want: 'Saving really worked, behind the page', use: '“+ Add check” → “What the page sent or received”.', to: '/guide#checks' },
+  { want: 'The page has no hidden errors and no broken pictures', use: '“The whole page”, and on the test’s page “Fail a step when the page…”.', to: '/guide#edit' },
+  { want: 'It looks as it was designed', use: '“Matches the Figma design” and “Spacing or padding”. The project needs its Figma file.', to: '/guide#checks' },
+  { want: 'It looks the same as last time', use: '“The whole page” → looks the same as last time: a run compares screenshots.', to: '/guide#checks' },
+  { want: 'People who use a screen reader or a keyboard can use it', use: '“The whole page” → no serious accessibility problems.', to: '/guide#checks' },
+  { want: 'A file is downloaded', use: 'Nothing to add: a click that downloads a file gets its check by itself.', to: '/guide#records' },
+  { want: 'An email arrives, and its code or link works', use: 'Add step → “Wait for an email”.', to: '/guide#advanced-steps' },
+  { want: 'A server or a database holds what it should', use: 'Add step → “Ask a server directly (API)” or “Look something up in a database”.', to: '/guide#advanced-steps' },
+  { want: 'The page copes when the server fails or the network is gone', use: 'Add step → “Pretend the server answers something” or “Go offline or back online”.', to: '/guide#advanced-steps' },
+  { want: 'It works for many users or cases', use: 'A dataset: the test runs once for each row.', to: '/guide#data' },
+  { want: 'It works on staging and on the live site', use: 'An environment for each copy of your site; choose it when you run.', to: '/guide#data' },
+  { want: 'It works in other browsers and on a phone’s screen', use: '“Configure and run…”: Chrome, Firefox or Safari, and the screen of a phone or a tablet. More browsers with your own BrowserStack account.', to: '/guide#run' },
+  { want: 'Every story of a release is tested', use: 'Link tests to their stories; Traceability lists each story with its tests and results.', to: '/guide#run' },
+];
+/** What Replayable is not for, said once so nobody tries. */
+export const NOT_FOR = 'Replayable tests websites and web apps in a browser. It is not for apps installed on a phone or a computer, and not for load tests (many visitors at the same moment). A phone’s screen size can be chosen for a run; that is your website on a small screen, not a phone app.';
+
+/** Another tool Replayable works with: what it gives, where it is set up, who may, and where it is then used. */
+export interface WorksWith { name: string; gives: string; setUp: string; who: string; use: string; to: string }
+export const WORKS_WITH: WorksWith[] = [
+  { name: 'Jira', gives: 'Stories, test cases and bugs are picked by their names when you link a test. A failed test can become a Jira bug. Each story in Jira gets one line that says how many of its tests passed.',
+    setUp: 'Settings → Jira → “Connect Jira”.', who: 'An owner or admin connects the workspace’s Jira site. Then each person, also a member, connects their own account: Replayable reads and writes Jira as you.',
+    use: 'To link a test: its page → “Tags and links”. One bug by hand: a failed run → “Report a bug” → “Create in Jira”. Bugs by themselves: when you run a batch plan, tick “Create a Jira bug for each failed test”.', to: '/settings#jira' },
+  { name: 'Zephyr', gives: 'A batch that finishes becomes a test cycle in Zephyr, with one execution for each test case it ran: Pass, Fail, Blocked or Not Executed.',
+    setUp: 'Settings → Zephyr: the access token, “Connect Zephyr”, then choose the Zephyr projects.', who: 'An owner or admin.',
+    use: 'A test’s page → “Tags and links” → “Linked test case”: the key of the test in Zephyr.', to: '/settings#zephyr' },
+  { name: 'Xray, TestRail, a build server', gives: 'The results of a run or a batch as a JUnit file, which these tools read.',
+    setUp: 'Nothing to set up.', who: 'Everybody.',
+    use: 'Open the run or the batch and press JUnit. In a pipeline the command line writes the file.', to: '' },
+  { name: 'Slack', gives: 'A message in a Slack channel when a run or a batch finishes.',
+    setUp: 'Settings → Notifications: paste the address Slack gives you.', who: 'An owner or admin.',
+    use: 'Nothing more to do. A batch gets one message, not one for each test.', to: '/settings#notifications' },
+  { name: 'Figma', gives: 'A part of your page is compared with its frame in Figma: colours, typography, corner radius, size.',
+    setUp: 'Projects → the project’s “Settings” → “Design checks” → “Set up Figma”: the Figma file’s link and a personal access token.', who: 'An owner or admin.',
+    use: 'While recording: “+ Add check” → “Matches the Figma design”.', to: '/projects' },
+  { name: 'BrowserStack', gives: 'Runs on more browsers, such as Edge on Windows, with your own BrowserStack account. BrowserStack bills you; Replayable adds no charge.',
+    setUp: 'Settings → BrowserStack: your username and access key.', who: 'An owner or admin.',
+    use: 'A test’s page → “Configure and run…” → “More browsers, on real computers (BrowserStack)”.', to: '/settings#browserstack' },
+  { name: 'Your build pipeline: Jenkins, GitHub Actions, GitLab, Harness', gives: 'A batch plan runs each time your code changes, and the build fails when a test fails.',
+    setUp: 'Settings → API keys → “Pipeline key”. Keep it in the pipeline’s secrets as QA_CI_KEY.', who: 'An owner or admin makes the key.',
+    use: 'A batch plan’s page → “From your pipeline, on the pipeline’s own machine”: copy the command into a step of your pipeline. That machine needs a checkout of the Replayable repository, Node.js 20 and the test browser, Chromium; the line under the command says how.', to: '/settings#api-keys' },
+  { name: 'AI assistants: Claude, ChatGPT, Cursor', gives: 'The assistant starts your tests and reads the results, in a chat. It cannot create or change tests.',
+    setUp: 'Settings → Connected apps: copy the address into the assistant as a connector.', who: 'Each person connects their own.',
+    use: 'Ask the assistant in a chat, for example “run the smoke plan and tell me what failed”.', to: '/settings#connected-apps' },
+  { name: 'Your own AI key, for Ask Replayable: Claude, OpenAI or Gemini', gives: 'Ask Replayable uses the AI of your choice, on your own key. You pay that company directly. To create a test the AI gets a screenshot of the page, a list of what is on it and your instruction; for a summary, the results and error messages of the run, with passwords and keys taken out.',
+    setUp: 'Settings → Ask Replayable: paste the key, choose the default model, set limits for a month.', who: 'An owner or admin.',
+    use: 'Ask Replayable in the menu, and “Summarize with AI” on a run.', to: '/settings#ai' },
+  { name: 'Your company’s sign-in: Okta, Microsoft Entra ID, Google Workspace', gives: 'People sign in with your company’s sign-in instead of a password of their own here.',
+    setUp: 'Settings → Single sign-on. Your IT person fills it in.', who: 'The owner.',
+    use: 'On the sign-in page: “Sign in with SSO”.', to: '/settings#sso' },
+];
+
+/** Where one thing is set up. `who` is left out where every member may. */
+export interface SetUpRow { what: string; where: string; who?: string; to?: string }
+/** Who may change what, said once above the tables. */
+export const WHO_MAY = 'A member records, changes and runs tests. What only an owner or admin may change says so beside it. A viewer reads everything and changes nothing.';
+export interface SetUpGroup { id: string; title: string; intro: string; rows: SetUpRow[] }
+export const SET_UP: SetUpGroup[] = [
+  { id: 'test', title: 'For one test', intro: 'On the test’s page: open a project, then the test.', rows: [
+    { what: 'Its steps and checks', where: '“Add step”, and the menu of each step.' },
+    { what: 'Tags, stories, the linked test case, bugs', where: '“Tags and links”.' },
+    { what: 'The environment it runs on when none is chosen', where: '“When it runs” → “Default environment”.' },
+    { what: 'The passwords and other private values it recorded', where: '“Recorded secrets”.' },
+    { what: 'The rows of data it runs with', where: '“Data”, or More → Run once per row.' },
+    { what: 'Trying again when a run fails; failing a step when the page shows an error', where: '“More settings”.' },
+    { what: 'The browser, the screen size and the environment of one run', where: '“Configure and run…”.' },
+  ] },
+  { id: 'project', title: 'For one project', intro: 'On Projects: the project’s “Settings” button. Most projects need nothing there but a name.', rows: [
+    { what: 'The project’s Figma file, for design checks', where: '“Design checks” → “Set up Figma”.', who: 'An owner or admin', to: '/projects' },
+    { what: 'A request header sent with every run, for a site that blocks automated browsers', where: '“Advanced: sent with every run”.', to: '/projects' },
+  ] },
+  { id: 'shared', title: 'For all your tests', intro: 'Pages of the menu on the left. What is kept there is shared by every test.', rows: [
+    { what: 'The copies of your site (staging, live), with their addresses and sign-ins', where: 'Environments.', who: 'An owner or admin', to: '/environments' },
+    { what: 'A proxy, request headers, the browser’s language, time zone and place, and the mailbox for email steps', where: 'Environments → an environment → “Advanced”.', who: 'An owner or admin', to: '/environments' },
+    { what: 'Rows of data a test runs with', where: 'Datasets.', to: '/datasets' },
+    { what: 'A value a run works out for itself, such as today’s date the way your site writes it', where: 'Dynamic placeholders.', to: '/dynamic-placeholders' },
+    { what: 'The buttons, fields and links your tests use: change one and it changes in every test', where: 'Page elements.', to: '/page-elements' },
+    { what: 'Which tests run together, in which order, with which data and on which environment', where: 'Batches → a batch plan.', to: '/batches' },
+    { what: 'Moving tests to another workspace, and bringing tests from code', where: 'Export and import.', to: '/export-import' },
+  ] },
+  { id: 'where', title: 'For where tests run', intro: 'Replayable chooses the place for each run; here you say what each place may do.', rows: [
+    { what: 'Your computers, and whether a computer also takes teammates’ runs', where: 'Where tests run.', to: '/workers' },
+    { what: 'Whether a computer’s screenshots are kept online', where: 'Where tests run, the “Screenshots” column.', to: '/workers' },
+    { what: 'Runs at set times', where: 'In the desktop app, not in a browser: Where tests run → “Scheduled runs on this computer”.' },
+    { what: 'Showing the browser while tests run; opening Replayable when the computer starts; adding Firefox and Safari', where: 'In the desktop app: Where tests run.' },
+    { what: 'How much the workspace has run and stored', where: 'Settings → Usage.', to: '/settings#usage' },
+  ] },
+  { id: 'workspace', title: 'For the whole workspace', intro: 'Under Settings. Most of it is for an owner or admin.', rows: [
+    { what: 'The people, and what each may do', where: 'Settings → Members.', who: 'An owner or admin', to: '/settings#members' },
+    { what: 'Keys for a pipeline, a computer or your own scripts', where: 'Settings → API keys.', who: 'An owner or admin', to: '/settings#api-keys' },
+    { what: 'The AI key, the default model, limits for a month, summaries written by themselves', where: 'Settings → Ask Replayable.', who: 'An owner or admin', to: '/settings#ai' },
+    { what: 'Slack, BrowserStack, Jira, Zephyr, AI assistants, single sign-on', where: 'Settings, one part for each: see “Works with your other tools” above.', to: '/settings' },
+    { what: 'Who did what in the workspace', where: 'Settings → Audit log.', who: 'An owner or admin', to: '/settings#audit-log' },
+  ] },
+];
+
 /** Said wherever schedules are mentioned (the same sentence as SCHEDULES_WHERE in links.ts; featureGuide.test.ts holds them equal). */
 export const GUIDE_SCHEDULES_WHERE = 'Schedules are set in the desktop app, on the computer that runs them: open the app → Where tests run → Scheduled runs on this computer.';
 
@@ -91,7 +249,7 @@ export const FEATURE_GUIDE: GuideSection[] = [
     id: 'records',
     title: 'What the recorder records by itself',
     where: 'Chrome, while you record',
-    intro: 'Press “Record this site” in the Replayable Recorder and use your site as you normally would. Each thing you do becomes a step. You add nothing by hand.',
+    intro: 'Click the Replayable icon in Chrome and, under “Record this site”, press “Record”. Then use your site as you normally would. Each thing you do becomes a step. You add nothing by hand.',
     items: [
       { name: 'Clicks', does: 'A click, a double-click or a right-click becomes a step.', how: ['Click on the page.'], example: 'Click “Login”' },
       { name: 'Typing', does: 'What you type into a field becomes one step for that field.', how: ['Type into the field. Go on when you are done; the step is saved when you move on.'], example: 'Type “standard_user” into “username”', more: 'A password, a card number or a one-time code is kept encrypted and shown as a name such as {{PASSWORD}}, never as what you typed. A field that already holds text is emptied before typing; “Type over the field\'s text (never empty it)” on the step\'s menu types over it instead.' },
@@ -101,7 +259,7 @@ export const FEATURE_GUIDE: GuideSection[] = [
       { name: 'Pages, tabs and frames', does: 'Going to another page, reloading the page, switching to another tab and working inside a frame are followed.', how: ['Use the site as usual.'], example: 'Arrive on /checkout' },
       { name: 'Questions the page asks', does: 'When the page shows a browser dialog (OK, Cancel, a text to enter), your answer is recorded.', how: ['Answer the dialog.'], example: 'Accept confirm dialog' },
       { name: 'A downloaded file', does: 'When a click downloads a file, a check that the file arrives is added by itself.', how: ['Click the download link or button.'], example: 'Check that a file is downloaded: it is not empty', more: 'Its name, size and text can be checked on the test’s page.' },
-      { name: 'Pause, undo, copy, stop', does: 'The toolbar on the page pauses the recording, takes back the last step, copies it, opens the steps in the dashboard, and stops.', how: ['Use the buttons on the recorder’s toolbar. Drag the toolbar by its left end when it is in the way.'] },
+      { name: 'Pause, undo, copy, stop', does: 'The toolbar on the page pauses the recording, takes back the last step and stops. “View steps” and “Copy last step” are at the bottom of the “+ Add check” menu.', how: ['Use the buttons on the recorder’s toolbar. It rests at the bottom of the window: drag it by its left end when it is in the way, and double-click that end to put it back.'] },
     ],
   },
   {
@@ -172,7 +330,7 @@ export const FEATURE_GUIDE: GuideSection[] = [
     where: 'Dashboard, Environments and Datasets',
     intro: 'One recording runs against other sites, sign-ins and rows of data.',
     items: [
-      { name: 'Environments', does: 'The same test on another copy of your site: another website address (staging, live), with other sign-ins and values.', how: ['Environments → create one for each copy of your site, such as Staging and Live.', 'Give it the website address and the values your test types there (a user name, a password).', 'Choose it when you run: the same steps open that copy and sign in with those values.'], more: 'Under Advanced: where the browser says it is, what the site may use (camera, notifications), and the mailbox for email steps.' },
+      { name: 'Environments', does: 'The same test on another copy of your site: another website address (staging, live), with other sign-ins and values.', how: ['Environments → create one for each copy of your site, such as Staging and Live.', 'Give it the website address and the values your test types there (a user name, a password).', 'Choose it when you run: the same steps open that copy and sign in with those values.'], more: 'An owner or admin makes and changes environments, because they hold sign-ins; everybody chooses one when running. Under Advanced: where the browser says it is, what the site may use (camera, notifications), and the mailbox for email steps.' },
       { name: 'Variables', does: 'A value written as {{NAME}} in a step is taken from the environment, the dataset row or a value remembered earlier in the test.', how: ['Write {{NAME}} where the value goes.'], more: 'Made new for every run (a step’s value → Use a variable): a new email address, today, a number between two numbers, new letters, a day counted from today. A run’s page says which values it made. A date field always takes the year first: {{TODAY}} is 2026-11-27.' },
       { name: 'Datasets', does: 'A dataset is a table: each row is one case, such as one login. A test runs once for every row with that row’s values, and you see one result per row.', how: ['Datasets → create one and fill in its rows.', 'On the test’s page: More → Run once per row.', 'Or add the dataset under Data on the test’s page: Run then shows its rows, and you tick the ones for that run.'] },
     ],
@@ -181,17 +339,17 @@ export const FEATURE_GUIDE: GuideSection[] = [
     id: 'run',
     title: 'Running a test and reading the result',
     where: 'Dashboard, the test’s page and the run’s page',
-    intro: 'The platform chooses where a test runs: your own computer with the desktop app, a teammate’s, the cloud, or your own Chrome.',
+    intro: 'The platform chooses where a test runs, in this order: your own computer with the desktop app, a teammate’s computer that shares, the cloud (the runner of the server Replayable is installed on), and your own Chrome when none of them can. A site that only your company’s network can open is not sent to the cloud, unless its environment has a proxy (Environments → “Advanced”). A few steps are not done in a run in your own Chrome; each says so below.',
     items: [
-      { name: 'Run test', does: 'Runs the test and opens the result.', how: ['Press “Run test”. “Configure and run…” chooses the browser, the screen size and the environment.'] },
+      { name: 'Run test', does: 'Runs the test and opens the result.', how: ['Press “Run test”. “Configure and run…” chooses the environment, the device or screen size, the rows of data, the browsers and how fast it runs.'], more: 'Browsers: Chrome, Firefox and Safari. Firefox and Safari run on the server’s runner, or on your computer once you add them in the desktop app (Where tests run → “Browsers on this computer”). More, such as Edge on Windows, with your own BrowserStack account. Screens: desktop, laptop, phones and tablets.' },
       { name: 'Batches and batch plans', does: 'Runs several tests together and gives one page with every result. A batch plan says which tests (every test of a project, the tests with a tag, of a story, of a Jira sprint, or tests you pick) and how they run: the environment, the screen size, the browsers.', how: ['Batches → “New batch plan” → choose which tests → “Make the plan”. On the plan’s page choose how it runs, then “Run this plan”.', 'To make tests run in order in the same browser, put them in a group on the plan’s page.', 'To run a group or a test once for each row of a dataset, press “Run the group with data”, or “Run with data” on the test.', 'To give one test of a group a row of its own, press “Data” on it. “Repeat” runs the same test again right after, with another row if you like; “Copy this group” adds a second group to change.', 'When another environment needs other data, tests or steps, add it as a tab at the top of the plan’s page. It starts as a copy, and you change the copy.', 'Or press “Run all” on a project’s page: it starts one batch of that project’s recorded tests.'], more: 'The plan stays: run it again with one press, on a schedule, or from your pipeline. Leave the environment on “As recorded” to run each test on the address it was recorded on, or choose an environment such as Staging to run them all there. A test with no steps yet is left out, and the batch page lists it under “Left out”.', link: { label: 'Open Batches', to: '/batches' } },
-      { name: 'Schedules', does: 'Runs tests by themselves at set times, such as every night, on a computer that has the desktop app.', how: [GUIDE_SCHEDULES_WHERE], more: 'There is no schedules page in the web app: a schedule lives on the computer that runs it.', link: { label: 'Download the desktop app', to: 'download' } },
+      { name: 'Schedules', does: 'Runs tests by themselves at set times, such as every night, on a computer that has the desktop app.', how: [GUIDE_SCHEDULES_WHERE], more: 'There is no schedules page in the web app: a schedule lives on the computer that runs it, and runs while that computer is on with the app open. A test or a batch plan can be scheduled.', link: { label: 'Download the desktop app', to: 'download' } },
       { name: 'The result of a run', does: 'Every step with what was expected, what happened and a screenshot of the page. A failure names the value and its place.', how: ['Open the run. The failed step is marked; “Sent and received” lists what the page sent to the server and what came back.'], example: 'should be sorted low to high, but “$29.99” (1st) comes before “$9.99” (2nd)' },
       { name: 'Share a result', does: 'A run’s result as a PDF, or a report page for people in the workspace.', how: ['On the run’s page: “Export PDF” or “View report”.'] },
       { name: 'Linked test case, stories and bugs', does: 'Says which test case (its key in Zephyr, Xray or TestRail), which stories and which bugs of your own tool a test belongs to.', how: ['Open the test, “Tags and links”, and add their keys. Keys in the test’s title are offered there.'], example: 'Linked test case WEB-T12, story WEB-185711', more: 'Several tests may share a linked test case: it passes when all of them do.' },
       { name: 'Traceability', does: 'Shows every story with its tests, their last results and the open bugs, and which stories are verified.', how: ['Open a test and add its story (your ticket’s key) under “Tags and links”.', 'Open Traceability in the menu: each story is listed with its tests, “Verified” when all of them passed in their last run, otherwise which one failed or has not run yet, and the open bugs.', 'Choose a project or an environment, or get it as a spreadsheet.'], more: 'A story is verified when every test linked to it passed. What counts is the newest result of each environment, browser, device and data row of the last 30 days; a test that was changed has to run again.' },
-      { name: 'Report a bug', does: 'Writes a failed run as the text of a bug: the steps, what was expected and what happened.', how: ['Open the failed run, “Report a bug”, read and edit the text, and copy it into your tool.', 'Write the key your tool gave it, so that the test and its stories know about it.'] },
-      { name: 'JUnit', does: 'Gives the results of a run or a batch as JUnit XML, which Zephyr, Xray, TestRail and most CI servers read.', how: ['Open the run or the batch, and JUnit. In a pipeline: qa-runner run-batch --junit results.xml, or the API.'], more: 'The test case is in the test’s name and in the property test_key, the stories in requirements.' },
+      { name: 'Report a bug', does: 'Writes a failed run as the text of a bug: the steps, what was expected and what happened.', how: ['Open the failed run and press “Report a bug”. Read and edit the text.', 'With Jira connected: “Create it in Jira”, choose where, and press “Create in Jira”.', 'For another tool: “Copy title and text”, make the bug there, and write the ID it gave under “The bug’s ID in your tracker”, so that the test and its stories know about it.'], more: 'A batch plan can make the Jira bugs by itself: tick “Create a Jira bug for each failed test” when you run it.' },
+      { name: 'JUnit', does: 'Gives the results of a run or a batch as JUnit XML, which Zephyr, Xray, TestRail and most CI servers read.', how: ['Open the run or the batch, and JUnit. In a pipeline: npx qa-runner run-batch --junit results.xml, or the API.'], more: 'The test case is in the test’s name and in the property test_key, the stories in requirements.' },
     ],
   },
   {

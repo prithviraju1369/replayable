@@ -29,7 +29,7 @@ const PAGE_WORDS: Record<string, string> = {
   '/dynamic-placeholders': 'dynamic placeholder placeholders variable variables date today tomorrow random number letters email unique timestamp braces',
   '/export-import': 'backup move copy json file',
   '/workers': 'computer computers runner desktop app cloud schedules schedule',
-  '/guide': 'help guide how to what can i test checks steps',
+  '/guide': 'help guide how to use what can i test checks steps parts desktop app command line integrations where set up configure',
   '/settings': 'members people api keys slack notifications sso',
 };
 
@@ -143,7 +143,7 @@ export function AppShell() {
   const bottom: NavItem[] = [
     ...(staff ? [{ to: '/admin', label: 'Admin', icon: <Activity />, active: path.startsWith('/admin') }] : []),
     { to: '/workers', label: 'Where tests run', icon: <Monitor />, active: path.startsWith('/workers') },
-    { to: '/guide', label: 'What you can test', icon: <BookOpen />, active: path.startsWith('/guide') },
+    { to: '/guide', label: 'How to use Replayable', icon: <BookOpen />, active: path.startsWith('/guide') },
     { to: '/settings', label: 'Settings', icon: <SettingsIcon />, active: path.startsWith('/settings') },
   ];
   const commandPages: CommandItem[] = [
