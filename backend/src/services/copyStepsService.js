@@ -145,8 +145,8 @@ export async function copySteps(sourceId, actionIds, target) {
       // And the screen size it was recorded at (review 2026-12-07, N5: a copy ran at 1920 × 1080 while the
       // original ran at its recorded 1280 × 900), so a copy runs on the same screen as the test it came from.
       const { rows: [created] } = await client.query(
-        `INSERT INTO sessions (project_id, title, status, completed_at, fail_when, retries, viewport)
-         VALUES ($1, $2, 'completed', NOW(), (SELECT fail_when FROM sessions WHERE id = $3), COALESCE((SELECT retries FROM sessions WHERE id = $3), 0), (SELECT viewport FROM sessions WHERE id = $3))
+        `INSERT INTO sessions (project_id, title, status, completed_at, fail_when, retries, viewport, design_compare)
+         VALUES ($1, $2, 'completed', NOW(), (SELECT fail_when FROM sessions WHERE id = $3), COALESCE((SELECT retries FROM sessions WHERE id = $3), 0), (SELECT viewport FROM sessions WHERE id = $3), (SELECT design_compare FROM sessions WHERE id = $3))
          RETURNING id, project_id, title, status, created_at, completed_at, viewport`,
         [target.projectId, target.title, sourceId]
       );

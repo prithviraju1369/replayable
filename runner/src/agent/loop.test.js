@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { runAgent, Signal, webAddress, scrubber, cleanElements, normalise, figmaNodeId, classifyFailure, classifyError, failureMessage, historyForPlanner, calendar, resolveElement } from './loop.js';
+import { runAgent, Signal, webAddress, scrubber, cleanElements, normalise, figmaNodeId, figmaFileKey, classifyFailure, classifyError, failureMessage, historyForPlanner, calendar, resolveElement } from './loop.js';
 
 const PAGES = {
   '/': `<h1>Shop</h1><a id="go" href="/next">Continue</a>
@@ -71,6 +71,11 @@ test('pure helpers', () => {
   assert.equal(figmaNodeId('12-345'), '12:345');
   assert.equal(figmaNodeId('https://www.figma.com/design/abc/File?node-id=12-345&t=x'), '12:345');
   assert.equal(figmaNodeId('https://www.figma.com/design/abc/File'), null);
+  // The file a link names; an id alone names none.
+  assert.equal(figmaFileKey('https://www.figma.com/design/abc123XYZ/File?node-id=12-345&t=x'), 'abc123XYZ');
+  assert.equal(figmaFileKey('https://www.figma.com/file/abc123XYZ/File'), 'abc123XYZ');
+  assert.equal(figmaFileKey('https://www.figma.com/design/abc123XYZ/branch/br4nch/File?node-id=1-2'), 'br4nch');
+  assert.equal(figmaFileKey('12:345'), null);
   assert.equal(classifyFailure('A reCAPTCHA is shown'), 'captcha_mfa');
   assert.equal(classifyFailure('button not found'), 'element_not_found');
   assert.equal(classifyFailure('nothing changed'), 'unexpected_state');

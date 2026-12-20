@@ -46,8 +46,8 @@ test('the setting is stored by key, so two tabs that tick different boxes do not
 test('a copy of a test, an upload of code and a run carry the setting', () => {
   const src = (f) => fs.readFileSync(new URL(`../services/${f}`, import.meta.url), 'utf8');
   // A copy for a dataset row, and a new test made of copied steps.
-  assert.match(src('datasetService.js'), /INSERT INTO sessions \(project_id, title, status, dataset_row_id, default_environment_id, tags, meta, fail_when, retries, viewport\)[\s\S]{0,500}keptFailWhen\(template\.fail_when\) \? JSON\.stringify\(keptFailWhen\(template\.fail_when\)\) : null, retriesOf\(template\.retries\) \|\| 0, templateSessionId\]/);
-  assert.match(src('copyStepsService.js'), /fail_when, retries, viewport\)\s+VALUES \(\$1, \$2, 'completed', NOW\(\), \(SELECT fail_when FROM sessions WHERE id = \$3\), COALESCE\(\(SELECT retries FROM sessions WHERE id = \$3\), 0\), /);
+  assert.match(src('datasetService.js'), /INSERT INTO sessions \(project_id, title, status, dataset_row_id, default_environment_id, tags, meta, fail_when, retries, viewport, design_compare\)[\s\S]{0,600}keptFailWhen\(template\.fail_when\) \? JSON\.stringify\(keptFailWhen\(template\.fail_when\)\) : null, retriesOf\(template\.retries\) \|\| 0, templateSessionId\]/);
+  assert.match(src('copyStepsService.js'), /fail_when, retries, viewport, design_compare\)\s+VALUES \(\$1, \$2, 'completed', NOW\(\), \(SELECT fail_when FROM sessions WHERE id = \$3\), COALESCE\(\(SELECT retries FROM sessions WHERE id = \$3\), 0\), /);
   // The import: a new test gets what the code says; a later upload goes box by box (failWhenAfter, above).
   const imp = src('codeImportService.js');
   assert.match(imp, /code_key, code, retries, fail_when\)[\s\S]{0,400}failSaid \? JSON\.stringify\(failSaid\) : null\]/);

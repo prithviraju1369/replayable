@@ -233,7 +233,11 @@ export function runVerdict(o) {
         const signIn = typedSavedPassword(results, before.sequence);
         return { tone: 'danger', title: wrongPageTitle(before, signIn), reason: wrongPageAdvice(before.sequence, signIn), step: failed.sequence, what: plainStep(failed), found: stepOutcome(failed).summary, lookAt: before.sequence, signIn, note: afterWrongPageNote(results, before.sequence, expectedSteps) };
       }
-      return { tone: 'danger', title: `Failed at step ${failed.sequence}`, reason: stepOutcome(failed).summary, step: failed.sequence, what: plainStep(failed), note: failureNote(results, expectedSteps) };
+      // What the design checks found is said here too: a run that failed elsewhere still read the designs.
+      const diffs = results.reduce((n, r) => n + (r.status === 'warned' && r.action_type === 'visual-check' && r.visual_comparison?.kind === 'design' && r.visual_comparison.verdict === 'different' ? Number(r.visual_comparison.differences) || 0 : 0), 0);
+      const also = diffs ? ` Apart from that, ${diffs} difference${diffs === 1 ? '' : 's'} from the Figma designs ${diffs === 1 ? 'was' : 'were'} found: see the design report.` : '';
+      const why = String(stepOutcome(failed).summary || '');
+      return { tone: 'danger', title: `Failed at step ${failed.sequence}`, reason: also ? `${why.replace(/[.\s]+$/, '')}.${also}` : why, step: failed.sequence, what: plainStep(failed), note: failureNote(results, expectedSteps) };
     }
     if (results.length === 0 && failureReason) return { tone: 'danger', title: 'Did not start', reason: failureReason, step: null };
     const missing = expectedSteps != null ? Math.max(0, expectedSteps - results.length) : 0;
@@ -244,13 +248,26 @@ export function runVerdict(o) {
   const notShown = results.filter(isNotShown).length;
   const leftOut = results.filter(isLeftOut).length;
   const skipped = results.filter(r => r.status === 'skipped').length - notShown - leftOut;
-  const extra = [warned ? `${warned} with a warning` : '', skipped ? `${skipped} not checked` : '', notShown ? `${notShown} not shown, skipped` : ''].filter(Boolean).join(', ');
+  // A design check reports, it does not judge the page: its differences from Figma are said
+  // as that, apart from the other warnings.
+  const design = results.filter(r => r.status === 'warned' && r.action_type === 'visual-check' && r.visual_comparison?.kind === 'design');
+  const designDiffs = design.reduce((n, r) => n + (r.visual_comparison.verdict === 'different' ? Number(r.visual_comparison.differences) || 0 : 0), 0);
+  const unread = design.filter(r => r.visual_comparison.verdict === 'not-compared');
+  const designUnread = unread.length;
+  // Why, when every unread design has the same reason (no token on the project, the window that
+  // could not be made a phone's width): the headline is where a person looks first.
+  const whys = [...new Set(unread.map(r => String(r.visual_comparison.notCompared?.message || '').trim().split(/\.\s/)[0].replace(/[.\s]+$/, '')))];
+  const unreadWhy = whys.length === 1 && whys[0] ? whys[0].charAt(0).toLowerCase() + whys[0].slice(1) : '';
+  const otherWarned = warned - design.length;
+  const extra = [otherWarned ? `${otherWarned} with a warning` : '', skipped ? `${skipped} not checked` : '', notShown ? `${notShown} not shown, skipped` : ''].filter(Boolean).join(', ');
+  const designNote = [designDiffs ? ` ${designDiffs} difference${designDiffs === 1 ? '' : 's'} from the Figma design${design.length === 1 ? '' : 's'} ${designDiffs === 1 ? 'was' : 'were'} found: see the design report.` : '', designUnread ? ` ${designUnread} design${designUnread === 1 ? '' : 's'} ${designUnread === 1 ? 'was' : 'were'} not compared${unreadWhy ? `: ${unreadWhy}` : ' (the reason is on each one)'}.` : ''].join('');
   // A step that is turned off was not run: it is not counted among the steps that passed, and said in its own sentence.
   const ran = results.length - leftOut;
   const off = leftOut ? ` ${leftOut} step${leftOut === 1 ? ' is' : 's are'} turned off and ${leftOut === 1 ? 'was' : 'were'} left out.` : '';
   // A test from code that has no check left: nothing was verified, so nothing has passed.
   if (o.noChecks) return { tone: 'warning', title: 'Nothing checked', reason: `All ${results.length} step${results.length === 1 ? '' : 's'} could be done${extra ? ` (${extra})` : ''}, but nothing was checked: the run could not have failed on a wrong page. Add a check on the test's page or in the recorder.`, step: null };
-  return { tone: warned ? 'warning' : 'success', title: warned ? 'Passed with warnings' : 'Passed', reason: `All ${ran} step${ran === 1 ? '' : 's'}${leftOut ? ' that ran' : ''} passed${extra ? ` (${extra})` : ''}.${off}`, step: null };
+  const title = !warned ? 'Passed' : otherWarned || !design.length ? 'Passed with warnings' : designDiffs ? 'Passed, with design differences' : 'Passed, designs not compared';
+  return { tone: warned ? 'warning' : 'success', title, reason: `All ${ran} step${ran === 1 ? '' : 's'}${leftOut ? ' that ran' : ''} passed${extra ? ` (${extra})` : ''}.${designNote}${off}`, step: null };
 }
 
 /**

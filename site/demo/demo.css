@@ -37,9 +37,12 @@ img { max-width: 100%; }
 .labs-menu { display: none; position: absolute; top: 100%; left: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,.08); padding: 6px; min-width: 210px; z-index: 30; }
 .labs:hover .labs-menu, .labs:focus-within .labs-menu { display: block; }
 .labs-menu a { display: block; }
-.menu-toggle { display: none; }
+/* Named with .btn: the Menu button is a .btn too, and the plain ".btn { display: inline-flex }"
+   further down won over ".menu-toggle { display: none }", so it showed on wide windows as well
+   and squeezed the links at tablet width. */
+.btn.menu-toggle { display: none; }
 @media (max-width: 760px) {
-  .menu-toggle { display: inline-block; margin-left: auto; }
+  .btn.menu-toggle { display: inline-flex; margin-left: auto; }
   .nav { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; background: var(--card); border-bottom: 1px solid var(--line); padding: 8px; }
   .nav.open { display: flex; }
   .labs-menu { position: static; display: block; border: 0; box-shadow: none; padding-left: 12px; }

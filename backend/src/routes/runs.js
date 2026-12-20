@@ -16,6 +16,7 @@ import * as runService from '../services/runService.js';
 import * as runBatchService from '../services/runBatchService.js';
 import * as sessionService from '../services/sessionService.js';
 import * as projectService from '../services/projectService.js';
+import { withDesignChoice } from '../lib/figma.js';
 import { prepareRun, chooseEnvironmentId } from '../services/runVariables.js';
 import { query } from '../db/connection.js';
 import * as jobService from '../services/jobService.js';
@@ -250,7 +251,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
       await runService.keepRunSteps(run.id, runActions).catch(err => console.error('could not keep the steps of a browser run:', err.message));
       return res.status(201).json({
         ok: true, run,
-        job: { runId: run.id, sessionId: run.session_id, projectId: project.id, actions: substituteVariables(runActions, scoped), device: device.id, figma: project.figma_file_key ? { projectId: project.id, fileKey: project.figma_file_key } : null, ...(stepDelayMs ? { stepDelayMs } : {}) },
+        job: { runId: run.id, sessionId: run.session_id, projectId: project.id, actions: substituteVariables(withDesignChoice(runActions, session.design_compare), scoped), device: device.id, figma: figmaConfig ? { projectId: project.id, fileKey: project.figma_file_key || null } : null, ...(stepDelayMs ? { stepDelayMs } : {}) },
       });
     }
 

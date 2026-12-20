@@ -1,68 +1,199 @@
-import { fetchFigmaNodeProperties } from '../services/figmaService.js';
-import { compareProperties } from '../services/comparisonService.js';
+import { createFigmaReader, FigmaReadError } from '../services/figmaService.js';
+import { compareProperties, normalizeThings, normalizeGroups, thingsOfGroups, thingOf, DEFAULT_THINGS } from '../services/comparisonService.js';
 import { findElement } from './selfHealingLocator.js';
 import { readElementStyles } from './pageStyles.js';
 import { spacingTextMismatch } from './spacingChecker.js';
 
-// A design check locates its element the way a click does: over the recorded chain
-// (`elementSelectors`, by consensus, waiting for it to appear), or by polling for the
-// single `elementSelector` of a check recorded before chains were kept. A bare
-// document.querySelector, once, failed the check on any page still rendering and could
-// read the styles of a hidden lookalike. The extension's replay does the same
-// (replay/stepExecutor.js visualCheck).
-const VISUAL_TIMEOUT_MS = 15000;
+// A design check: ONE Figma design compared with one or SEVERAL parts of the page.
+//
+//   visual_check_data = {
+//     figmaFileKey, figmaFileName?, figmaNodeId, figmaNodeName?,
+//     parts: [{ key, elementSelector, elementSelectors, elementText?, elementLabel?, off? }],
+//     compareThings?: [...]   the things this design compares (comparisonService COMPARE_THINGS);
+//                             the backend writes the test's own choice here when the design has none
+//     compareChoice?: 'design' | 'test' | 'default'   whose choice that is, for the report's words
+//   }
+//
+// A check from before parts existed holds one element in `elementSelector(s)` / `elementText`
+// / `elementLabel` and maybe `compareGroups`; it is read as one part.
+//
+// What comes back is a report, not a pass or a fail of the page: `verdict` is
+//   'same'          every ticked thing of every part equals the design
+//   'different'     at least one thing differs (the step passes with a warning: the page works)
+//   'missing'       a part of the page was not found, or is a different element now (the step fails)
+//   'not-compared'  Figma could not be read (the step passes with a warning that says why)
+//
+// A part locates its element the way a click does: over the recorded chain, by consensus,
+// waiting for it to appear. The extension's replay does the same (replay/stepExecutor.js).
+const VISUAL_TIMEOUT_MS = 15000, NEXT_PART_TIMEOUT_MS = 5000;
 
+// SHARED WITH THE EXTENSION: everything between the "shared core" markers is the same text
+// as replayable-recorder/src/replay/designReport.js (mirrors.test.js), so a run on
+// a computer, in the cloud and in the person's own browser report a design check alike.
+// ── shared core (keep identical in both repos) ──────────────────────────────────────────
 export function visualSelectors(vcd) {
   const chain = Array.isArray(vcd?.elementSelectors) ? vcd.elementSelectors.filter(Boolean) : [];
   return chain.length ? chain : [vcd?.elementSelector].filter(Boolean);
 }
 
-const failure = (property, expected, actual, extra = {}) => ({ matchScore: 0, mismatches: [{ property, expected, actual }], propertiesCompared: [], passed: false, ...extra });
+/** The parts of the page a design is compared with: `parts`, or the one element of an older check. */
+export function partsOf(vcd) {
+  const list = Array.isArray(vcd?.parts) ? vcd.parts.filter(p => p && typeof p === 'object') : [];
+  const parts = list
+    .map((p, i) => ({ key: String(p.key || `p${i + 1}`), selectors: visualSelectors(p), text: p.elementText || null, label: p.elementLabel || null, off: p.off === true }))
+    .filter(p => p.selectors.length);
+  if (parts.length) return parts;
+  const single = visualSelectors(vcd);
+  return single.length ? [{ key: 'p1', selectors: single, text: vcd?.elementText || null, label: vcd?.elementLabel || null, off: false }] : [];
+}
 
-export async function checkVisual(page, action, figmaConfig, { timeoutMs = VISUAL_TIMEOUT_MS, fetchFigma = fetchFigmaNodeProperties } = {}) {
-  const vcd = action.visual_check_data;
-  const selectors = visualSelectors(vcd);
-  if (!vcd || !vcd.figmaNodeId || !selectors.length) return failure('mapping', 'visual check data', 'missing');
+/** The things a design compares and whose choice it is: its own, the test's (written by the backend), or the standard set. */
+export function choiceOf(vcd) {
+  const own = normalizeThings(vcd?.compareThings);
+  if (own) return { things: own, choice: ['test', 'default'].includes(vcd.compareChoice) ? vcd.compareChoice : 'design' };
+  const groups = normalizeGroups(vcd?.compareGroups);
+  if (groups) return { things: thingsOfGroups(groups), choice: 'design' };
+  return { things: DEFAULT_THINGS, choice: 'default' };
+}
 
-  // The token is the project's, sent with the job (figmaConfig). A token inside a step
-  // (old "Add visual check" data) is never used. The FILE is the project's too: the token
-  // can usually open every file of the person who made it, so a check that could name any
-  // file would let whoever writes a step read designs the project was never given.
-  const token = figmaConfig?.token;
-  const fileKey = figmaConfig?.fileKey;
-  if (!token || !fileKey) return failure('config', 'Figma config', 'missing');
-  if (vcd.figmaFileKey && vcd.figmaFileKey !== fileKey) {
-    return failure('config', "the project's Figma file", 'this check points at a different Figma file. Set that file on the project (Projects, Figma), or pick the design again.');
+const WORDS = { color: 'text colour', backgroundColor: 'background', fontFamily: 'font', fontWeight: 'weight', fontStyle: 'italic', textAlign: 'alignment', textDecoration: 'underline', textTransform: 'capitals', borderRadius: 'corner radius' };
+/** A property in a person's words: "font size", "corner radius", "background". */
+export function propertyWords(prop) {
+  return WORDS[prop] || String(prop).replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^border (top|bottom) (left|right) radius$/, '$1 $2 corner').replace(/^padding (\w+)$/, '$1 padding');
+}
+/** A compared value as a person reads it: a colour as #RRGGBB (with "at 50%" when see-through), a number without a tail of zeros. */
+export function sayValue(value) {
+  const s = String(value ?? '');
+  const m = s.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+  if (m) {
+    const hex = '#' + [m[1], m[2], m[3]].map(n => Number(n).toString(16).padStart(2, '0')).join('').toUpperCase();
+    const a = Number(m[4]);
+    return a >= 0.995 ? hex : a <= 0.005 ? 'no colour' : `${hex} at ${Math.round(a * 100)}%`;
   }
+  const n = Number(s);
+  return s !== '' && Number.isFinite(n) ? String(Math.round(n * 100) / 100) : s;
+}
 
-  const figmaStyles = await fetchFigma(token, fileKey, vcd.figmaNodeId);
+const named = (vcd) => String(vcd?.figmaNodeName || vcd?.label || '').replace(/\s+/g, ' ').trim();
+const partSaid = (part, n) => part.label || (n > 1 ? `part ${n}` : 'the part of the page');
 
-  const pseudo = Object.fromEntries(selectors.slice(0, 7).map((sel, i) => [`locator_value_${i + 1}`, sel]));
-  let found;
-  try {
-    found = await findElement(page, pseudo, { timeoutMs });
-  } catch (err) {
-    if (!/^(?:Element not found|Not found on the page)/.test(err.message)) throw err;
-    return failure('element', selectors[0], 'not found', { locatorLog: err.locatorLog ?? null });
-  }
-  const target = found.handle || found.locator;
-  const identity = { selectorUsed: found.selectorUsed, locatorLog: found.locatorLog };
-
-  // Same identity check as a spacing check: the recorder stored a sample of the element's
-  // text, and a selector that now lands on a different element must not be compared.
-  if (vcd.elementText) {
-    const text = await target.evaluate(el => el.innerText ?? el.textContent ?? '').catch(() => '');
-    const mismatch = spacingTextMismatch(vcd.elementText, text);
-    if (mismatch) {
-      return failure('element', `text "${mismatch.expected}"`, `a different element with text "${mismatch.actual}"`, {
-        ...identity, errorMessage: `The design check found something other than what was recorded: it read “${mismatch.expected}” then and reads “${mismatch.actual}” now`,
-      });
+/** The report of one design check from what each part gave (see the head of visualChecker.js). */
+export function designReport(vcd, fileKey, { things, choice }, parts, extra = {}) {
+  const compared = parts.filter(p => p.found);
+  const rows = compared.flatMap(p => p.rows);
+  const different = rows.filter(r => !r.match);
+  const missing = parts.filter(p => !p.off && p.found === false);
+  const verdict = extra.notCompared ? 'not-compared' : missing.length ? 'missing' : different.length ? 'different' : 'same';
+  const name = named(vcd);
+  let errorMessage = null;
+  if (extra.notCompared) errorMessage = extra.notCompared.message;
+  else if (missing.length) errorMessage = missing[0].reason || `${missing.length === 1 ? `${capital(partSaid(missing[0], parts.indexOf(missing[0]) + 1))} was` : `${missing.length} parts of the page were`} not found on the page${name ? `, so ${missing.length === 1 ? 'it' : 'they'} could not be compared with the design “${name}”` : ''}`;
+  else if (different.length) {
+    // The same difference on several parts is said once ("on all 6 parts"), not six times.
+    const groups = new Map();
+    for (const p of compared) for (const r of p.rows.filter(x => !x.match)) {
+      const words = `${propertyWords(r.property)} is ${sayValue(r.actual)} on the page and ${sayValue(r.expected)} in Figma`;
+      groups.set(words, [...(groups.get(words) || []), p]);
     }
+    const said = [...groups].map(([words, on]) => (compared.length < 2 ? words
+      : on.length === compared.length ? `${words} on all ${on.length} parts`
+        : on.length > 1 ? `${words} on ${on.length} of the ${compared.length} parts`
+          : `${words}${on[0].label ? ` (${on[0].label})` : ''}`));
+    errorMessage = `${different.length} difference${different.length === 1 ? '' : 's'} from the design${name ? ` “${name}”` : ''}: ${said.slice(0, 3).join('; ')}${said.length > 3 ? `; and ${said.length - 3} more` : ''}`;
+  }
+  return {
+    kind: 'design', verdict,
+    design: { fileKey: fileKey || null, fileName: vcd?.figmaFileName || null, nodeId: vcd?.figmaNodeId || null, nodeName: name || null },
+    things, choice, parts,
+    differences: different.length, partsCompared: compared.length, partsOff: parts.filter(p => p.off).length,
+    ...(extra.notCompared ? { notCompared: extra.notCompared } : {}),
+    // What results always carried, kept for the lists and reports that read them.
+    matchScore: rows.length ? Math.round(((rows.length - different.length) / rows.length) * 10000) / 100 : (verdict === 'same' ? 100 : 0),
+    mismatches: [
+      ...missing.map(p => ({ property: 'element', expected: p.tried || p.label || 'the part of the page', actual: 'not found', ...(p.label ? { part: p.label } : {}) })),
+      ...compared.flatMap(p => p.rows.filter(r => !r.match).map(r => ({ property: r.property, expected: r.expected, actual: r.actual, ...(p.label ? { part: p.label } : {}) }))),
+      ...(extra.notCompared ? [{ property: 'config', expected: 'the design in Figma', actual: extra.notCompared.message }] : []),
+    ],
+    propertiesCompared: [...new Set(rows.map(r => r.property))],
+    passed: verdict === 'same',
+    ...(errorMessage ? { errorMessage } : {}),
+    selectorUsed: compared[0]?.selectorUsed ?? null,
+    locatorLog: (compared[0] || missing[0])?.locatorLog ?? null,
+  };
+}
+const capital = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+/** A part that is not compared: switched off on the test's page. */
+export const partOff = (part) => ({ key: part.key, label: part.label, off: true });
+/** A part that was not found, or is another element now (`reason`). */
+export const partMissing = (part, more = {}) => ({ key: part.key, label: part.label, found: false, tried: part.selectors[0], ...more });
+/** Why a part whose text changed is not compared: the selector may have landed on another element. */
+export const otherElementReason = (mismatch) => `The design check found something other than what was recorded: it read “${mismatch.expected}” then and reads “${mismatch.actual}” now`;
+/** A part that was found: every ticked thing of it, compared with the design. */
+export function partCompared(part, index, total, figmaStyles, webStyles, things, identity = {}) {
+  const rows = compareProperties(figmaStyles, webStyles, { things }).rows.map(r => ({ thing: thingOf(r.property), ...r }));
+  return { key: part.key, label: part.label || (total > 1 ? `part ${index + 1}` : null), found: true, ...identity, rows, differences: rows.filter(r => !r.match).length };
+}
+/** The report when Figma could not be read, or the check names no design: nothing compared, and why. */
+export function notComparedReport(vcd, fileKey, picked, parts, code, message) {
+  return designReport(vcd, fileKey, picked, parts.map(p => (p.off ? partOff(p) : { key: p.key, label: p.label })), { notCompared: { code, message } });
+}
+export const NO_DESIGN_MESSAGE = 'This check does not say which Figma design or which part of the page to compare. Add it again in the recorder.';
+// ── end shared core ──────────────────────────────────────────────────────────────────────
+
+/**
+ * `figmaConfig`: { token, fileKey? } from the job: the project's token, and the file of
+ * checks made before a check named its own. `reader`: the run's Figma reader
+ * (figmaService createFigmaReader), so several checks share one read; one is made when absent.
+ */
+export async function checkVisual(page, action, figmaConfig, { timeoutMs = VISUAL_TIMEOUT_MS, reader = null, fetchFigma = null } = {}) {
+  const vcd = action.visual_check_data;
+  const parts = partsOf(vcd);
+  const picked = choiceOf(vcd);
+  const fileKey = vcd?.figmaFileKey || figmaConfig?.fileKey || null;
+  if (!vcd || !vcd.figmaNodeId || !parts.length) return notComparedReport(vcd, fileKey, picked, [], 'no-design', NO_DESIGN_MESSAGE);
+
+  // The token is the project's, sent with the job. A token inside a step (old "Add visual
+  // check" data) is never used.
+  let figmaStyles;
+  try {
+    if (fetchFigma) figmaStyles = await fetchFigma(figmaConfig?.token, fileKey, vcd.figmaNodeId);
+    else figmaStyles = await (reader || createFigmaReader({ token: figmaConfig?.token })).styles(fileKey, vcd.figmaNodeId);
+  } catch (err) {
+    if (!(err instanceof FigmaReadError)) throw err;
+    return notComparedReport(vcd, fileKey, picked, parts, err.code, err.message);
   }
 
-  const webStyles = await target.evaluate(readElementStyles);
-  if (!webStyles) return failure('element', selectors[0], 'not found', identity);
+  const out = [];
+  let waited = false;
+  for (const [i, part] of parts.entries()) {
+    if (part.off) { out.push(partOff(part)); continue; }
+    const pseudo = Object.fromEntries(part.selectors.slice(0, 7).map((sel, n) => [`locator_value_${n + 1}`, sel]));
+    let found;
+    try {
+      // The page has had its time by the second part: a part that is not there says so sooner.
+      found = await findElement(page, pseudo, { timeoutMs: waited ? Math.min(timeoutMs, NEXT_PART_TIMEOUT_MS) : timeoutMs });
+    } catch (err) {
+      if (!/^(?:Element not found|Not found on the page)/.test(err.message)) throw err;
+      out.push(partMissing(part, { locatorLog: err.locatorLog ?? null }));
+      waited = true;
+      continue;
+    }
+    waited = true;
+    const target = found.handle || found.locator;
+    const identity = { selectorUsed: found.selectorUsed, locatorLog: found.locatorLog };
 
-  // `compareGroups`: the person's choice of what this check compares (absent = everything).
-  return { ...compareProperties(figmaStyles, webStyles, { groups: vcd.compareGroups }), ...identity };
+    // Same identity check as a spacing check: the recorder stored a sample of the element's
+    // text, and a selector that now lands on a different element must not be compared.
+    if (part.text) {
+      const text = await target.evaluate(el => el.innerText ?? el.textContent ?? '').catch(() => '');
+      const mismatch = spacingTextMismatch(part.text, text);
+      if (mismatch) { out.push(partMissing(part, { ...identity, reason: otherElementReason(mismatch) })); continue; }
+    }
+
+    const webStyles = await target.evaluate(readElementStyles);
+    if (!webStyles) { out.push(partMissing(part, identity)); continue; }
+    out.push(partCompared(part, i, parts.length, figmaStyles, webStyles, picked.things, identity));
+  }
+  return designReport(vcd, fileKey, picked, out);
 }

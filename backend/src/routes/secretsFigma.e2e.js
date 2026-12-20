@@ -1,8 +1,9 @@
 // Two rules, end to end against the real database and the app in this process:
 //  1. "Run in this browser" hands the run's values to the caller, so a run that would carry
 //     a private value is only for the people allowed to read it (lib/browserRunSecrets.js).
-//  2. A project's Figma token is a project setting: checked with Figma, stored encrypted,
-//     never returned, never part of a step (lib/figma.js, migration 088).
+//  2. A project's Figma token is a project setting that any member may save: checked with
+//     Figma, stored encrypted, never returned, never part of a step (lib/figma.js, migration
+//     088). The file is not the project's: each design check names its own (migration 153).
 // Figma is stood in for at the network boundary (globalThis.fetch for api.figma.com).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ import { app } from '../app.js';
 import { query, closePool } from '../db/connection.js';
 import { decrypt } from '../lib/crypto.js';
 import { encryptPlainFigmaTokens } from '../services/projectService.js';
-import { getNodeData } from '../services/figmaProxyService.js';
+import { getNodeData, forgetFigmaReads } from '../services/figmaProxyService.js';
 
 const server = http.createServer(app);
 await new Promise(r => server.listen(0, r));
@@ -25,6 +26,8 @@ const PASSWORD = 'a strong password';
 const GOOD_TOKEN = `figd_${crypto.randomBytes(16).toString('hex')}`;
 const PLAIN_TOKEN = `figd_plain_${crypto.randomBytes(12).toString('hex')}`;
 const STEP_TOKEN = `figd_step_${crypto.randomBytes(12).toString('hex')}`;
+// A token made only for reading files: Figma will not say who it belongs to.
+const FILES_ONLY_TOKEN = `figd_files_${crypto.randomBytes(12).toString('hex')}`;
 const figmaCalls = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -32,10 +35,13 @@ globalThis.fetch = async (url, init) => {
   if (!u.includes('api.figma.com')) return realFetch(url, init);
   const token = init?.headers?.['X-Figma-Token'];
   figmaCalls.push({ url: u, token });
+  if (token === FILES_ONLY_TOKEN && u.endsWith('/v1/me')) return new Response('{"status":403,"err":"Invalid scope(s): file_content:read. This endpoint requires the current_user:read scope"}', { status: 403 });
   if (token !== GOOD_TOKEN) return new Response('{"status":403,"err":"Invalid token"}', { status: 403 });
+  if (u.endsWith('/v1/me')) return new Response('{"id":"1","handle":"A designer"}', { status: 200 });
   if (u.includes('/v1/files/missingfile1')) return new Response('{"status":404}', { status: 404 });
-  if (u.includes('/nodes?')) return new Response(JSON.stringify({ nodes: { '1:2': { document: { id: '1:2', name: 'Button', type: 'FRAME' } } } }), { status: 200 });
-  return new Response(JSON.stringify({ name: 'Design system' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const button = { id: '1:2', name: 'Button', type: 'FRAME', absoluteBoundingBox: { width: 120, height: 40 } };
+  if (u.includes('/nodes?')) return new Response(JSON.stringify({ name: 'Design system', nodes: { '1:2': { document: button } } }), { status: 200 });
+  return new Response(JSON.stringify({ name: 'Design system', document: { id: '0:0', type: 'DOCUMENT', children: [{ id: '0:1', name: 'Page 1', type: 'CANVAS', children: [button] }] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
 
 after(async () => {
@@ -224,36 +230,50 @@ test('dataset secret column: a test bound to a row is refused to a member in the
 
 // ── Figma ────────────────────────────────────────────────────────────────────────────────
 const FILE = 'AbCdEf123456';
-const noToken = (text) => { for (const t of [GOOD_TOKEN, PLAIN_TOKEN, STEP_TOKEN]) assert.ok(!text.includes(t), `a token is in the answer: ${text.slice(0, 200)}`); };
+const noToken = (text) => { for (const t of [GOOD_TOKEN, PLAIN_TOKEN, STEP_TOKEN, FILES_ONLY_TOKEN]) assert.ok(!text.includes(t), `a token is in the answer: ${text.slice(0, 200)}`); };
 
-test('Figma: only an owner or admin saves it; the token is checked with Figma first', async () => {
-  const body = { file: `https://www.figma.com/design/${FILE}/Design-system?node-id=1-2`, token: GOOD_TOKEN };
-  for (const who of [member.token, keyToken]) {
+const LINK = `https://www.figma.com/design/${FILE}/Design-system?node-id=1-2`;
+const ciKey = (await api('/orgs/current/api-keys', { method: 'POST', token: owner.token, body: { name: 'pipeline key', kind: 'ci' } })).data;
+const ciToken = ciKey.token || ciKey.key || ciKey.apiKey?.token;
+
+test('Figma: any member saves the token, alone; a viewer, a key and another workspace do not; it is checked with Figma first', async () => {
+  const body = { token: GOOD_TOKEN };
+  for (const who of [keyToken, ciToken]) {
     const r = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: who, body });
-    assert.equal(r.status, 403, r.text); assert.equal(r.data.code, 'ROLE_REQUIRED');
+    assert.equal(r.status, 403, r.text); assert.match(r.data.code, /ROLE_REQUIRED|KEY_SCOPE/);
   }
   assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: viewer.token, body })).data.code, 'VIEW_ONLY');
   assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: other.token, body })).status, 404);
   assert.equal((await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: other.token })).status, 404);
 
-  const bad = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: admin.token, body: { ...body, token: 'figd_wrong_token_value' } });
+  const bad = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: 'figd_wrong_token_value' } });
   assert.equal(bad.status, 400); assert.equal(bad.data.code, 'FIGMA_TOKEN_REFUSED');
-  const missing = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: admin.token, body: { file: 'missingfile1', token: GOOD_TOKEN } });
+  // A link may be sent along to try the token with: it is tried, never kept.
+  const missing = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: GOOD_TOKEN, link: 'https://www.figma.com/design/missingfile1/Gone' } });
   assert.equal(missing.data.code, 'FIGMA_FILE_NOT_FOUND');
-  assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: admin.token, body: { file: 'https://example.test/x', token: GOOD_TOKEN } })).data.code, 'BAD_FILE');
-  assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: admin.token, body: { token: GOOD_TOKEN } })).data.code, 'FILE_REQUIRED');
+  assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: GOOD_TOKEN, link: 'https://example.test/x' } })).data.code, 'BAD_FILE');
+  assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: {} })).data.code, 'BAD_INPUT');
+  assert.equal((await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: 'short' } })).data.code, 'BAD_TOKEN');
   const { rows: [untouched] } = await query('SELECT figma_token, figma_token_encrypted, figma_file_key FROM projects WHERE id = $1', [project.id]);
   assert.deepEqual(untouched, { figma_token: null, figma_token_encrypted: null, figma_file_key: null });
 
-  const ok = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: admin.token, body });
+  // A token that may only read files cannot be checked by itself: saved, and said so.
+  const filesOnly = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: FILES_ONLY_TOKEN } });
+  assert.equal(filesOnly.status, 200, filesOnly.text);
+  assert.equal(filesOnly.data.unchecked, true);
+  assert.equal(filesOnly.data.project.figma.configured, true);
+
+  const ok = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: member.token, body: { token: GOOD_TOKEN, link: LINK } });
   assert.equal(ok.status, 200, ok.text);
   assert.equal(ok.data.fileName, 'Design system');
-  assert.equal(ok.data.project.figma.configured, true);
-  assert.equal(ok.data.project.figma.fileKey, FILE);
-  assert.equal(ok.data.project.figma.tokenLast4, GOOD_TOKEN.slice(-4));
+  assert.equal(ok.data.unchecked, undefined);
+  assert.deepEqual({ ...ok.data.project.figma, tokenSavedAt: null }, { configured: true, fileKey: null, tokenSaved: true, tokenLast4: GOOD_TOKEN.slice(-4), tokenSavedAt: null });
   assert.ok(ok.data.project.figma.tokenSavedAt);
   assert.equal(ok.data.project.has_figma_token, true);
-  noToken(ok.text);
+  noToken(ok.text); noToken(filesOnly.text);
+  // The token alone, by a member, without a link.
+  const alone = await api(`/projects/${project.id}/figma`, { method: 'PUT', token: recorder.token, body });
+  assert.equal(alone.status, 200, alone.text); assert.equal(alone.data.project.figma.fileKey, null);
 });
 
 test('Figma: encrypted at rest, in the audit log without its value, and returned by no route', async () => {
@@ -262,8 +282,8 @@ test('Figma: encrypted at rest, in the audit log without its value, and returned
   assert.ok(row.figma_token_encrypted && !row.figma_token_encrypted.includes(GOOD_TOKEN));
   assert.equal(decrypt(row.figma_token_encrypted), GOOD_TOKEN);
   const { rows: events } = await query(`SELECT details::text AS d, target_name FROM audit_events WHERE org_id = $1 AND action = 'project.figma_changed'`, [owner.org.id]);
-  assert.equal(events.length, 1);
-  assert.deepEqual(JSON.parse(events[0].d), { access: 'saved', file: 'set' });
+  assert.equal(events.length, 3);
+  for (const e of events) assert.deepEqual(JSON.parse(e.d), { access: 'saved' });
   const { rows: all } = await query(`SELECT (to_jsonb(a))::text AS t FROM audit_events a WHERE org_id = $1`, [owner.org.id]);
   for (const e of all) noToken(e.t);
 
@@ -291,17 +311,45 @@ test('Figma: encrypted at rest, in the audit log without its value, and returned
 
   // The other organization can neither read the project nor use its token through the proxy.
   assert.equal((await api(`/projects/${project.id}`, { token: other.token })).status, 404);
-  assert.equal((await api(`/projects/${project.id}/figma/nodes/1:2`, { token: other.token })).status, 404);
+  assert.equal((await api(`/projects/${project.id}/figma/nodes/1:2?file=${FILE}`, { token: other.token })).status, 404);
+  assert.equal((await api(`/projects/${project.id}/figma/designs?link=${encodeURIComponent(LINK)}`, { token: other.token })).status, 404);
 });
 
-test('Figma: the proxy uses the project\'s decrypted token and ignores one sent by the page', async () => {
-  figmaCalls.length = 0;
-  const r = await api(`/projects/${project.id}/figma/nodes/1:2`, { token: member.token, headers: { 'X-Figma-Override-Token': 'figd_from_the_page', 'X-Figma-Override-File-Key': 'otherfile99' } });
+test('Figma: reads use the project\'s decrypted token and the file the caller names; a token sent by the page is ignored', async () => {
+  figmaCalls.length = 0; forgetFigmaReads();
+  const r = await api(`/projects/${project.id}/figma/nodes/1:2?file=${FILE}`, { token: member.token, headers: { 'X-Figma-Override-Token': 'figd_from_the_page', 'X-Figma-Override-File-Key': 'otherfile99' } });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.data.name, 'Button');
   assert.equal(figmaCalls.length, 1);
   assert.equal(figmaCalls[0].token, GOOD_TOKEN);
   assert.match(figmaCalls[0].url, new RegExp(`/v1/files/${FILE}/nodes`));
+  // The project has no file of its own: a read that names none says so.
+  const none = await api(`/projects/${project.id}/figma/nodes/1:2`, { token: member.token });
+  assert.equal(none.status, 400); assert.equal(none.data.code, 'FIGMA_NO_FILE');
+
+  // What a pasted link shows, for anyone who works in the project (a viewer reads too).
+  for (const who of [member.token, viewer.token, keyToken]) {
+    const list = await api(`/projects/${project.id}/figma/designs?link=${encodeURIComponent(LINK)}`, { token: who });
+    assert.equal(list.status, 200, list.text);
+    assert.deepEqual(list.data.data.file, { key: FILE, name: 'Design system' });
+    assert.deepEqual(list.data.data.designs.map(d => [d.id, d.name, d.width]), [['1:2', 'Button', 120]]);
+    noToken(list.text);
+  }
+  const whole = await api(`/projects/${project.id}/figma/designs?link=${encodeURIComponent(`https://www.figma.com/design/${FILE}/Design-system`)}`, { token: member.token });
+  assert.equal(whole.data.data.from, 'file'); assert.deepEqual(whole.data.data.pages, [{ id: '0:1', name: 'Page 1' }]);
+  assert.equal((await api(`/projects/${project.id}/figma/designs?link=${encodeURIComponent('https://example.test/x')}`, { token: member.token })).data.code, 'BAD_LINK');
+  assert.equal((await api(`/projects/${project.id}/figma/designs`, { token: member.token })).data.code, 'BAD_LINK');
+  const several = await api(`/projects/${project.id}/figma/nodes`, { method: 'POST', token: member.token, body: { file: FILE, ids: ['1:2', '9:9'], fresh: true } });
+  assert.equal(several.status, 200, several.text);
+  assert.equal(several.data.data['1:2'].name, 'Button'); assert.equal(several.data.data['9:9'], null);
+  assert.equal((await api(`/projects/${project.id}/figma/nodes`, { method: 'POST', token: member.token, body: { file: FILE, ids: [] } })).data.code, 'BAD_NODE');
+
+  // A pipeline's key reads nothing of Figma through the project's token.
+  for (const path of [`/figma/designs?link=${encodeURIComponent(LINK)}`, `/figma/nodes/1:2?file=${FILE}`]) {
+    const refusedRead = await api(`/projects/${project.id}${path}`, { token: ciToken });
+    assert.equal(refusedRead.status, 403, refusedRead.text); assert.equal(refusedRead.data.code, 'KEY_SCOPE');
+  }
+  assert.equal((await api(`/projects/${project.id}/figma/nodes`, { method: 'POST', token: ciToken, body: { file: FILE, ids: ['1:2'] } })).status, 403);
 });
 
 test('Figma: a design-check job carries the project\'s token, no step carries one, and run results return none', async () => {
@@ -315,7 +363,13 @@ test('Figma: a design-check job carries the project\'s token, no step carries on
   let job = null;
   for (let i = 0; i < 50 && !job; i++) { job = (await query('SELECT id, payload FROM jobs WHERE run_id = $1', [run.data.run.id])).rows[0] || null; if (!job) await new Promise(r => setTimeout(r, 100)); }
   assert.ok(job, 'the run was queued');
+  // The project has no file: the job names the one its checks use (for an older app's engine).
   assert.deepEqual(job.payload.figmaConfig, { fileKey: FILE, token: GOOD_TOKEN });
+  // Each design check is told what to compare: nothing was chosen, so the standard set.
+  const sent = job.payload.actions.find(a => a.action_type === 'visual-check').visual_check_data;
+  assert.equal(sent.compareChoice, 'default'); assert.equal(sent.compareThings.length, 15); assert.ok(!sent.compareThings.includes('width'));
+  const { rows: [kept] } = await query(`SELECT visual_check_data FROM actions WHERE session_id = $1 AND action_type = 'visual-check'`, [checkId]);
+  assert.equal('compareThings' in kept.visual_check_data, false, 'the stored step is not changed by a run');
   assert.ok(!JSON.stringify(job.payload.actions).includes(STEP_TOKEN));
   assert.equal(job.payload.actions.find(a => a.action_type === 'visual-check').visual_check_data.figmaNodeId, '1:2');
 
@@ -348,7 +402,7 @@ test('the conversion: a planted plain token is encrypted, and an encrypted one w
   assert.equal(before.data.project.figma.tokenLast4, PLAIN_TOKEN.slice(-4));
   noToken(before.text);
   figmaCalls.length = 0;
-  await assert.rejects(getNodeData(p.id, '1:2'), /Figma API: 403/);
+  await assert.rejects(getNodeData(p.id, '1:2'), (err) => err.code === 'FIGMA_TOKEN_REFUSED');
   assert.equal(figmaCalls[0].token, PLAIN_TOKEN);
 
   const result = await encryptPlainFigmaTokens();
@@ -370,15 +424,48 @@ test('the conversion: a planted plain token is encrypted, and an encrypted one w
 
 });
 
-test('Figma: the token can be removed, by an owner or admin only', async () => {
-  assert.equal((await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: member.token })).status, 403);
-  const r = await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: owner.token });
+test('what a test compares is the test\'s own choice, and a run carries it into each design check', async () => {
+  const id = await record(member.token, project.id, 'design check with a choice', [
+    { actionType: 'visual-check', inputType: 'figma-comparison', visualCheckData: { figmaNodeId: '1:2', figmaFileKey: FILE, parts: [{ key: 'p1', elementSelector: '#buy' }, { key: 'p2', elementSelector: '#buy2' }], elementSelector: '#buy', properties: [] } },
+    { actionType: 'visual-check', inputType: 'figma-comparison', visualCheckData: { figmaNodeId: '1:2', figmaFileKey: FILE, elementSelector: '#logo', compareThings: ['width', 'height'], properties: [] } },
+  ]);
+  assert.equal((await api(`/sessions/${id}`, { token: member.token })).data.session.design_compare, null);
+  for (const bad of [[], ['shadow'], 'color', {}]) assert.equal((await api(`/sessions/${id}`, { method: 'PATCH', token: member.token, body: { design_compare: bad } })).status, 400, JSON.stringify(bad));
+  assert.equal((await api(`/sessions/${id}`, { method: 'PATCH', token: viewer.token, body: { design_compare: ['color'] } })).status, 403);
+  const saved = await api(`/sessions/${id}`, { method: 'PATCH', token: member.token, body: { design_compare: ['gap', 'fontSize', 'color', 'nonsense'] } });
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual(saved.data.session.design_compare, ['color', 'fontSize', 'gap']);
+  assert.deepEqual((await api(`/sessions/${id}`, { token: member.token })).data.session.design_compare, ['color', 'fontSize', 'gap']);
+
+  // A recorder from before 1.0.40 would compare one part with a file the project no longer
+  // has: it is told to update instead of being handed the steps.
+  const tooOld = await browserRun(member.token, id, { recorder: '1.0.39' });
+  assert.deepEqual([tooOld.status, tooOld.data.code, tooOld.data.needs], [409, 'RECORDER_TOO_OLD', '1.0.40'], tooOld.text);
+  const run = await browserRun(member.token, id, { recorder: '1.0.40' });
+  assert.equal(run.status, 201, run.text);
+  const [first, second] = run.data.job.actions.filter(a => a.action_type === 'visual-check').map(a => a.visual_check_data);
+  assert.deepEqual([first.compareThings, first.compareChoice], [['color', 'fontSize', 'gap'], 'test']);
+  assert.equal(first.parts.length, 2);
+  assert.deepEqual([second.compareThings, second.compareChoice], [['width', 'height'], 'design']);
+  noToken(run.text);
+
+  // Back to the standard set.
+  const cleared = await api(`/sessions/${id}`, { method: 'PATCH', token: member.token, body: { design_compare: null } });
+  assert.equal(cleared.data.session.design_compare, null);
+  const again = await browserRun(member.token, id, { recorder: '1.0.40' });
+  assert.equal(again.data.job.actions.find(a => a.action_type === 'visual-check').visual_check_data.compareChoice, 'default');
+});
+
+test('Figma: the token can be removed by any member, not by a viewer or a key', async () => {
+  assert.equal((await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: viewer.token })).status, 403);
+  assert.equal((await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: keyToken })).status, 403);
+  const r = await api(`/projects/${project.id}/figma/token`, { method: 'DELETE', token: member.token });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.data.project.figma, { configured: false, fileKey: FILE, tokenSaved: false, tokenLast4: null, tokenSavedAt: null });
+  assert.deepEqual(r.data.project.figma, { configured: false, fileKey: null, tokenSaved: false, tokenLast4: null, tokenSavedAt: null });
   const { rows: [row] } = await query('SELECT figma_token, figma_token_encrypted, figma_token_last4 FROM projects WHERE id = $1', [project.id]);
   assert.deepEqual(row, { figma_token: null, figma_token_encrypted: null, figma_token_last4: null });
-  const proxy = await api(`/projects/${project.id}/figma/nodes/1:2`, { token: member.token });
-  assert.equal(proxy.status, 400);
+  const proxy = await api(`/projects/${project.id}/figma/nodes/1:2?file=${FILE}`, { token: member.token });
+  assert.equal(proxy.status, 400); assert.equal(proxy.data.code, 'FIGMA_NOT_CONFIGURED');
   const { rows } = await query(`SELECT details->>'access' AS access FROM audit_events WHERE org_id = $1 AND action = 'project.figma_changed' ORDER BY id`, [owner.org.id]);
-  assert.deepEqual(rows.map(x => x.access), ['saved', 'removed']);
+  assert.deepEqual(rows.map(x => x.access), ['saved', 'saved', 'saved', 'removed']);
 });

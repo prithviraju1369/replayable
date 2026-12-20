@@ -10,7 +10,10 @@ const SPACING_TIMEOUT_MS = 15000;
 // Mirrors selectors/shadowQuery.js textSample in the extension: same slice on both ends
 // so the comparison is exact.
 export const TEXT_SAMPLE_LENGTH = 80;
-export function textSample(text) { return String(text || '').replace(/\s+/g, ' ').trim().slice(0, TEXT_SAMPLE_LENGTH); }
+// The cut can end on a space: taken off, so that a sample of a sample is the same sample.
+// (It was not, and a check whose text had a space at the 80th place failed with "found
+// something other than what was recorded" on the very element that was recorded.)
+export function textSample(text) { return String(text || '').replace(/\s+/g, ' ').trim().slice(0, TEXT_SAMPLE_LENGTH).trimEnd(); }
 
 // Which selectors one end replays with: the chain the recorder stored (element1Selectors),
 // or the single selector of a check added from the dashboard or recorded before chains

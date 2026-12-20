@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareProperties, compareProperty, parseCssColor, IGNORED_FOR_SCORE, TOLERANCES, COLOR_TOLERANCE, PROPERTY_GROUPS, GROUP_IDS, DEFAULT_GROUPS, groupOf, normalizeGroups } from './comparisonService.js';
+import { compareProperties, compareProperty, parseCssColor, IGNORED_FOR_SCORE, TOLERANCES, COLOR_TOLERANCE, PROPERTY_GROUPS, GROUP_IDS, DEFAULT_GROUPS, groupOf, normalizeGroups, COMPARE_THINGS, THING_IDS, DEFAULT_THINGS, thingOf, thingsOfGroups, normalizeThings } from './comparisonService.js';
 import { extractStyles } from './figmaService.js';
 
 // PINNED: the extension's src/inspector/PropertyComparator.test.js asserts the very same
@@ -100,7 +100,7 @@ test('compareProperties: runner result shape, borders and radii compared, score 
   ]);
   assert.deepEqual(r.scoredProperties, ['gap', 'backgroundColor', 'borderWidth', 'borderColor', 'borderRadius', 'opacity']);
   assert.equal(r.matchScore, 83.33); assert.equal(r.passed, false);
-  assert.deepEqual(Object.keys(r), ['matchScore', 'mismatches', 'propertiesCompared', 'scoredProperties', 'informationalProperties', 'passed']);
+  assert.deepEqual(Object.keys(r), ['matchScore', 'mismatches', 'propertiesCompared', 'scoredProperties', 'informationalProperties', 'rows', 'passed']);
   assert.equal(compareProperties(figma, { ...web, borderWidth: 2 }).passed, true, 'an informational width difference does not fail the check');
   // a design that leaves line height to the font vs CSS normal: not compared at all
   const auto = extractStyles({ type: 'TEXT', style: { fontSize: 16, lineHeightPx: 19, lineHeightUnit: 'INTRINSIC_%' } });
@@ -143,7 +143,7 @@ test('without a choice a check is exactly what it was: everything compared, layo
   assert.deepEqual(before.mismatches.map(m => [m.property, m.ignored]), [['width', true], ['paddingLeft', true]]);
   assert.deepEqual(before.scoredProperties, ['gap', 'backgroundColor', 'borderWidth', 'borderColor', 'borderRadius', 'opacity']);
   assert.deepEqual(before.informationalProperties, ['width', 'height', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom']);
-  for (const key of ['groupsCompared', 'groupsSkipped', 'skippedProperties']) assert.equal(key in before, false, key);
+  for (const key of ['groupsCompared', 'groupsSkipped', 'skippedProperties', 'thingsCompared']) assert.equal(key in before, false, key);
   assert.deepEqual(compareProperties(BUTTON(), WEB, { groups: null }), compareProperties(BUTTON(), WEB));
   assert.deepEqual(compareProperties(BUTTON(), WEB, { groups: [] }), compareProperties(BUTTON(), WEB));
 });
@@ -173,4 +173,27 @@ test('a chosen layout group counts toward the verdict (choosing size means check
   const spacing = compareProperties(BUTTON(), wide, { groups: ['spacing'] });
   assert.deepEqual(spacing.mismatches.map(m => m.property), ['paddingLeft']);
   assert.deepEqual(spacing.scoredProperties, ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'gap']);
+});
+
+test('things are pinned (must equal the extension\'s PropertyComparator): 19, each property in one thing, in the groups\' order', () => {
+  assert.deepEqual(THING_IDS, ['color', 'backgroundColor', 'opacity', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'fontStyle', 'textAlign', 'textDecoration', 'textTransform', 'borderRadius', 'borderWidth', 'borderColor', 'width', 'height', 'padding', 'gap']);
+  const all = THING_IDS.flatMap(t => COMPARE_THINGS[t]);
+  assert.equal(new Set(all).size, all.length);
+  for (const p of all) assert.ok(groupOf(p), p);
+  assert.equal(thingOf('borderTopLeftRadius'), 'borderRadius'); assert.equal(thingOf('paddingTop'), 'padding'); assert.equal(thingOf('marginTop'), null);
+  assert.deepEqual(DEFAULT_THINGS, THING_IDS.slice(0, 15));
+  assert.deepEqual(thingsOfGroups(['size', 'spacing']), ['width', 'height', 'padding', 'gap']);
+  assert.equal(normalizeThings(null), null); assert.equal(normalizeThings([]), null); assert.equal(normalizeThings(['nope']), null);
+  assert.deepEqual(normalizeThings(['gap', 'color', 'nope']), ['color', 'gap']);
+});
+
+test('ticked things: only their properties are compared, all of them count, and every compared property has a row', () => {
+  const wrong = { ...WEB, backgroundColor: { r: 0, g: 0, b: 1, a: 1 }, paddingLeft: 40 };
+  const radiusOnly = compareProperties(BUTTON(), wrong, { things: ['borderRadius'] });
+  assert.equal(radiusOnly.passed, true); assert.deepEqual(radiusOnly.propertiesCompared, ['borderRadius']); assert.deepEqual(radiusOnly.thingsCompared, ['borderRadius']);
+  assert.deepEqual(radiusOnly.rows, [{ property: 'borderRadius', expected: '6', actual: '6', match: true }]);
+  const withPadding = compareProperties(BUTTON(), wrong, { things: ['padding', 'backgroundColor'], groups: ['border'] });
+  assert.equal(withPadding.passed, false, 'things win over groups, and a ticked layout thing counts');
+  assert.deepEqual(withPadding.mismatches.map(m => [m.property, m.ignored]), [['paddingLeft', false], ['backgroundColor', false]]);
+  assert.equal(withPadding.rows.length, 5); assert.equal('groupsCompared' in withPadding, false);
 });

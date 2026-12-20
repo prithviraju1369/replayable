@@ -22,6 +22,7 @@ import { StepDetail } from '../components/runResults/StepDetail';
 import type { MadeValues } from '../lib/madeValues';
 import { ScreenshotViewer } from '../components/runResults/ScreenshotViewer';
 import { VisualGroups } from '../components/runResults/VisualGroups';
+import { DesignReportSummary } from '../components/runResults/DesignReport';
 import { locatorSummary, locatorPosition } from '../lib/locatorLog';
 import { useAuth } from '../context/AuthContext';
 import { browserOfRun } from '../lib/browserNames';
@@ -517,6 +518,9 @@ export function RunResults() {
 
       {/* What happened, in a few sentences, and a chat about it (services/runAiService.js). */}
       {finished && <div className="mt-5"><RunAiPanel runId={runId!} finished={finished} status={runStatus} /></div>}
+
+      {/* What the run's design checks found, with a way to the first design that differs. */}
+      <div className="mt-5 empty:hidden"><DesignReportSummary results={results} onSelect={seq => { setTab('all'); select(seq, { reveal: true }); }} /></div>
 
       {/* Views of the run */}
       <div className="mt-6 flex items-end gap-x-6 border-b border-line overflow-x-auto no-print" role="tablist" aria-label="Run results" onKeyDown={onTabKey}>

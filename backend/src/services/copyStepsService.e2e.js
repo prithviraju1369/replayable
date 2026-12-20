@@ -160,6 +160,11 @@ test('copySteps: design and spacing checks are copied like any step, so a duplic
   assert.deepEqual(copied[2].visual_check_data, { figmaNodeId: 'node-1', label: 'Header' });
   assert.deepEqual(copied[3].visual_check_data, { element1Selector: '#a', element2Selector: '#b', gap: 12 });
   assert.deepEqual([copied[2].source_action_id, copied[3].source_action_id], [vc.id, sp.id]);
+  // What the test's design checks compare goes with a new test made of its steps.
+  assert.equal((await query('SELECT design_compare FROM sessions WHERE id = $1', [made.session.id])).rows[0].design_compare, null);
+  await query(`UPDATE sessions SET design_compare = '["color","gap"]'::jsonb WHERE id = $1`, [sourceId]);
+  const chosen = await copySteps(sourceId, all.map(a => a.id), { mode: 'new', projectId, title: 'Copy Test (copy 2)' });
+  assert.deepEqual((await query('SELECT design_compare FROM sessions WHERE id = $1', [chosen.session.id])).rows[0].design_compare, ['color', 'gap']);
   // A step of another test is still refused.
   const otherId = await seedCompletedSession(projectId, [{ type: 'click' }]);
   const [foreign] = await loadActions(otherId);

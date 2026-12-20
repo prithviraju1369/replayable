@@ -1,29 +1,94 @@
-async function fetchWithRetry(url, options, retries = 3) {
-  for (let i = 0; i < retries; i++) {
-    const response = await fetch(url, options);
-    if (response.ok) return response;
-    if (response.status === 429) {
-      // Rate limited — wait and retry
-      const wait = Math.pow(2, i) * 1000;
-      await new Promise(r => setTimeout(r, wait));
-      continue;
+// Reading a design from Figma during a run.
+//
+// A check names its own Figma file (`visual_check_data.figmaFileKey`: the link the person
+// pasted in the recorder); the token is the project's and comes with the job. One reader per
+// run: the designs of one file are read in ONE request, once, however many checks use them
+// (a request per check ran into Figma's limit on a test with a dozen checks).
+
+// FIGMA_API_URL exists for tests and local stand-ins; Figma's own address otherwise.
+export function figmaApiBase(env = process.env) {
+  return String(env.FIGMA_API_URL || 'https://api.figma.com').replace(/\/+$/, '');
+}
+
+// Why a design could not be read, in words for the run's report. `code`: 'limit' | 'refused'
+// | 'no-file' | 'no-design' | 'unreachable'.
+export class FigmaReadError extends Error {
+  constructor(code, message) { super(message); this.name = 'FigmaReadError'; this.code = code; }
+}
+
+const normalId = (id) => String(id || '').trim().replace(/-/g, ':');
+const MAX_WAIT_MS = 20_000, TRIES = 3, PER_REQUEST = 40;
+
+async function get(url, token, { fetchImpl, sleep }) {
+  for (let i = 0; ; i++) {
+    let res;
+    try { res = await fetchImpl(url, { headers: { 'X-Figma-Token': token }, signal: AbortSignal.timeout(30_000) }); }
+    catch { throw new FigmaReadError('unreachable', 'Figma could not be reached, so nothing was compared. Run the test again.'); }
+    if (res.ok) return res.json();
+    if (res.status === 429) {
+      // Figma says how long to wait. A short wait is worth it; a long one is said instead.
+      const after = Number(res.headers?.get?.('retry-after'));
+      const wait = Number.isFinite(after) && after > 0 ? after * 1000 : 2 ** i * 1000;
+      if (i < TRIES - 1 && wait <= MAX_WAIT_MS) { await sleep(wait); continue; }
+      throw new FigmaReadError('limit', `Figma is limiting how often this token may read designs${Number.isFinite(after) && after > 60 ? ` (it asks to wait ${Math.ceil(after / 60)} minutes)` : ''}, so nothing was compared. Run the test again later.`);
     }
-    if (i === retries - 1) throw new Error(`Figma API error: ${response.status}`);
+    if (res.status === 401 || res.status === 403) throw new FigmaReadError('refused', 'Figma refused the project\'s token for this design\'s file, so nothing was compared. The token may have expired, or its owner cannot open the file. Save a new token on the project (Projects, Figma).');
+    if (res.status === 404) throw new FigmaReadError('no-file', 'Figma has no file at this design\'s link for the project\'s token, so nothing was compared. The file may have been deleted, or the token\'s owner cannot open it.');
+    if (i < TRIES - 1 && res.status >= 500) { await sleep(2 ** i * 500); continue; }
+    throw new FigmaReadError('unreachable', `Figma answered ${res.status}, so nothing was compared. Run the test again.`);
   }
 }
 
-export async function fetchFigmaNodeProperties(token, fileKey, nodeId) {
-  const response = await fetchWithRetry(
-    `https://api.figma.com/v1/files/${fileKey}/nodes?ids=${encodeURIComponent(nodeId)}`,
-    { headers: { 'X-Figma-Token': token } }
-  );
+// → { prime(fileKey, nodeIds), node(fileKey, nodeId), styles(fileKey, nodeId), requests }
+// `prime` says which designs of a file the run will need, so that the first read brings
+// them all. Nothing is fetched until a check asks.
+export function createFigmaReader({ token, fetchImpl = fetch, sleep = (ms) => new Promise(r => setTimeout(r, ms)), env = process.env } = {}) {
+  const wanted = new Map();   // fileKey → Set of node ids still to read
+  const got = new Map();      // fileKey → Map(node id → node | null)
+  const reading = new Map();  // fileKey → the read in flight
+  const reader = { requests: 0 };
 
-  const data = await response.json();
-  const normalizedId = nodeId.replace('-', ':');
-  const node = data.nodes[normalizedId]?.document;
-  if (!node) throw new Error(`The Figma layer ${nodeId} was not found in the file`);
+  reader.prime = (fileKey, nodeIds) => {
+    if (!fileKey) return;
+    if (!wanted.has(fileKey)) wanted.set(fileKey, new Set());
+    for (const id of nodeIds || []) if (id) wanted.get(fileKey).add(normalId(id));
+  };
 
-  return extractStyles(node);
+  async function read(fileKey) {
+    const have = got.get(fileKey) || new Map();
+    got.set(fileKey, have);
+    const ids = [...(wanted.get(fileKey) || [])].filter(id => !have.has(id));
+    for (let i = 0; i < ids.length; i += PER_REQUEST) {
+      const part = ids.slice(i, i + PER_REQUEST);
+      reader.requests++;
+      const data = await get(`${figmaApiBase(env)}/v1/files/${encodeURIComponent(fileKey)}/nodes?ids=${encodeURIComponent(part.join(','))}`, token, { fetchImpl, sleep });
+      for (const id of part) have.set(id, data?.nodes?.[id]?.document || null);
+    }
+  }
+
+  reader.node = async (fileKey, nodeId) => {
+    const id = normalId(nodeId);
+    if (!token) throw new FigmaReadError('refused', 'This project has no Figma token. Any member can save one in the project’s settings (Projects, Settings, “Design checks”); until then a run compares nothing with Figma.');
+    if (!fileKey || !id) throw new FigmaReadError('no-design', 'This check does not say which Figma design to compare with. Add it again in the recorder.');
+    reader.prime(fileKey, [id]);
+    if (!got.get(fileKey)?.has(id)) {
+      // One read at a time per file: checks that arrive together share it.
+      const going = (reading.get(fileKey) || Promise.resolve()).catch(() => {}).then(() => read(fileKey));
+      reading.set(fileKey, going);
+      await going;
+    }
+    const node = got.get(fileKey)?.get(id);
+    if (!node) throw new FigmaReadError('no-design', 'This design is no longer in its Figma file (deleted, or moved to another file), so nothing was compared. Pick the design again in the recorder.');
+    return node;
+  };
+
+  reader.styles = async (fileKey, nodeId) => extractStyles(await reader.node(fileKey, nodeId));
+  return reader;
+}
+
+// One design, read on its own (a caller without a run's reader).
+export async function fetchFigmaNodeProperties(token, fileKey, nodeId, opts = {}) {
+  return createFigmaReader({ token, ...opts }).styles(fileKey, nodeId);
 }
 
 // ── shared core (keep identical in both repos) ──────────────────────────────────────────

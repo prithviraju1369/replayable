@@ -3,7 +3,7 @@ import { withHandoverApp, withGroupApp, settleAfter } from './runOrderService.js
 import { sanitizeFrameChain } from '../lib/frameChain.js';
 import { pageAddress } from '../lib/pageAddress.js';
 import { query } from '../db/connection.js';
-import { withoutStepToken, stepsWithoutTokens } from '../lib/figma.js';
+import { withoutStepToken, stepsWithoutTokens, withDesignChoice, withCheckFile } from '../lib/figma.js';
 import { neededApp, neededAppFor, tooOldFor } from '../lib/stepVersions.js';
 import { keptFailWhen } from '../lib/failWhen.js';
 import { isOutdatedEngineFailure, outdatedEngineMessage } from '../lib/outdatedEngine.js';
@@ -118,8 +118,12 @@ export async function dispatchRun(run, actions, figmaConfig, basicAuth, variable
   // runs another test's steps it is the setting of the test being run, for all of them: the steps
   // are one flat list by now (lib/includedTests.js). Handed to the engine only when a box is ticked,
   // so the job of every test of today is what it was.
-  const { rows: [own] } = await query('SELECT s.fail_when FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1', [run.id]);
+  const { rows: [own] } = await query('SELECT s.fail_when, s.design_compare FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1', [run.id]);
   const failWhen = keptFailWhen(own?.fail_when);
+  // What each design check compares is written into it here (its own choice, else this
+  // test's "What this test compares"), and the token travels with the file older engines need.
+  actions = withDesignChoice(actions, own?.design_compare);
+  figmaConfig = withCheckFile(figmaConfig, actions);
   if ((process.env.EXECUTION_MODE || 'queue') === 'push') {
     return queueRunToRunner(run, actions, figmaConfig, basicAuth, variables, requestHeaders, proxy, browserSettings, failWhen);
   }

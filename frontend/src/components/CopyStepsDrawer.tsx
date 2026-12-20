@@ -163,7 +163,7 @@ export function CopyStepsDrawer({ sessionId, sessionTitle, actions, onClose, onC
         </div>
 
         <div className="px-6 py-4 border-t space-y-3">
-          {actions.some(a => selected.has(a.id) && a.action_type === 'visual-check') && <p className="text-xs text-muted" data-testid="copy-design-note">A design check uses the Figma connection of the project it is in: copied into another project, it needs Figma connected there.</p>}
+          {actions.some(a => selected.has(a.id) && a.action_type === 'visual-check') && <p className="text-xs text-muted" data-testid="copy-design-note">A design check is read with the Figma token of the project it is in: copied into another project, that project needs a Figma token.</p>}
           <div className="flex gap-2">
             <button
               onClick={() => setMode('new')}

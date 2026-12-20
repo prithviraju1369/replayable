@@ -490,8 +490,9 @@ export async function generateSessionsFromDataset(templateSessionId, datasetId, 
       // A copy keeps the test's "Fail a step when the page…" (lib/failWhen.js) and how many times a
       // failed run of it is tried again (lib/runRetry.js): a copy is as steady as the test it is made of.
       // …and the screen size it was recorded at, so each copy runs on the same screen.
-      `INSERT INTO sessions (project_id, title, status, dataset_row_id, default_environment_id, tags, meta, fail_when, retries, viewport)
-       VALUES ($1, $2, 'completed', $3, $4, '{}', $5::jsonb, $6::jsonb, $7, (SELECT viewport FROM sessions WHERE id = $8))
+      // …and what its design checks compare.
+      `INSERT INTO sessions (project_id, title, status, dataset_row_id, default_environment_id, tags, meta, fail_when, retries, viewport, design_compare)
+       VALUES ($1, $2, 'completed', $3, $4, '{}', $5::jsonb, $6::jsonb, $7, (SELECT viewport FROM sessions WHERE id = $8), (SELECT design_compare FROM sessions WHERE id = $8))
        RETURNING id, project_id, title, status, dataset_row_id, default_environment_id, created_at`,
       [projectId, `${template.title} — ${dr.identifier}`, dr.id, environmentId || null, JSON.stringify({ copiedFrom: template.id }), keptFailWhen(template.fail_when) ? JSON.stringify(keptFailWhen(template.fail_when)) : null, retriesOf(template.retries) || 0, templateSessionId]
     );

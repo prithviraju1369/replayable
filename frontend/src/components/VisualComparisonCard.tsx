@@ -3,6 +3,7 @@ import type { RunResult } from '../types';
 import { screenshotRef } from '../lib/screenshots';
 import { tokens } from '../design/tokens';
 import { ComparedGroupsNote } from './CheckOptions';
+import { DesignReportCard } from './runResults/DesignReport';
 
 function getScreenshotUrl(result: RunResult) {
   return screenshotRef(result)?.src ?? null;
@@ -49,7 +50,12 @@ function PropertyRow({ prop, expected, actual, diff, ignored }: { prop: string; 
   );
 }
 
+// A design check's result: the design report for a result with `kind: 'design'`, today's card for the older ones.
 export function VisualComparisonCard({ result }: { result: RunResult }) {
+  return result.visual_comparison?.kind === 'design' ? <DesignReportCard result={result} /> : <ComparisonCardOf result={result} />;
+}
+
+function ComparisonCardOf({ result }: { result: RunResult }) {
   const vc = result.visual_comparison;
   const vcd = result.visual_check_data;
   const [imgOpen, setImgOpen] = useState(false);

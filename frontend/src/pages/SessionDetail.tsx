@@ -45,8 +45,10 @@ import { recordedChoice, deviceChoice } from '../lib/screenWords';
 import { RanOnBadge } from '../components/RanOnBadge';
 import type { Run } from '../types';
 import type { Session, Action, SpacingCheckData } from '../types';
-import { CompareGroupsEditor, PaddingSidesEditor } from '../components/CheckOptions';
-import { isPaddingCheck, type DesignGroup } from '../lib/checkOptions';
+import { PaddingSidesEditor } from '../components/CheckOptions';
+import { isPaddingCheck } from '../lib/checkOptions';
+import { DesignChecksPanel } from '../components/designChecks/DesignChecksPanel';
+import { designStepLabel } from '../lib/designThings';
 import { Play, Download, Pencil, Check, X, Shield, Trash2, Plus, Eye, Ruler, Scissors, Database, ArrowRight, ChevronDown, ChevronRight, Globe, Layers, GripVertical, AlertTriangle, Copy, Flag, Sparkles, ArrowUp, ArrowDown, Braces, FileJson, FileSpreadsheet, Settings2, ListOrdered, Monitor, CircleCheck, CircleAlert, CircleX, CircleDashed, Tag, KeyRound, ClipboardPaste, History, CircleDot, ScanEye, MoreHorizontal, Keyboard, TextCursorInput, RotateCcw, RefreshCw, Scale, Bug, Equal, CopyPlus, Undo2 } from 'lucide-react';
 import { CopyStepsDrawer } from '../components/CopyStepsDrawer';
 import { TestLinksPanel } from '../components/TestLinksPanel';
@@ -195,7 +197,18 @@ const BUILT_IN_ENGINES: LocalEngine[] = [
   { id: 'webkit', label: BROWSER_NAMES.webkit, cdp: false },
 ];
 
-function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnvironmentId, recordedSize = null, browserRun = null, onRun, onCancel }: { sessionId: string; projectId: string; browserRun?: import('../types').BrowserRunAccess | null; firstUrl?: string | null; defaultEnvironmentId?: string | null; recordedSize?: { width: number; height: number } | null; onRun: (opts: any) => void; onCancel: () => void }) {
+// The narrowest width a "Make the window W × H" step asks for, when a real browser window cannot
+// be that narrow (Chrome stops near 500): the run dialog says so for a run in this browser.
+function narrowestWindow(actions: Array<{ action_type: string; value?: string | null; disabled?: boolean }>): number | null {
+  let least: number | null = null;
+  for (const a of actions || []) {
+    if (a.action_type !== 'browser' || a.disabled) continue;
+    try { const v = JSON.parse(a.value || '{}'); if (v?.do === 'windowSize' && Number(v.width) > 0 && Number(v.width) < 500) least = least == null ? Number(v.width) : Math.min(least, Number(v.width)); } catch { /* not a size step */ }
+  }
+  return least;
+}
+
+function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnvironmentId, recordedSize = null, browserRun = null, narrowWindow = null, onRun, onCancel }: { sessionId: string; projectId: string; /** The narrowest width a step of the test makes the window, when under what a browser window can be. */ narrowWindow?: number | null; browserRun?: import('../types').BrowserRunAccess | null; firstUrl?: string | null; defaultEnvironmentId?: string | null; recordedSize?: { width: number; height: number } | null; onRun: (opts: any) => void; onCancel: () => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [environments, setEnvironments] = useState<{ id: string; name: string }[]>([]);
@@ -420,15 +433,20 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                   disabled={execution === 'browser'}
                   title={execution === 'browser' ? 'A run in this browser uses your real window; pick your computer or the cloud to emulate a device' : 'Replays the same steps as that device, or at that screen size'}
                   onChange={e => setDevice(e.target.value)} className="w-full">
-                  {recordedSize && <option value="">{recordedChoice(recordedSize)}</option>}
-                  {(['desktop', 'phone', 'tablet'] as const).map(kind => (
+                  {execution === 'browser' && <option value="desktop">Your browser’s own window</option>}
+                  {execution !== 'browser' && recordedSize && <option value="">{recordedChoice(recordedSize)}</option>}
+                  {execution !== 'browser' && (['desktop', 'phone', 'tablet'] as const).map(kind => (
                     <optgroup key={kind} label={kind === 'desktop' ? 'Desktop' : kind === 'phone' ? 'Phones' : 'Tablets'}>
                       {devices.filter(d => d.kind === kind).map(d => (
-                        <option key={d.id} value={d.id} disabled={mobileBlocked && !!d.playwright && execution !== 'browser'}>{deviceChoice(d)}</option>
+                        <option key={d.id} value={d.id} disabled={mobileBlocked && !!d.playwright}>{deviceChoice(d)}</option>
                       ))}
                     </optgroup>
                   ))}
                 </Select>
+                {/* Said before the run starts (both reviews of 2026-12-21: a phone-size step cannot be done in a real Chrome window). */}
+                {execution === 'browser' && narrowWindow != null && (
+                  <p className="mt-1 text-xs text-warning-fg" data-testid="run-narrow-note">This test makes the window {narrowWindow} wide. A browser window cannot be that narrow, so in this browser the design checks after that step are not compared. A computer with the Replayable app, or the cloud, runs it at the exact size.</p>
+                )}
               </div>
               {dataForRun.length > 0 && execution !== 'browser' && (
                 <fieldset className="order-2 sm:col-span-2 text-xs" data-testid="run-data">
@@ -593,7 +611,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   );
 }
 
-function AddVisualCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: string; onAdded: () => void; onCancel: () => void }) {
+function AddVisualCheckDialog({ sessionId, projectId, onAdded, onCancel }: { sessionId: string; projectId?: string; onAdded: () => void; onCancel: () => void }) {
   const [figmaUrl, setFigmaUrl] = useState('');
   const [selector, setSelector] = useState('');
   const [saving, setSaving] = useState(false);
@@ -603,8 +621,8 @@ function AddVisualCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: str
     e.preventDefault();
     setError('');
     if (!figmaUrl.trim() || !selector.trim()) return;
-    if (!figmaUrl.match(/figma\.com\/(?:design|file)\//)) { setError('Invalid Figma URL. Expected: https://www.figma.com/design/FILE_KEY/...?node-id=...'); return; }
-    if (!figmaUrl.match(/node-id=/)) { setError('Figma URL must contain a node-id parameter'); return; }
+    if (!figmaUrl.match(/figma\.com\/(?:design|file)\//)) { setError('This is not a Figma link. In Figma: right-click the frame, Copy link.'); return; }
+    if (!figmaUrl.match(/node-id=/)) { setError('The link must be to one frame (it has node-id in it). In Figma: right-click the frame, Copy link.'); return; }
     setSaving(true);
     try {
       await addVisualCheck(sessionId, { figmaUrl: figmaUrl.trim(), elementSelector: selector.trim() });
@@ -623,19 +641,19 @@ function AddVisualCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: str
           <h3 className="text-lg font-semibold text-brand-700 flex items-center gap-2">
             <Eye className="w-5 h-5 text-brand-700" /> Add design check (Figma)
           </h3>
-          <p className="text-sm text-brand-700 mt-1">Add a Figma node comparison to this test</p>
+          <p className="text-sm text-brand-700 mt-1">Compare one part of the page with its Figma design</p>
         </div>
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-3">
           {error && <div className="bg-danger-bg border border-danger-border text-danger-fg text-sm rounded-lg px-4 py-2">{error}</div>}
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Figma URL</label>
+            <label className="block text-xs font-medium text-muted mb-1">Figma link to the design</label>
             <input value={figmaUrl} onChange={e => setFigmaUrl(e.target.value)} required
               placeholder="https://www.figma.com/design/FILE_KEY/...?node-id=408-15505"
               className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
           </div>
-          <p className="text-xs text-subtle">The design is read with this project's Figma token. An owner or admin saves it once on the project's card: <Link to="/projects" className="underline">Projects</Link> → Set up Figma.</p>
+          <p className="text-xs text-subtle">The design is read with this project's Figma token. Any member saves the token once in the project's settings: <Link to={projectId ? `/projects?settings=${projectId}` : '/projects'} className="underline">Projects</Link> → Add a Figma token.</p>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">CSS Selector</label>
+            <label className="block text-xs font-medium text-muted mb-1">The part of the page (CSS selector)</label>
             <input value={selector} onChange={e => setSelector(e.target.value)} required
               placeholder=".header-title, #main-content, div.card > h2"
               className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
@@ -650,54 +668,6 @@ function AddVisualCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: str
           </div>
         </form>
       </div>
-    </div>
-  );
-}
-
-function FigmaNodeCard({ action, onUpdateSelector, onUpdateGroups }: { action: Action; onUpdateSelector: (v: string) => void; onUpdateGroups: (groups: DesignGroup[]) => void }) {
-  const vcd = action.visual_check_data;
-  if (!vcd) return null;
-
-  const nodeId = vcd.figmaNodeId || '';
-  const fileKey = vcd.figmaFileKey || '';
-  const selector = vcd.elementSelector || '';
-  const figmaUrl = fileKey ? `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}` : null;
-
-  return (
-    <div className="bg-brand-50 border border-brand-200 rounded-lg p-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <Eye className="w-4 h-4 text-brand-700 shrink-0" />
-          <span className="text-xs font-semibold text-brand-700 shrink-0">Design check (Figma)</span>
-          {vcd.label && <span className="text-xs text-ink truncate" title={vcd.label}>· {vcd.label}</span>}
-        </div>
-        {figmaUrl && (
-          <a href={figmaUrl} target="_blank" rel="noopener noreferrer"
-            className="text-xs text-brand-700 hover:text-brand-700 underline">
-            Open in Figma
-          </a>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <div>
-          <span className="text-brand-700">Node ID</span>
-          <div className="font-mono text-brand-700 bg-card px-2 py-1 rounded border border-brand-200 mt-0.5">{nodeId || '-'}</div>
-        </div>
-        <div>
-          <span className="text-brand-700">File key</span>
-          <div className="font-mono text-brand-700 bg-card px-2 py-1 rounded border border-brand-200 mt-0.5 truncate">{fileKey || '-'}</div>
-        </div>
-      </div>
-
-      <div className="text-xs">
-        <span className="text-brand-700">Element selector</span>
-        <div className="mt-0.5">
-          <EditableCell value={selector} onSave={onUpdateSelector} mono />
-        </div>
-      </div>
-
-      <CompareGroupsEditor value={vcd.compareGroups} onChange={onUpdateGroups} />
     </div>
   );
 }
@@ -1091,7 +1061,6 @@ export function SessionDetail() {
   const [addStepAfter, setAddStepAfter] = useState<number | null>(null);
   // "Compare it with another value": Add step opened set to a comparison of what that step remembers.
   const [compareFrom, setCompareFrom] = useState<{ names: string[] } | null>(null);
-  const [expandedVisualChecks, setExpandedVisualChecks] = useState<Set<string>>(new Set());
   const [projectEnvironments, setProjectEnvironments] = useState<{ id: string; name: string }[]>([]);
   const [envBindingSaving, setEnvBindingSaving] = useState(false);
   const [showDatasetGen, setShowDatasetGen] = useState(false);
@@ -1175,7 +1144,9 @@ export function SessionDetail() {
   }, [sessionId]);
 
   const [projectName, setProjectName] = useState('');
-  useEffect(() => { if (!session?.project_id) return; let live = true; fetchProjects().then((d: any) => { if (live) setProjectName((d.projects || []).find((x: any) => x.id === session.project_id)?.name || ''); }).catch(() => {}); return () => { live = false; }; }, [session?.project_id]);
+  // Whether the project has a Figma token: null until known (no warning is shown on a guess).
+  const [figmaToken, setFigmaToken] = useState<boolean | null>(null);
+  useEffect(() => { if (!session?.project_id) return; let live = true; fetchProjects().then((d: any) => { if (!live) return; const own = (d.projects || []).find((x: any) => x.id === session.project_id); setProjectName(own?.name || ''); setFigmaToken(own ? !!(own.figma?.configured ?? own.has_figma_token) : null); }).catch(() => {}); return () => { live = false; }; }, [session?.project_id]);
   const [searchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('split') === 'true' && session) {
@@ -1475,17 +1446,27 @@ export function SessionDetail() {
     }
   }
 
-  async function handleUpdateVisualSelector(actionId: string, newSelector: string) {
-    const action = actions.find(a => a.id === actionId);
-    if (!action?.visual_check_data) return;
-    const updatedVcd = { ...action.visual_check_data, elementSelector: newSelector };
+  // A design check's whole data saved at once (a part switched, a tick, the selector): shown at once, put back when the server refuses.
+  async function handleSaveDesignCheck(actionId: string, next: Record<string, unknown>) {
+    const before = actions.find(a => a.id === actionId)?.visual_check_data;
+    if (!before) return;
+    setActions(prev => prev.map(a => a.id === actionId ? { ...a, visual_check_data: next } : a));
     try {
-      const { action: updated } = await updateAction(actionId, { visual_check_data: updatedVcd });
+      const { action: updated } = await updateAction(actionId, { visual_check_data: next });
       setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
-      toast.success(SAVED_TOAST);
-    } catch (err) {
-      toast.error((err as Error).message || 'The check could not be saved');
+    } catch (err: any) {
+      setActions(prev => prev.map(a => a.id === actionId ? { ...a, visual_check_data: before } : a));
+      toast.error(err?.message || 'The design check could not be saved');
     }
+  }
+
+  // What the test compares (null = the standard set): shown at once, put back when the server refuses.
+  async function handleSaveDesignCompare(next: string[] | null) {
+    if (!session) return;
+    const before = session.design_compare ?? null;
+    setSession((prev: any) => prev ? { ...prev, design_compare: next } : prev);
+    try { await patchSession(session.id, { design_compare: next }); }
+    catch (err: any) { setSession((prev: any) => prev ? { ...prev, design_compare: before } : prev); toast.error(err?.message || 'What the test compares could not be saved'); }
   }
 
   // Two checks become one that passes when either of them does.
@@ -1615,14 +1596,6 @@ export function SessionDetail() {
     }
   }
 
-  function toggleVisualExpand(id: string) {
-    setExpandedVisualChecks(prev => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-  }
-
   if (loading) {
     return (
       <div className="space-y-3" aria-busy="true" aria-label="Loading the test">
@@ -1675,9 +1648,9 @@ export function SessionDetail() {
       {showDatasetGen && session && (
         <DatasetRunDialog session={session} actions={functionalActions} environments={projectEnvironments} onClose={() => setShowDatasetGen(false)} />
       )}
-      {showRunConfig && sessionId && <RunConfigDialog sessionId={sessionId} projectId={session.project_id} browserRun={session.browser_run ?? null} recordedSize={session.viewport ?? null} firstUrl={actions.find(a => a.action_type === 'navigate' && a.url)?.url ?? null} defaultEnvironmentId={session.default_environment_id} onRun={handleRun} onCancel={() => setShowRunConfig(false)} />}
+      {showRunConfig && sessionId && <RunConfigDialog sessionId={sessionId} projectId={session.project_id} narrowWindow={narrowestWindow(actions)} browserRun={session.browser_run ?? null} recordedSize={session.viewport ?? null} firstUrl={actions.find(a => a.action_type === 'navigate' && a.url)?.url ?? null} defaultEnvironmentId={session.default_environment_id} onRun={handleRun} onCancel={() => setShowRunConfig(false)} />}
       {showAddVisualCheck && sessionId && (
-        <AddVisualCheckDialog sessionId={sessionId} onAdded={() => { setShowAddVisualCheck(false); reload(); }} onCancel={() => setShowAddVisualCheck(false)} />
+        <AddVisualCheckDialog sessionId={sessionId} projectId={session.project_id} onAdded={() => { setShowAddVisualCheck(false); reload(); }} onCancel={() => setShowAddVisualCheck(false)} />
       )}
       {showAddSpacingCheck && sessionId && (
         <AddSpacingCheckDialog sessionId={sessionId} onAdded={() => { setShowAddSpacingCheck(false); reload(); }} onCancel={() => setShowAddSpacingCheck(false)} />
@@ -1963,12 +1936,12 @@ export function SessionDetail() {
                               <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <Badge tone="neutral" pill>Design check</Badge>
                                 {a.turned_off && <span data-testid="turned-off"><Badge tone="neutral" pill title="This step is turned off: a run leaves it out and says so. Turn it on again in the step's menu.">Turned off</Badge></span>}
-                                {!reorderMode && <a href="#design-checks-title" className="text-xs text-brand-600 hover:underline" onClick={e => { e.preventDefault(); document.getElementById(`design-check-${a.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{a.action_type === 'spacing-check' ? 'Its measurements are under “Design checks”' : 'Its Figma frame is under “Design checks”'}</a>}
+                                {!reorderMode && <a href="#design-checks-title" className="text-xs text-brand-600 hover:underline" onClick={e => { e.preventDefault(); document.getElementById(`design-check-${a.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{a.action_type === 'spacing-check' ? 'Its measurements: “Design checks” ↓' : 'What it compares, and with which parts: “Design checks” ↓'}</a>}
                               </span>
                             </span>
                             {did && did.status !== 'skipped' && (
                               <span className={`shrink-0 inline-flex items-center gap-1 mt-0.5 text-xs ${failed ? 'text-danger-fg' : did.status === 'warned' ? 'text-warning-fg' : 'text-success-fg'}`} title="How this step did in the latest run">
-                                {failed ? <CircleX className="w-3.5 h-3.5" aria-hidden /> : <CircleCheck className="w-3.5 h-3.5" aria-hidden />}<span className="hidden sm:inline">{failed ? 'Failed' : did.status === 'warned' ? 'Warned' : 'Passed'}</span>
+                                {failed ? <CircleX className="w-3.5 h-3.5" aria-hidden /> : <CircleCheck className="w-3.5 h-3.5" aria-hidden />}<span className="hidden sm:inline">{failed ? 'Failed' : did.status === 'warned' ? (a.action_type === 'visual-check' && designStepLabel(lastAnswerOf(a.id))) || 'Warned' : 'Passed'}</span>
                               </span>
                             )}
                             {reorderMode ? (
@@ -2073,7 +2046,7 @@ export function SessionDetail() {
                             </span>
                             {outcome && !failedLast && outcome.status !== 'skipped' && (
                               <span className={`shrink-0 inline-flex items-center gap-1 mt-0.5 text-xs ${outcome.status === 'warned' ? 'text-warning-fg' : 'text-success-fg'}`} title="How this step did in the latest run">
-                                <CircleCheck className="w-3.5 h-3.5" aria-hidden /><span className="hidden sm:inline">{outcome.status === 'warned' ? 'Warned' : 'Passed'}</span>
+                                <CircleCheck className="w-3.5 h-3.5" aria-hidden /><span className="hidden sm:inline">{outcome.status === 'warned' ? (a.action_type === 'visual-check' && designStepLabel(lastAnswerOf(a.id))) || 'Warned' : 'Passed'}</span>
                               </span>
                             )}
                             {!reorderMode && (open ? <ChevronDown className="w-4 h-4 mt-0.5 text-subtle shrink-0" aria-hidden /> : <ChevronRight className="w-4 h-4 mt-0.5 text-subtle shrink-0" aria-hidden />)}
@@ -2422,38 +2395,13 @@ export function SessionDetail() {
               </div>
             ) : (
               <ul className="divide-y divide-line">
-                {visualChecks.map(a => {
-                  const vcd = a.visual_check_data;
-                  const nodeId = vcd?.figmaNodeId || '';
-                  const fileKey = vcd?.figmaFileKey || '';
-                  const selector = vcd?.elementSelector || '';
-                  const isExpanded = expandedVisualChecks.has(a.id);
-                  const figmaUrl = fileKey ? `https://www.figma.com/design/${fileKey}?node-id=${nodeId.replace(/:/g, '-')}` : null;
-                  return (
-                    <li key={a.id} id={`design-check-${a.id}`} className="scroll-mt-24">
-                      <div className="flex items-center gap-3 px-4 py-3 hover:bg-raised/60">
-                        <span className="grid place-items-center w-7 h-7 rounded-md bg-brand-50 text-brand-700 ring-1 ring-brand-100 shrink-0 text-xs font-semibold tabular-nums" title={`Step ${a.sequence}`} aria-label={`Step ${a.sequence}`}>{a.sequence}</span>
-                        <button type="button" onClick={() => toggleVisualExpand(a.id)} aria-expanded={isExpanded} className="min-w-0 flex-1 text-left">
-                          <div className="text-sm text-ink break-words">{plainStep(a)}</div>
-                          {(showTechnical || isExpanded) && (
-                            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted min-w-0">
-                              <span className="font-mono text-brand-700 shrink-0">{nodeId || '?'}</span>
-                              <span className="font-mono truncate">{selector || 'No selector'}</span>
-                            </div>
-                          )}
-                        </button>
-                        {figmaUrl && <a href={figmaUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-brand-600 hover:underline shrink-0">Figma</a>}
-                        <IconButton size="sm" label={isExpanded ? 'Hide details' : 'Show details'} onClick={() => toggleVisualExpand(a.id)}>{isExpanded ? <ChevronDown /> : <ChevronRight />}</IconButton>
-                        <IconButton size="sm" tone="danger" label={`Delete step ${a.sequence}`} onClick={() => handleDeleteAction(a.id)}><Trash2 /></IconButton>
-                      </div>
-                      {isExpanded && (
-                        <div className="px-4 pb-4 sm:pl-14">
-                          <FigmaNodeCard action={a} onUpdateSelector={v => handleUpdateVisualSelector(a.id, v)} onUpdateGroups={groups => handleUpdateCheckData(a.id, { compareGroups: groups })} />
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
+                {visualChecks.length > 0 && (
+                  <li className="px-4 py-4">
+                    <DesignChecksPanel checks={visualChecks} testChoice={session.design_compare} readOnly={!editable} lastAnswerOf={lastAnswerOf} projectId={session.project_id} tokenMissing={figmaToken === false}
+                      onSaveTest={handleSaveDesignCompare} onSaveCheck={handleSaveDesignCheck} onDelete={handleDeleteAction}
+                      selectorEditor={(value, onSave) => <EditableCell value={value} onSave={onSave} mono />} />
+                  </li>
+                )}
                 {spacingChecks.map(a => {
                   const scd = a.visual_check_data as any;
                   return (

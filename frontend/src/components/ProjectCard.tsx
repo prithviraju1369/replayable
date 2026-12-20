@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Trash2, ShieldCheck, X, Plus, Settings2, ChevronRight, Figma } from 'lucide-react';
 import type { Project } from '../types';
 import { formatDate } from '../lib/utils';
@@ -80,14 +80,14 @@ function useDelete(project: Project, onDeleted?: () => void) {
 // The way into a project's settings, with its word next to the icon.
 function SettingsButton({ project, open, onClick }: { project: Project; open: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} aria-expanded={open} aria-label={open ? `Hide settings for ${project.name}` : `Settings for ${project.name}`} title="Rename the project, connect Figma for design checks, or delete it"
+    <button type="button" onClick={onClick} aria-expanded={open} aria-label={open ? `Hide settings for ${project.name}` : `Settings for ${project.name}`} title="Rename the project, add a Figma token for design checks, or delete it"
       className={cx('inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300', open ? 'bg-raised text-ink' : 'text-muted hover:text-ink hover:bg-raised')}>
       <Settings2 className="w-3.5 h-3.5" aria-hidden /> Settings
     </button>
   );
 }
 
-// The project's own settings: its name, request headers, the Figma connection, links, delete.
+// The project's own settings: its name, request headers, the Figma token, links, delete.
 function ProjectSettings({ project, onDeleted }: { project: Project; onDeleted?: () => void }) {
   const handleDelete = useDelete(project, onDeleted);
   const { viewOnly } = useAuth();
@@ -104,7 +104,7 @@ function ProjectSettings({ project, onDeleted }: { project: Project; onDeleted?:
       <p className="text-xs text-subtle" data-testid="request-header-who">Only if your site blocks automated browsers: the person who runs the site gives you a name and a secret value that let your tests in, sent with every visit a run makes. Most projects need none.</p>
       <RunHeaders project={project} />
       <div className="mt-4 text-xs font-medium text-muted">Design checks</div>
-      <p className="text-xs text-subtle mb-1.5">Compare your pages with your Figma design. Connect the Figma file here; the checks themselves are added while recording.</p>
+      <p className="text-xs text-subtle mb-1.5">Compare your pages with your Figma design. Only the Figma token is kept here; the Figma link is pasted in the recorder when a design check is added.</p>
       <ProjectFigma project={project} />
       <div className="mt-4 pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-subtle">Created {formatDate(project.created_at)} · <Link to="/environments" className="hover:text-brand-700">Environments</Link></span>
@@ -125,14 +125,26 @@ function LatestRun({ stats }: { stats: ProjectStats | null | undefined }) {
   );
 }
 
-function figmaConnected(p: Project) { return !!(p.figma?.configured ?? p.figma_file_key); }
+// `/projects?settings=<project id>` opens that project's settings and brings it into view: the
+// recorder and the test page send a person here to save the Figma token (the review of 2026-12-21:
+// nothing said where the token goes).
+function useOpenByLink(project: Project) {
+  const [params] = useSearchParams();
+  const asked = params.get('settings') === project.id;
+  const [open, setOpen] = useState(asked);
+  const ref = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (asked) { setOpen(true); ref.current?.scrollIntoView({ block: 'center' }); } }, [asked]);
+  return { open, setOpen, ref };
+}
+
+function figmaConnected(p: Project) { return !!(p.figma?.configured ?? p.has_figma_token); }
 
 // One row of the projects list.
 export function ProjectRow({ project, stats, onDeleted }: { project: Project; stats?: ProjectStats | null; onDeleted?: () => void }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, ref } = useOpenByLink(project);
   const tests = stats?.sessions.length;
   return (
-    <li className="border-t border-line first:border-t-0">
+    <li ref={ref as any} className="border-t border-line first:border-t-0">
       <div className="group relative grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_7rem_5rem_6rem_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-raised/50">
         <Link to={`/projects/${project.id}/tests`} className="flex items-center gap-3 min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
           <ProjectMark name={project.name} />
@@ -146,7 +158,7 @@ export function ProjectRow({ project, stats, onDeleted }: { project: Project; st
         <div className="hidden md:block text-right text-sm tabular-nums text-ink" title={PASS_RATE_RULE}>{stats?.passRate7 != null ? `${stats.passRate7}%` : <span className="text-subtle">–</span>}</div>
         <div className="hidden md:block text-right text-xs text-muted"><DateTime value={stats?.lastActivity || project.updated_at} /></div>
         <div className="flex items-center gap-1 justify-end">
-          {figmaConnected(project) && <span className="hidden lg:inline-flex text-subtle" title="Figma connected"><Figma className="w-3.5 h-3.5" aria-label="Figma connected" /></span>}
+          {figmaConnected(project) && <span className="hidden lg:inline-flex text-subtle" title="Figma token saved"><Figma className="w-3.5 h-3.5" aria-label="Figma token saved" /></span>}
           <SettingsButton project={project} open={open} onClick={() => setOpen(o => !o)} />
           <Link to={`/projects/${project.id}/tests`} aria-label={`Open ${project.name}`} className="hidden md:grid place-items-center w-7 h-7 rounded-md text-subtle group-hover:text-ink hover:bg-raised"><ChevronRight className="w-4 h-4" /></Link>
         </div>
@@ -161,10 +173,10 @@ export function ProjectRow({ project, stats, onDeleted }: { project: Project; st
 
 // A project as a tile in the grid view.
 export function ProjectCard({ project, stats, onDeleted }: { project: Project; stats?: ProjectStats | null; onDeleted?: () => void }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, ref } = useOpenByLink(project);
   const tests = stats?.sessions.length;
   return (
-    <div className="group bg-card rounded-xl border border-line shadow-sm hover:border-line-strong transition-colors flex flex-col">
+    <div ref={ref as any} className="group bg-card rounded-xl border border-line shadow-sm hover:border-line-strong transition-colors flex flex-col">
       <div className="p-4 flex items-start gap-3">
         <ProjectMark name={project.name} size="lg" />
         <Link to={`/projects/${project.id}/tests`} className="min-w-0 flex-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
@@ -189,8 +201,8 @@ export function ProjectCard({ project, stats, onDeleted }: { project: Project; s
       <div className="px-4 pb-3 flex items-center gap-3 text-xs">
         <Link to={`/projects/${project.id}/tests`} className="font-medium text-brand-700 hover:underline">Tests</Link>
         <Link to={`/projects/${project.id}/runs`} className="font-medium text-brand-700 hover:underline">Runs</Link>
-        {figmaConnected(project) ? <span className="ml-auto inline-flex items-center gap-1 text-subtle"><Figma className="w-3 h-3" /> Figma connected</span>
-          : <button onClick={() => setOpen(true)} className="ml-auto inline-flex items-center gap-1 text-subtle hover:text-brand-700"><Figma className="w-3 h-3" /> Set up Figma</button>}
+        {figmaConnected(project) ? <span className="ml-auto inline-flex items-center gap-1 text-subtle"><Figma className="w-3 h-3" /> Figma token saved</span>
+          : <button onClick={() => setOpen(true)} className="ml-auto inline-flex items-center gap-1 text-subtle hover:text-brand-700"><Figma className="w-3 h-3" /> Add a Figma token</button>}
       </div>
       {open && <div className="px-4 pb-4 pt-3 border-t border-line bg-raised/30 rounded-b-xl qa-fade-up"><ProjectSettings project={project} onDeleted={onDeleted} /></div>}
     </div>

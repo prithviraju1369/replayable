@@ -57,8 +57,8 @@ export async function splitSession(sessionId, cutPoints, childTitles = [], targe
       // tried again, and the screen size the test was recorded at, as a copy does (copyStepsService), so a part
       // runs as the whole did.
       const { rows: [child] } = await client.query(
-        `INSERT INTO sessions (project_id, title, status, completed_at, fail_when, retries, viewport)
-         VALUES ($1, $2, 'completed', NOW(), (SELECT fail_when FROM sessions WHERE id = $3), COALESCE((SELECT retries FROM sessions WHERE id = $3), 0), (SELECT viewport FROM sessions WHERE id = $3))
+        `INSERT INTO sessions (project_id, title, status, completed_at, fail_when, retries, viewport, design_compare)
+         VALUES ($1, $2, 'completed', NOW(), (SELECT fail_when FROM sessions WHERE id = $3), COALESCE((SELECT retries FROM sessions WHERE id = $3), 0), (SELECT viewport FROM sessions WHERE id = $3), (SELECT design_compare FROM sessions WHERE id = $3))
          RETURNING id, project_id, title, status, created_at, completed_at, viewport`,
         [targetProjectIds[i] || session.project_id, title, session.id]
       );

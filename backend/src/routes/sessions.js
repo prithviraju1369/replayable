@@ -3,6 +3,7 @@ import { markTests } from '../services/codeChecks.js';
 import { testsUsing } from '../services/includedTestsService.js';
 import { retriesOf, MAX_RETRIES } from '../lib/runRetry.js';
 import { failWhenChange, FAIL_WHEN_KEYS } from '../lib/failWhen.js';
+import { cleanThings, THING_IDS } from '../lib/figma.js';
 import * as lookService from '../services/lookService.js';
 import * as audit from '../services/auditService.js';
 import { startedOn } from '../lib/runRoute.js';
@@ -80,7 +81,14 @@ router.patch('/:id', async (req, res) => {
     if (failWhen?.error) return res.status(400).json({ ok: false, error: failWhen.error });
     // `helper`: true makes it a helper test (reused at the start of other tests), false a test again.
     if (req.body.helper !== undefined && typeof req.body.helper !== 'boolean') return res.status(400).json({ ok: false, error: 'helper must be true or false' });
-    const session = await sessionService.patchSession(req.params.id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper: req.body.helper });
+    // `design_compare`: "What this test compares" for its design checks: a list of the things
+    // ticked (lib/figma.js THING_IDS), or null for the standard set (colour, typography, border).
+    let designCompare;
+    if (req.body.design_compare !== undefined) {
+      designCompare = req.body.design_compare === null ? null : cleanThings(req.body.design_compare);
+      if (req.body.design_compare !== null && !designCompare) return res.status(400).json({ ok: false, error: `design_compare is a list with at least one of: ${THING_IDS.join(', ')}; or null for the standard set` });
+    }
+    const session = await sessionService.patchSession(req.params.id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper: req.body.helper, designCompare });
     if (!session) return res.status(404).json({ ok: false, error: 'Session not found' });
     res.json({ ok: true, session });
   } catch (err) {

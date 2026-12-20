@@ -265,6 +265,12 @@ export const turnedOff = (a) => !!a && (a.turned_off === true || a.turnedOff ===
 export const SELECTOR_VARIABLES_APP = '1.1.47';
 export const variableInPlace = (a) => placeNames(a).size > 0;
 
+// 1.1.48: a design check that names its own Figma file and the parts of the page it is shown by
+// (`parts`; runner engine/visualChecker.js). 1.1.47 would compare the first part only, with the
+// file the project once had, and FAIL the test on a difference the new report only says.
+export const DESIGN_PARTS_APP = '1.1.48';
+export const designWithParts = (a) => (a?.action_type ?? a?.actionType) === 'visual-check' && Array.isArray((a.visual_check_data ?? a.visualCheckData)?.parts);
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -297,6 +303,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (needsNewer6(a, type, { failWhen })) take(CODE_APP_6);
     if (turnedOff(a)) take(TURNED_OFF_APP);
     else if (variableInPlace(a)) take(SELECTOR_VARIABLES_APP);
+    if (!turnedOff(a) && designWithParts(a)) take(DESIGN_PARTS_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

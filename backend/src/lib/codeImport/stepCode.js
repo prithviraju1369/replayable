@@ -123,8 +123,12 @@ function pageRuleNever(type, action) {
   const spec = parsed(action?.value);
   return isObject(spec) && (!!spec.part || PAGE_OPS_NEVER.includes(spec.op));
 }
+const isWindowSize = (action) => /"windowSize"/.test(String(action?.value)) && parsed(action.value)?.do === 'windowSize';
 export function browserNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
+  // The size of the window is the one thing of the browser a run there can set (from recorder
+  // 1.0.40: recorderNeeds); cookies, storage, the clock, the location and new tabs it cannot.
+  if (type === 'browser' && isWindowSize(action)) return null;
   if (['browser', 'assert-browser', 'assert-any'].includes(type) || action?.code?.how || action?.code?.status != null || action?.code?.seen === true || pageRuleNever(type, action)) return 'never';
   if (usesCode(action) && !(locatorsOf(action).length && action.code.always === true && !JSON.stringify(action.code.locator).includes('{{'))) return action.code.always === true ? 'never' : 'first';
   if (type === 'assert-element-has' || type === 'assert-list') {
@@ -160,11 +164,17 @@ export const RECORDER_6 = '1.0.32';
 // A value the run picks up on the way, in a selector (selectorVariables.js): an older replay looks for
 // the letters. (Every other variable is put in here, before the recorder gets the steps.)
 export const RECORDER_7 = '1.0.34';
+// "Change the size of the window" (BrowserRunner `browserStep`), and a design check that names
+// its own Figma file and several parts of the page (`parts`): an older replay refuses the first
+// and compares one part with a file the project no longer has.
+export const RECORDER_8 = '1.0.40';
 const laterInPlace = (a, remembered) => [...placeNames(a)].some(n => remembered.has(n));
 export function recorderNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The newest first: the sentence names the recorder that can do the whole step.
   if (turnedOff(action)) return RECORDER_6;
+  if (type === 'browser' && isWindowSize(action)) return RECORDER_8;
+  if (type === 'visual-check' && Array.isArray((action?.visual_check_data ?? action?.visualCheckData)?.parts)) return RECORDER_8;
   // Form fields sent as a form (apiCallSpec.js `bodyAs`).
   if (type === 'api-call' && /"bodyAs"/.test(String(action?.value)) && parsed(action.value)?.bodyAs === 'form') return RECORDER_5;
   // Parts left out of a scan (a11yCheck.js `ignore`): an older replay scans them and fails on them.

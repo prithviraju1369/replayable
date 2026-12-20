@@ -53,6 +53,31 @@ export function normalizeGroups(value) {
   return chosen.length ? chosen : null;
 }
 
+// What a person ticks on the test's page, one by one ("What this test compares"): a thing is
+// one property, or the few that say one thing (the four corners, the four paddings). Kept in
+// the order the page shows them. `visual_check_data.compareThings` (one design) or the test's
+// own choice (`sessions.design_compare`) holds a list of these ids.
+export const COMPARE_THINGS = {
+  color: ['color'], backgroundColor: ['backgroundColor'], opacity: ['opacity'],
+  fontFamily: ['fontFamily'], fontSize: ['fontSize'], fontWeight: ['fontWeight'], lineHeight: ['lineHeight'], letterSpacing: ['letterSpacing'],
+  fontStyle: ['fontStyle'], textAlign: ['textAlign'], textDecoration: ['textDecoration'], textTransform: ['textTransform'],
+  borderRadius: ['borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'], borderWidth: ['borderWidth'], borderColor: ['borderColor'],
+  width: ['width'], height: ['height'],
+  padding: ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'], gap: ['gap'],
+};
+export const THING_IDS = Object.keys(COMPARE_THINGS);
+export function thingOf(prop) { return THING_IDS.find(t => COMPARE_THINGS[t].includes(prop)) || null; }
+// The things of a group, and of several groups, in the fixed order.
+export function thingsOfGroups(groups) { return THING_IDS.filter(t => (groups || []).includes(groupOf(COMPARE_THINGS[t][0]))); }
+// What is compared when nobody chose: colour, typography and border, thing by thing.
+export const DEFAULT_THINGS = thingsOfGroups(DEFAULT_GROUPS);
+// A stored choice of things → the known ones in the fixed order, or null for "no choice".
+export function normalizeThings(value) {
+  if (!Array.isArray(value)) return null;
+  const chosen = THING_IDS.filter(t => value.includes(t));
+  return chosen.length ? chosen : null;
+}
+
 const COLOR_PROPS = new Set(['color', 'backgroundColor', 'borderColor']);
 // CSS and Figma name the same alignment differently.
 const TEXT_ALIGN_ALIASES = { start: 'left', end: 'right', justified: 'justify' };
@@ -170,13 +195,19 @@ export function compareProperty(prop, figmaVal, webVal, { auto = false } = {}) {
 // one, only the properties of the chosen groups are compared and ALL of them count toward
 // the verdict (choosing "size" means asking for it to be checked); the comparable
 // properties of the other groups are named in `skippedProperties` and never looked at.
-export function compareProperties(figmaStyles, webStyles, { groups = null } = {}) {
+// `things` is the finer choice (see COMPARE_THINGS) and wins over `groups`: only the
+// properties of the ticked things are compared, and all of them count.
+// `rows` lists every property that was compared, the same ones too, for a report that
+// shows both: [{ property, expected, actual, match }].
+export function compareProperties(figmaStyles, webStyles, { groups = null, things = null } = {}) {
   const mismatches = [];
   const propertiesCompared = [];
   const informational = []; // Layout props excluded from score
   const skipped = [];
+  const rows = [];
   const autoProps = figmaStyles.autoProps instanceof Set ? figmaStyles.autoProps : new Set();
-  const chosen = normalizeGroups(groups);
+  const ticked = normalizeThings(things);
+  const chosen = ticked ? null : normalizeGroups(groups);
 
   for (const prop of Object.keys(figmaStyles)) {
     const figmaVal = figmaStyles[prop];
@@ -185,13 +216,15 @@ export function compareProperties(figmaStyles, webStyles, { groups = null } = {}
     if (figmaVal === undefined || figmaVal === null) continue;
     if (webVal === undefined || webVal === null) continue;
 
+    if (ticked && !ticked.includes(thingOf(prop))) { skipped.push(prop); continue; }
     if (chosen && !chosen.includes(groupOf(prop))) { skipped.push(prop); continue; }
 
     const verdict = compareProperty(prop, figmaVal, webVal, { auto: autoProps.has(prop) });
     if (!verdict) continue;
 
-    const isIgnored = !chosen && IGNORED_FOR_SCORE.has(prop);
+    const isIgnored = !chosen && !ticked && IGNORED_FOR_SCORE.has(prop);
     (isIgnored ? informational : propertiesCompared).push(prop);
+    if (!isIgnored) rows.push({ property: prop, expected: verdict.expected, actual: verdict.actual, match: verdict.match });
 
     if (!verdict.match) {
       mismatches.push({
@@ -219,6 +252,8 @@ export function compareProperties(figmaStyles, webStyles, { groups = null } = {}
     // Only for a check with a choice: which groups were compared, which were left out,
     // and the properties that were not looked at because of it.
     ...(chosen ? { groupsCompared: chosen, groupsSkipped: GROUP_IDS.filter(g => !chosen.includes(g)), skippedProperties: skipped } : {}),
+    ...(ticked ? { thingsCompared: ticked, skippedProperties: skipped } : {}),
+    rows,
     // Pass/fail looks only at scored mismatches (not informational layout diffs).
     passed: scoredMismatches.length === 0,
   };

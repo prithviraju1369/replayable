@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { sanitizeHeaders } from '../lib/requestHeaders.js';
 import * as projectService from '../services/projectService.js';
 import * as audit from '../services/auditService.js';
-import { parseFigmaFile, cleanToken, verifyFigmaAccess } from '../lib/figma.js';
+import { parseFigmaFile, parseFigmaLink, cleanToken, verifyFigmaAccess, verifyFigmaToken } from '../lib/figma.js';
 
 const router = Router();
 
@@ -15,18 +15,19 @@ function redactProject(project) {
   return { ...rest, has_figma_token: figma.tokenSaved, figma, request_header_names: projectService.requestHeaderNames(project) };
 }
 
-// The Figma file and token decide what every design check of the project is compared
-// with, and the token is a credential: an owner or admin changes them, signed in as a
-// person. Everybody else reads whether it is set up. (The system key and the legacy
-// dashboard key keep full access, as for environments.)
+// The project's Figma token: any member who works in the project may save or remove it,
+// signed in as a person (whoever has access to the Figma file can get a token and add
+// it). A viewer changes nothing (middleware/viewOnly.js); a key of an
+// app or a pipeline does not either. (The system key and the legacy dashboard key keep full
+// access, as for environments.)
 function mayManageFigma(auth) {
   if (!auth) return false;
   if (auth.type === 'system' || auth.type === 'legacy') return true;
-  return auth.type === 'user' && !auth.scope && (auth.role === 'owner' || auth.role === 'admin');
+  return auth.type === 'user' && !auth.scope && auth.role !== 'viewer';
 }
 function requireFigmaManager(req, res, next) {
   if (mayManageFigma(req.auth)) return next();
-  return res.status(403).json({ ok: false, code: 'ROLE_REQUIRED', error: 'Only an owner or admin of the workspace can change a project\'s Figma file and token. Ask one of them, or to be made an admin.' });
+  return res.status(403).json({ ok: false, code: 'ROLE_REQUIRED', error: 'A Figma token is saved by a member of the workspace who is signed in. Sign in to the dashboard and save it on the project.' });
 }
 export const deps = { fetch: (...a) => fetch(...a) };
 
@@ -93,11 +94,13 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// The project's Figma file and personal access token (owner or admin).
-//   PUT    /projects/:id/figma { file?, token? }  `file`: the file's link or key ('' removes
-//          it); `token`: a new token. A token is checked with Figma against the file before
-//          anything is saved (400 FIGMA_TOKEN_REFUSED / FIGMA_FILE_NOT_FOUND, 502
-//          FIGMA_UNAVAILABLE); a new file is checked with the saved token the same way.
+// The project's Figma personal access token (any member).
+//   PUT    /projects/:id/figma { token, link? }  `token`: a new token. It is checked with
+//          Figma before anything is saved: by opening the file of `link` (any Figma link)
+//          when one is sent, else by asking Figma whether it knows the token
+//          (400 FIGMA_TOKEN_REFUSED / FIGMA_FILE_NOT_FOUND, 502 FIGMA_UNAVAILABLE).
+//          `file` (the link of ONE file for the whole project, '' removes it) is what
+//          projects had before a design check named its own file; still stored when sent.
 //   DELETE /projects/:id/figma/token              removes the token
 // Both answer `{ project }` with `project.figma` = { configured, fileKey, tokenSaved,
 // tokenLast4, tokenSavedAt }. The token itself is never returned by any route.
@@ -108,32 +111,38 @@ router.put('/:id/figma', requireFigmaManager, async (req, res) => {
     const body = req.body || {};
     const fileGiven = body.file !== undefined && body.file !== null;
     const tokenGiven = body.token !== undefined && body.token !== null && String(body.token).trim() !== '';
-    if (!fileGiven && !tokenGiven) return res.status(400).json({ ok: false, code: 'BAD_INPUT', error: 'Send the Figma file link, a token, or both.' });
+    if (!fileGiven && !tokenGiven) return res.status(400).json({ ok: false, code: 'BAD_INPUT', error: 'Send a Figma personal access token.' });
+    const badLink = 'That is not a Figma link. Open the file in Figma and copy the address from the browser, for example https://www.figma.com/design/AbC123/Name.';
     let fileKey;
     if (fileGiven) {
       fileKey = String(body.file).trim() === '' ? null : parseFigmaFile(body.file);
-      if (fileKey === null && String(body.file).trim() !== '') return res.status(400).json({ ok: false, code: 'BAD_FILE', error: 'That is not a Figma file link. Open the file in Figma and copy the address from the browser, for example https://www.figma.com/design/AbC123/Name.' });
+      if (fileKey === null && String(body.file).trim() !== '') return res.status(400).json({ ok: false, code: 'BAD_FILE', error: badLink });
     }
     let token;
     if (tokenGiven) {
       token = cleanToken(body.token);
       if (!token) return res.status(400).json({ ok: false, code: 'BAD_TOKEN', error: 'That does not look like a Figma personal access token. Copy it whole, without spaces.' });
     }
-    // Whatever changes, the pair that will be stored must work: the token opens the file.
-    const nextFile = fileKey !== undefined ? fileKey : before.figma_file_key;
-    const nextToken = token || projectService.figmaTokenOf(before);
-    if (token && !nextFile) return res.status(400).json({ ok: false, code: 'FILE_REQUIRED', error: 'Add the Figma file link too: the token is checked by opening that file.' });
-    let fileName = null;
-    if (nextFile && nextToken && (token || nextFile !== before.figma_file_key)) {
-      const check = await verifyFigmaAccess({ token: nextToken, fileKey: nextFile, fetchImpl: deps.fetch });
+    // A link to try the token with: the one sent for that, else a file sent with it.
+    const linkGiven = body.link !== undefined && body.link !== null && String(body.link).trim() !== '';
+    const tryFile = linkGiven ? parseFigmaLink(body.link)?.fileKey || null : fileKey || null;
+    if (linkGiven && !tryFile) return res.status(400).json({ ok: false, code: 'BAD_FILE', error: badLink });
+    let fileName = null, sure = true;
+    if (token || (fileKey && fileKey !== before.figma_file_key && projectService.figmaTokenOf(before))) {
+      const check = tryFile
+        ? await verifyFigmaAccess({ token: token || projectService.figmaTokenOf(before), fileKey: tryFile, fetchImpl: deps.fetch })
+        : await verifyFigmaToken({ token, fetchImpl: deps.fetch });
       if (!check.ok) return res.status(check.code === 'FIGMA_UNAVAILABLE' ? 502 : 400).json({ ok: false, code: check.code, error: check.message });
-      fileName = check.fileName;
+      fileName = check.fileName || null;
+      sure = check.sure !== false;
     }
     const project = await projectService.setFigma(req.params.id, { fileKey, token });
     // What changed, never the value.
     await audit.record(req, { action: 'project.figma_changed', target: { type: 'project', id: project.id, name: project.name },
       details: { access: token ? 'saved' : undefined, file: fileKey === undefined || fileKey === before.figma_file_key ? undefined : fileKey ? 'set' : 'removed' } });
-    res.json({ ok: true, project: redactProject(project), ...(fileName ? { fileName } : {}) });
+    // `unchecked`: Figma would not say whether it knows the token (one made only for reading
+    // files); the first design that is opened will tell.
+    res.json({ ok: true, project: redactProject(project), ...(fileName ? { fileName } : {}), ...(token && !sure ? { unchecked: true } : {}) });
   } catch (err) { res.status(500).json({ ok: false, error: err.message }); }
 });
 

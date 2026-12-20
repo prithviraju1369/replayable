@@ -32,6 +32,13 @@ test('textSample and spacingTextMismatch: whitespace-insensitive, empty recorded
   assert.equal(textSample('  Sign\n in  '), 'Sign in');
   assert.equal(spacingTextMismatch('', 'anything'), null);
   assert.equal(spacingTextMismatch('History', ' History '), null);
+  // A cut that ends on a space: the sample of a sample is the same sample, so the element
+  // that was recorded is still that element (a card whose 80th character is a space).
+  const card = 'Canvas backpack ★★★★★ Twenty litres, a padded laptop pocket and leather straps. $129.00 Add to basket';
+  assert.equal(card[79], ' ');
+  assert.equal(textSample(textSample(card)), textSample(card));
+  assert.equal(spacingTextMismatch(card.slice(0, 80), card), null);   // as engines before the fix stored it
+  assert.equal(spacingTextMismatch(textSample(card), card), null);
   assert.deepEqual(spacingTextMismatch('History', 'Home'), { expected: 'History', actual: 'Home' });
 });
 

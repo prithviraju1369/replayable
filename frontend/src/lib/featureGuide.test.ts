@@ -170,7 +170,7 @@ test('the labels the direction quotes are the product\'s own', () => {
   const said: [string, string][] = [
     ['Connect Jira', '../components/JiraSettingsSection.tsx'], ['Create in Jira', '../components/ReportBugDialog.tsx'], ['Report a bug', '../pages/RunResults.tsx'],
     ['Create a Jira bug for each failed test', '../components/RunPlans.tsx'], ['Linked test case', '../components/TestLinksPanel.tsx'], ['Connect Zephyr', '../components/ZephyrSettingsSection.tsx'],
-    ['Design checks', '../components/ProjectCard.tsx'], ['Set up Figma', '../components/ProjectCard.tsx'], ['Advanced: sent with every run', '../components/ProjectCard.tsx'],
+    ['Design checks', '../components/ProjectCard.tsx'], ['Add a Figma token', '../components/ProjectCard.tsx'], ['Advanced: sent with every run', '../components/ProjectCard.tsx'],
     ['More browsers, on real computers (BrowserStack)', '../pages/SessionDetail.tsx'], ['Configure and run…', '../pages/SessionDetail.tsx'],
     ['From your pipeline, on the pipeline’s own machine', '../pages/RunPlan.tsx'],
     ['Pipeline key', '../pages/Settings.tsx'], ['Computer key', '../pages/Settings.tsx'],

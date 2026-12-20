@@ -128,7 +128,7 @@ test('both places that pick a computer ask the same: the steps and the test\'s o
   // GET /run-route (what the test page says) and dispatchRun (where the run goes).
   assert.match(route, /minApp = neededAppFor\(filled, \{ filled: true, failWhen: session\.fail_when, written: runActions \}\)/);
   assert.match(dispatch, /const minApp = neededAppFor\(substituteVariables\(actions, variables\), \{ filled: true, failWhen, written: actions \}\)/);
-  assert.match(dispatch, /SELECT s\.fail_when FROM runs r JOIN sessions s ON s\.id = r\.session_id WHERE r\.id = \$1/);
+  assert.match(dispatch, /SELECT s\.fail_when, s\.design_compare FROM runs r JOIN sessions s ON s\.id = r\.session_id WHERE r\.id = \$1/);
   // The same setting goes to the engine with the job (feature 9), only when a box is ticked: the job of
   // a test of today is what it was. The run's own test: for "Run another test's steps", the outer one.
   assert.match(dispatch, /const failWhen = keptFailWhen\(own\?\.fail_when\);/);
@@ -154,3 +154,18 @@ test('a step that is turned off needs the app that leaves it out; switched on, a
   assert.equal(tooOldFor({ kind: 'desktop', version: '1.1.41' }, TURNED_OFF_APP), false);
   assert.equal(tooOldFor({ kind: 'hosted', version: '1.0.0' }, TURNED_OFF_APP), false);
 });
+
+test('a design check with its own file and parts needs the app that reads them (1.1.48)', async () => {
+  const { DESIGN_PARTS_APP, designWithParts } = await import('./stepVersions.js');
+  const check = { action_type: 'visual-check', visual_check_data: { figmaFileKey: 'F', figmaNodeId: '1:2', parts: [{ key: 'p1', elementSelector: 'h1' }] } };
+  const old = { action_type: 'visual-check', visual_check_data: { figmaNodeId: '1:2', elementSelector: 'h1' } };
+  assert.equal(designWithParts(check), true);
+  assert.equal(designWithParts(old), false);
+  assert.equal(neededApp([{ action_type: 'click' }, check]), DESIGN_PARTS_APP);
+  assert.equal(neededApp([old]), null);
+  // Turned off: the step is left out, and 1.1.41 knows that.
+  assert.equal(neededApp([{ ...check, turned_off: true }]), '1.1.41');
+  // The window size step the recorder now writes is one every app in people's hands does.
+  assert.equal(neededApp([{ action_type: 'browser', value: '{"do":"windowSize","width":390,"height":844}' }]), neededApp([{ action_type: 'browser', value: '{"do":"setStorage","key":"k","value":"1"}' }]));
+});
+

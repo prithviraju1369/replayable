@@ -81,9 +81,11 @@ export async function apiDownload(path: string, filename: string): Promise<void>
 export const fetchProjects = () => apiFetch<{ projects: any[] }>('/projects');
 export const createProject = (body: any) => apiFetch('/projects', { method: 'POST', body: JSON.stringify(body) });
 export const updateProject = (id: string, body: any) => apiFetch(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(body) });
-// The project's Figma file and token (owner or admin). The token is checked with Figma, stored encrypted and never returned.
-export const saveProjectFigma = (id: string, body: { file?: string; token?: string }) =>
-  apiFetch<{ project: import('../types').Project; fileName?: string }>(`/projects/${id}/figma`, { method: 'PUT', body: JSON.stringify(body) });
+// The project's Figma token (any member who is not a viewer). It is checked with Figma, stored encrypted and never returned.
+// `link` is optional: a Figma link to try the token with. The answer may say which file it opened (`fileName`) or that
+// Figma would not confirm it without a file (`unchecked`).
+export const saveProjectFigma = (id: string, body: { token: string; link?: string }) =>
+  apiFetch<{ project: import('../types').Project; fileName?: string; unchecked?: boolean }>(`/projects/${id}/figma`, { method: 'PUT', body: JSON.stringify(body) });
 export const removeProjectFigmaToken = (id: string) =>
   apiFetch<{ project: import('../types').Project }>(`/projects/${id}/figma/token`, { method: 'DELETE' });
 export const deleteProject = (id: string) => apiFetch(`/projects/${id}`, { method: 'DELETE' });
@@ -103,7 +105,7 @@ export async function usedByWarning(ids: string[]): Promise<string> {
   return names.length ? ` Used by ${names.slice(0, 5).map(n => `“${n}”`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}: ${names.length === 1 ? 'that test' : 'those tests'} will not run any more.` : '';
 }
 export const deleteSession = (id: string, opts: { bulk?: boolean } = {}) => apiFetch(`/sessions/${id}${opts.bulk ? '?bulk=1' : ''}`, { method: 'DELETE' });
-export const patchSession = (id: string, body: { tags?: string[]; meta?: Record<string, any>; default_environment_id?: string | null; ai_analysis?: 'on' | 'off' | null; retries?: number; title?: string; /** A helper test: reused at the start of other tests. */ helper?: boolean; /** "Fail a step when the page…": the boxes named are ticked or unticked, the others stay; null unticks all. */ fail_when?: Partial<Record<FailWhenKey, boolean>> | null }) =>
+export const patchSession = (id: string, body: { tags?: string[]; meta?: Record<string, any>; default_environment_id?: string | null; ai_analysis?: 'on' | 'off' | null; retries?: number; title?: string; /** A helper test: reused at the start of other tests. */ helper?: boolean; /** "Fail a step when the page…": the boxes named are ticked or unticked, the others stay; null unticks all. */ fail_when?: Partial<Record<FailWhenKey, boolean>> | null; /** What the test's design checks compare (ids of lib/designThings.ts), at least one; null = the standard set. */ design_compare?: string[] | null }) =>
   apiFetch<{ session: any }>(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
 /** How many other tests the project has, and how many of them have each box of "Fail a step when the page…" ticked. */
 export const fetchFailWhenInProject = (id: string) => apiFetch<{ others: number; ticked: Record<FailWhenKey, number> }>(`/sessions/${id}/fail-when/project`);
@@ -172,6 +174,9 @@ function parseFigmaUrl(url: string, selector: string) {
   return {
     figmaNodeId: nodeMatch ? decodeURIComponent(nodeMatch[1]).replace('-', ':') : '',
     figmaFileKey: fileMatch?.[1] || '',
+    // One part, in the form the recorder writes (several parts of the page per design):
+    // the run reports it part by part, and a difference is said without failing the test.
+    parts: [{ key: 'p1', elementSelector: selector, elementSelectors: [selector] }],
     elementSelector: selector,
     properties: [],
   };

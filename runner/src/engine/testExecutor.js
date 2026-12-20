@@ -473,6 +473,19 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   // {{VAR}} placeholders (environment / dataset variables, agent secret placeholders)
   // are resolved here, once, before any step runs.
   const actions = substituteVariables(job.actions || [], job.variables || {});
+  // One Figma reader for the run, made when the first design check asks: it is told every
+  // design the run compares, so each Figma file is read once (visualChecker.js, figmaService.js).
+  let figmaReader = null;
+  const designReader = async () => {
+    if (figmaReader) return figmaReader;
+    const { createFigmaReader } = await import('../services/figmaService.js');
+    figmaReader = createFigmaReader({ token: figmaConfig?.token });
+    for (const a of actions) {
+      const d = a.action_type === 'visual-check' ? a.visual_check_data : null;
+      if (d?.figmaNodeId) figmaReader.prime(d.figmaFileKey || figmaConfig?.fileKey, [d.figmaNodeId]);
+    }
+    return figmaReader;
+  };
   // Values the run itself picks up on the way (`remember` steps, a network check's
   // `remember`): put into the steps that follow, at the moment each one starts.
   const remembered = {};
@@ -765,25 +778,28 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
           }
           if (action.action_type === 'visual-check') {
             const { checkVisual } = await import('./visualChecker.js');
-            const comparison = await checkVisual(page, action, figmaConfig);
+            const comparison = await checkVisual(page, action, figmaConfig, { reader: await designReader() });
             const screenshotPath = await captureScreenshot(page, runId, action.sequence);
 
-            const passed = comparison.passed !== undefined ? comparison.passed : comparison.mismatches.filter(m => !m.ignored).length === 0;
+            // A design check reports, it does not judge the page:
+            // a difference from the design, or a design Figma would not give, is a warning on a
+            // step that passed. Only a part of the page that is not there fails the step.
+            const failed = comparison.verdict === 'missing' && !action.warn_only;
             // The element lookup's result travels with the step like any other locator log.
-            const { selectorUsed: visualSelector = null, locatorLog: visualLocatorLog = null, ...visualComparison } = comparison;
+            const { selectorUsed: visualSelector = null, locatorLog: visualLocatorLog = null, errorMessage: visualMessage = null, ...visualComparison } = comparison;
 
             stepResult = {
               actionId: action.id,
               sequence: action.sequence,
-              status: passed ? 'passed' : (action.warn_only ? 'warned' : 'failed'),
+              status: comparison.verdict === 'same' ? 'passed' : failed ? 'failed' : 'warned',
               screenshotPath,
               selectorUsed: visualSelector,
               locatorLog: visualLocatorLog,
-              ...(!passed && comparison.errorMessage ? { errorMessage: comparison.errorMessage } : {}),
+              ...(visualMessage ? { errorMessage: visualMessage } : {}),
               visualComparison,
               executionTimeMs: Date.now() - startTime,
             };
-            if (!passed && !action.warn_only) hasFailure = true;
+            if (failed) hasFailure = true;
 
           } else if (action.action_type === 'spacing-check') {
             const { checkSpacing } = await import('./spacingChecker.js');

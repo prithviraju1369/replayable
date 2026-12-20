@@ -82,20 +82,20 @@ export function figmaTokenOf(project) {
   return project.figma_token || null;
 }
 
-// What a design check is sent out with: the project's file and token.
-// The file and the token are always the project's (the runner refuses a check naming another file).
+// What a run's design checks are sent out with: the project's token. Each check names its
+// own Figma file; `fileKey` is the file of checks made before they did (lib/figma.js
+// withCheckFile fills it for older engines when the project has none).
 export function figmaConfigFor(project) {
   const token = figmaTokenOf(project);
-  const fileKey = project?.figma_file_key || null;
-  // No file, no token: a token alone would be a key to whatever file a step names.
-  return fileKey ? { fileKey, token } : null;
+  return token ? { fileKey: project?.figma_file_key || null, token } : null;
 }
 
 // What the API says about it: never the token.
 export function figmaStatus(project) {
   const token = figmaTokenOf(project);
   return {
-    configured: !!(token && project?.figma_file_key),
+    // A token is all a project needs: the file comes with each design check.
+    configured: !!token,
     fileKey: project?.figma_file_key || null,
     tokenSaved: !!token,
     tokenLast4: token ? (project.figma_token_encrypted ? project.figma_token_last4 || last4(token) : last4(token)) : null,

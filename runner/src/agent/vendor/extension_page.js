@@ -269,7 +269,7 @@ var __qaExt = (() => {
   }
   var TEXT_SAMPLE_LENGTH = 80;
   function textSample(text) {
-    return String(text || "").replace(/\s+/g, " ").trim().slice(0, TEXT_SAMPLE_LENGTH);
+    return String(text || "").replace(/\s+/g, " ").trim().slice(0, TEXT_SAMPLE_LENGTH).trimEnd();
   }
   var INTERACTIVE_TAGS = /^(BUTTON|A|LABEL|SUMMARY|OPTION|LI|TD|TH|SELECT)$/;
   var INTERACTIVE_ROLES = /^(button|link|tab|menuitem|option|checkbox|radio|switch|treeitem|row|gridcell|cell)$/;
@@ -1604,10 +1604,16 @@ var __qaExt = (() => {
     }
     return { elementSelectors: chain, elementText: textSample(node.innerText ?? node.textContent) };
   }
-  function buildVisualCheckAction(figmaNodeId, elementSelector, properties = [], figmaConfig = null, { checkKey = null, figmaNodeName = null, element = null, node = null, selectorsFor: selectorsFor2 = generateSelectors, compareGroups = null } = {}) {
+  function buildDesignCheckAction(design, parts, { checkKey = null, selectorsFor: selectorsFor2 = generateSelectors } = {}) {
     sequenceCounter++;
-    const elementLabel = element ? describeElement(element) : null;
-    const nodeName = figmaNodeName || figmaNodeId;
+    const nodeName = String(design?.nodeName || design?.nodeId || "Figma design");
+    const list = (parts || []).map((p, i) => ({
+      key: `p${i + 1}`,
+      elementSelector: p.selector || "",
+      ...visualCheckTarget(p.node, selectorsFor2),
+      ...p.label ? { elementLabel: p.label } : {}
+    }));
+    const { key, ...first } = list[0] || {};
     return {
       sequence: sequenceCounter,
       actionType: "visual-check",
@@ -1617,21 +1623,24 @@ var __qaExt = (() => {
       inputType: "figma-comparison",
       value: null,
       visualCheckData: {
-        figmaNodeId,
-        elementSelector,
-        properties,
-        ...visualCheckTarget(node, selectorsFor2),
-        // The file only. A Figma token is never part of a step: the platform uses the one
-        // stored with the project, for the inspector and for every run.
-        ...figmaConfig && { figmaFileKey: figmaConfig.fileKey },
-        ...checkKey && { checkKey },
-        ...Array.isArray(compareGroups) && compareGroups.length ? { compareGroups: [...compareGroups] } : {},
+        figmaFileKey: design?.fileKey || null,
+        ...design?.fileName ? { figmaFileName: String(design.fileName).slice(0, 200) } : {},
+        figmaNodeId: design?.nodeId,
         figmaNodeName: nodeName,
-        ...elementLabel && { elementLabel },
-        label: `${nodeName} \u2192 ${elementLabel || elementSelector}`
+        parts: list,
+        ...first,
+        properties: [],
+        ...checkKey && { checkKey },
+        label: designCheckLabel(nodeName, list)
       },
       capturedAt: Date.now()
     };
+  }
+  function designCheckLabel(nodeName, parts) {
+    const on = (parts || []).filter((p) => p && p.off !== true);
+    if (on.length > 1) return `${nodeName} \u2192 ${on.length} parts of the page`;
+    const one = on[0] || (parts || [])[0] || {};
+    return `${nodeName} \u2192 ${one.elementLabel || one.elementSelector || "a part of the page"}`;
   }
   function spacingTarget(element, selectorsFor2) {
     let chain = [];
@@ -2023,9 +2032,12 @@ var __qaExt = (() => {
     const action = buildSpacingCheckAction({ element1: end(el1), element2: end(el2), spacing });
     return { inputType: action.inputType, visualCheckData: action.visualCheckData };
   }
-  function visualCheck({ figmaNodeId, figmaNodeName, selector: selector2 }) {
+  function visualCheck({ figmaNodeId, figmaNodeName, figmaFileKey, figmaFileName, selector: selector2 }) {
     const el = resolve(selector2);
-    const action = buildVisualCheckAction(figmaNodeId, treeSelector(el), [], null, { figmaNodeName: figmaNodeName || null, element: elementSummary(el), node: el });
+    const action = buildDesignCheckAction(
+      { fileKey: figmaFileKey || null, fileName: figmaFileName || null, nodeId: figmaNodeId, nodeName: figmaNodeName || null },
+      [{ node: el, selector: treeSelector(el), label: describeElement(elementSummary(el)) }]
+    );
     return { inputType: action.inputType, visualCheckData: action.visualCheckData };
   }
   var STRUCTURAL = /* @__PURE__ */ new Set(["positional", "absolute", "tag"]);

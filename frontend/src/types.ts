@@ -2,7 +2,8 @@ export interface Project {
   id: string;
   name: string;
   description: string | null;
-  figma_file_key: string | null;
+  /** Not used any more: a design check names its own Figma file. */
+  figma_file_key?: string | null;
   has_figma_token?: boolean;
   /** The Figma connection as the API describes it: never the token itself. */
   figma?: ProjectFigmaStatus;
@@ -12,8 +13,9 @@ export interface Project {
 }
 
 export interface ProjectFigmaStatus {
+  /** True as soon as a token is saved (a project keeps only the token). */
   configured: boolean;
-  fileKey: string | null;
+  fileKey?: string | null;
   tokenSaved: boolean;
   tokenLast4: string | null;
   tokenSavedAt: string | null;
@@ -81,6 +83,8 @@ export interface Session {
   retries?: number;
   /** "Fail a step when the page…" (More settings): only ticked boxes, null when none is (lib/failWhen.ts). */
   fail_when?: { errorPage?: boolean; scriptError?: boolean; question?: boolean } | null;
+  /** What every design check of the test compares (ids of lib/designThings.ts); null = the standard set. */
+  design_compare?: string[] | null;
   /** The size of the page area the test was recorded at. */
   viewport?: { width: number; height: number } | null;
   dataset_row_identifier: string | null;

@@ -5,7 +5,10 @@ import type { RunResult } from '../../types';
 import { VisualComparisonCard, designCheckLabel } from '../VisualComparisonCard';
 import { Badge } from '../../ui';
 
-export function VisualGroups({ results }: { results: RunResult[] }) {
+export function VisualGroups({ results: all }: { results: RunResult[] }) {
+  // A design report stands alone (one design, its parts of the page); the older results are grouped as before.
+  const designs = all.filter(r => r.visual_comparison?.kind === 'design');
+  const results = all.filter(r => r.visual_comparison?.kind !== 'design');
   const groups: { parentId: string; fileKey: string | null; parent: RunResult | null; children: RunResult[] }[] = [];
   const byParent = new Map<string, typeof groups[0]>();
   for (const r of results) {
@@ -24,6 +27,7 @@ export function VisualGroups({ results }: { results: RunResult[] }) {
 
   return (
     <div className="space-y-5">
+      {designs.map(r => <VisualComparisonCard key={r.id} result={r} />)}
       {groups.map(group => {
         const all = [group.parent, ...group.children].filter(Boolean) as RunResult[];
         const passedCount = all.filter(r => r.status === 'passed').length;

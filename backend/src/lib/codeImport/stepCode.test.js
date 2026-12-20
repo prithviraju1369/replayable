@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
+import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, RECORDER_8, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
 import { compileSteps, habitsOf } from './compile.js';
 import { sanitizeFrameChain } from '../frameChain.js';
 import { neededApp } from '../stepVersions.js';
@@ -209,3 +209,20 @@ test('a known fault is the step\'s own column, not its code: the code carries no
   // It asks no newer app: the engine does nothing new with it.
   assert.equal(neededApp([marked]), neededApp([r]));
 });
+
+test('a run in the person\'s own browser: the window size is done from recorder 1.0.40, a design check with parts too', () => {
+  const size = { action_type: 'browser', value: '{"do":"windowSize","width":390,"height":844}', sequence: 2 };
+  const design = { action_type: 'visual-check', sequence: 3, visual_check_data: { figmaFileKey: 'F', figmaNodeId: '1:2', parts: [{ key: 'p1', elementSelector: 'h1' }] } };
+  const before = { action_type: 'visual-check', sequence: 3, visual_check_data: { figmaNodeId: '1:2', elementSelector: 'h1' } };
+  assert.equal(browserNeeds(size), null);
+  assert.equal(recorderNeeds(size), RECORDER_8);
+  assert.equal(recorderNeeds(design), RECORDER_8);
+  assert.equal(recorderNeeds(before), null);
+  assert.equal(browserRefusal([size, design], { recorder: '1.0.40' }), null);
+  const refused = browserRefusal([size, design], { recorder: '1.0.39' });
+  assert.deepEqual([refused.code, refused.steps, refused.needs], ['RECORDER_TOO_OLD', [2, 3], '1.0.40']);
+  // Everything else of the browser stays what a run there cannot do.
+  for (const value of ['{"do":"setStorage","key":"k","value":"1"}', '{"do":"clock","at":"2026-01-01"}', '{}', 'windowSize', '{"note":"windowSize"}'])
+    assert.equal(browserRefusal([{ action_type: 'browser', value, sequence: 1 }], { recorder: '1.0.40' })?.code, 'CODE_STEPS', value);
+});
+

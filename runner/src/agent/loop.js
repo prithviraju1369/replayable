@@ -85,6 +85,13 @@ export function figmaNodeId(raw) {
   return text.replace(/^(\d+)-(\d+)$/, '$1:$2');
 }
 
+// The Figma file a link names (figma.com/design/<key>/…, also /file/ and a branch), or null:
+// a design check names its own file since 2026-12-21, a project keeps only the token.
+export function figmaFileKey(raw) {
+  const m = /figma\.com\/(?:design|file)\/([A-Za-z0-9]+)(?:\/branch\/([A-Za-z0-9]+))?/.exec(String(raw || ''));
+  return m ? (m[2] || m[1]) : null;
+}
+
 const isCheckable = (elem) => !!elem && elem.tag === 'input' && (elem.type === 'checkbox' || elem.type === 'radio');
 
 // The extension records a toggled checkbox / radio as `check` with the state it ended in,
@@ -443,11 +450,14 @@ export async function runAgent({
       built = await b.spacingCheck(elem.selector, other.selector);
     } else {
       const nodeId = figmaNodeId(action.value);
-      if (!nodeId) return [null, 'visual-check requires the Figma node id in value (12:345, or a Figma link with node-id)'];
+      if (!nodeId) return [null, 'visual-check requires the Figma link of the design in value (figma.com/design/…?node-id=12-345)'];
       if (!figmaNode) return [null, 'design checks need the platform: no Figma lookup is available for this run'];
+      // The file comes from the link; an id alone is read from the file the project had before
+      // designs were named by link, and the platform says so when it has none.
+      const fileKey = figmaFileKey(action.value);
       let node;
-      try { node = await figmaNode(nodeId); } catch (err) { return [null, `Figma node ${nodeId} could not be read for this project: ${err.message}`]; }
-      built = await b.visualCheck(nodeId, node?.name || node?.document?.name || null, elem.selector);
+      try { node = await figmaNode(nodeId, fileKey); } catch (err) { return [null, `Figma design ${nodeId} could not be read for this project: ${err.message}${fileKey ? '' : ' Give the whole Figma link of the design (figma.com/design/…?node-id=…), not the id alone.'}`]; }
+      built = await b.visualCheck(nodeId, node?.name || node?.document?.name || null, elem.selector, fileKey);
     }
     return [map({ type: action.type }, { url: b.currentUrl, visualCheckData: built.visualCheckData }), ''];
   }

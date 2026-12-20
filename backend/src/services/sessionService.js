@@ -137,7 +137,7 @@ export function toSessionListRow(r) {
 export async function getSessionById(id) {
   const result = await query(
     `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.completed_at,
-            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code, s.default_dataset_id, s.is_helper,
+            s.tags, s.meta, s.default_environment_id, s.ai_analysis, s.viewport, s.created_by, s.retries, s.fail_when, s.code_import_id, s.code, s.default_dataset_id, s.is_helper, s.design_compare,
             COUNT(a.id)::integer as action_count
      FROM sessions s
      LEFT JOIN actions a ON a.session_id = s.id
@@ -150,7 +150,9 @@ export async function getSessionById(id) {
 
 // `failWhen`: a change of "Fail a step when the page…" (lib/failWhen.js failWhenChange): the keys it
 // names are ticked or unticked, the others stay as they are; `{ all: false }` unticks all three.
-export async function patchSession(id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper }) {
+// `designCompare`: "What this test compares" for its design checks: the things ticked
+// (lib/figma.js cleanThings), null for the standard set.
+export async function patchSession(id, { tags, meta, default_environment_id, ai_analysis, retries, title, failWhen, helper, designCompare }) {
   const updates = [];
   const params = [id];
   if (failWhen?.all === false) updates.push('fail_when = NULL');
@@ -171,10 +173,11 @@ export async function patchSession(id, { tags, meta, default_environment_id, ai_
   if (title !== undefined) { params.push(title); updates.push(`title = $${params.length}`); }
   // A helper test: reused at the start of other tests, listed apart (migration 003).
   if (helper !== undefined) { params.push(helper === true); updates.push(`is_helper = $${params.length}`); }
+  if (designCompare !== undefined) { params.push(designCompare ? JSON.stringify(designCompare) : null); updates.push(`design_compare = $${params.length}::jsonb`); }
   if (updates.length === 0) throw new Error('Nothing to update');
   const result = await query(
     `UPDATE sessions SET ${updates.join(', ')} WHERE id = $1
-     RETURNING id, title, tags, meta, default_environment_id, ai_analysis, retries, fail_when, is_helper`,
+     RETURNING id, title, tags, meta, default_environment_id, ai_analysis, retries, fail_when, is_helper, design_compare`,
     params
   );
   return result.rows[0] || null;

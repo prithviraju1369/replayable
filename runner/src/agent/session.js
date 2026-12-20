@@ -33,7 +33,7 @@ export function createPlatform(apiUrl, token, fetchFn = fetch) {
     deleteAction: (actionId) => call('DELETE', `/sessions/actions/${actionId}`),
     completeSession: (id) => call('PUT', `/sessions/${id}/complete`),
     deleteSession: (id) => call('DELETE', `/sessions/${id}`),
-    figmaNode: async (projectId, nodeId) => (await call('GET', `/projects/${projectId}/figma/nodes/${encodeURIComponent(nodeId)}`)).data || {},
+    figmaNode: async (projectId, nodeId, fileKey = null) => (await call('GET', `/projects/${projectId}/figma/nodes/${encodeURIComponent(nodeId)}${fileKey ? `?file=${encodeURIComponent(fileKey)}` : ''}`)).data || {},
     dashboardUrl: async () => String((await call('GET', '/auth/config')).dashboardUrl || '').replace(/\/+$/, '') || null,
   };
 }
@@ -140,7 +140,7 @@ export async function runSession({ platform, instruction, targetUrl, projectId, 
       maxSteps: Number(start.stepCap) || 25,
       onAction: async (action) => { pending.push(action); await flush(); },
       onStep: async () => { turns += 1; },
-      figmaNode: (nodeId) => platform.figmaNode(projectId, nodeId),
+      figmaNode: (nodeId, fileKey = null) => platform.figmaNode(projectId, nodeId, fileKey),
     });
 
     if (result.saved) {

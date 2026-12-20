@@ -506,7 +506,7 @@ export class AgentBrowser {
   }
 
   spacingCheck(selector, other) { return this.ext('__qaExt.spacingCheck(arg)', { first: selector, second: other }); }
-  visualCheck(figmaNodeId, figmaNodeName, selector) { return this.ext('__qaExt.visualCheck(arg)', { figmaNodeId, figmaNodeName, selector }); }
+  visualCheck(figmaNodeId, figmaNodeName, selector, figmaFileKey = null) { return this.ext('__qaExt.visualCheck(arg)', { figmaNodeId, figmaNodeName, figmaFileKey, selector }); }
   async namingSelectors(chain) { try { return (await this.ext('__qaExt.namingSelectors(arg)', chain)) || []; } catch { return []; } }
 
   // The page as an outline of roles and names, for the model that judges a step.

@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { partOfPlace, leavesWholePage } from '../../lib/partsLeftOut';
 import { framesWords } from '../../lib/scanValue';
 import { Badge, Callout, IconButton, StatusBadge, cx } from '../../ui';
+import { designStepLabel } from '../../lib/designThings';
 import { stepLabel, plainStep, nothingChecked } from '../../lib/stepLabels';
 import { stepExpectation, stepOutcome, stepSeconds, isNotShown, NOT_SHOWN_LABEL, isLeftOut, LEFT_OUT_LABEL } from '../../lib/runTrace';
 import { screenshotRef, DEVICE_EVIDENCE_TITLE, screenshotNotKept, STORAGE_FULL_MESSAGE, SCREENSHOT_EXPIRED_MESSAGE } from '../../lib/screenshots';
@@ -152,7 +153,7 @@ export function StepDetail({
           <h2 className="mt-1 text-lg font-semibold text-ink break-words" data-testid="run-step-sentence">{plainStep(r)}</h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {(r.from_test?.id || (sessionId && r.action_id)) && <Link to={r.from_test?.id ? `/tests/${r.from_test.id}` : `/tests/${sessionId}?step=${r.action_id}`} data-testid="edit-step" className="order-last text-sm text-brand-600 hover:underline no-print">Change this step</Link>}
-            <StatusBadge status={r.status === 'failed' && faultOf(r) ? 'warned' : r.status} label={r.status === 'failed' && faultOf(r) ? FAILED_KNOWN_LABEL : isNotShown(r) ? NOT_SHOWN_LABEL : isLeftOut(r) ? LEFT_OUT_LABEL : nothingChecked(r) ? 'Read, nothing checked' : undefined} title={r.status === 'failed' && faultOf(r) ? 'This step failed, as its known issue says it would. The run passes while it fails.' : r.status === 'warned' ? 'A warn-only rule missed; the step still passed' : undefined} />
+            <StatusBadge status={r.status === 'failed' && faultOf(r) ? 'warned' : r.status} label={r.status === 'failed' && faultOf(r) ? FAILED_KNOWN_LABEL : isNotShown(r) ? NOT_SHOWN_LABEL : isLeftOut(r) ? LEFT_OUT_LABEL : nothingChecked(r) ? 'Read, nothing checked' : (r.status === 'warned' && designStepLabel(r.visual_comparison)) || undefined} title={r.status === 'failed' && faultOf(r) ? 'This step failed, as its known issue says it would. The run passes while it fails.' : r.status === 'warned' && designStepLabel(r.visual_comparison) ? 'A design check reports what differs from Figma; it does not fail the test' : r.status === 'warned' ? 'A warn-only rule missed; the step still passed' : undefined} />
             {r.execution_time_ms != null && <span className="text-sm text-muted tabular-nums" title={`${r.execution_time_ms} ms`}>{stepSeconds(r.execution_time_ms)}</span>}
           </div>
         </div>

@@ -30,8 +30,10 @@ const CI_EXTRA = [
   // The MCP endpoint only relays calls that are then judged here one by one (routes/mcp.js).
   ['POST', new RegExp('^/mcp$')],
 ];
-// What a CI key may never read: who is in the organization, its keys, its billing.
-const CI_DENIED_READS = [new RegExp('^/orgs/current/(members|invitations|api-keys|settings|audit-log)(/|$)'), new RegExp('^/billing(/|$)'), new RegExp('^/support(/|$)'), new RegExp('^/agent(/|$)')];
+// What a CI key may never read: who is in the organization, its keys, its billing. And nothing
+// of Figma: those routes read whatever file is named with the project's token, which is for
+// the people who record and for a run's own engine, not for a key in a pipeline's settings.
+const CI_DENIED_READS = [new RegExp('^/orgs/current/(members|invitations|api-keys|settings|audit-log)(/|$)'), new RegExp('^/billing(/|$)'), new RegExp('^/support(/|$)'), new RegExp('^/agent(/|$)'), new RegExp(`^/projects/${ID}/figma(/|$)`)];
 
 const MCP_ALLOWED = [
   ['POST', new RegExp('^/mcp$')],

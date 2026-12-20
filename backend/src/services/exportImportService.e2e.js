@@ -252,3 +252,27 @@ test('a helper test stays a helper through export and import; other tests carry 
   const { rows } = await query('SELECT title, is_helper FROM sessions WHERE project_id = $1 ORDER BY title', [result.createdProjects[0].id]);
   assert.deepEqual(rows.map(r => [r.title, r.is_helper]), [['Buys', false], ['Sign in', true]]);
 });
+
+test('what a test\'s design checks compare goes with the test through export and import, with the file each check names', async () => {
+  const proj = await query(`INSERT INTO projects (name) VALUES ('zzz-export-design-project') RETURNING id`);
+  cleanupProjectIds.push(proj.rows[0].id);
+  const check = { figmaFileKey: 'AbCdEf123456', figmaNodeId: '3:2', parts: [{ key: 'p1', elementSelector: '#a' }, { key: 'p2', elementSelector: '#b', off: true }], elementSelector: '#a' };
+  for (const [title, choice] of [['Looks', JSON.stringify(['color', 'fontSize'])], ['Plain', null]]) {
+    const s = await query(`INSERT INTO sessions (project_id, title, status, design_compare) VALUES ($1, $2, 'completed', $3::jsonb) RETURNING id`, [proj.rows[0].id, title, choice]);
+    await query(`INSERT INTO actions (session_id, sequence, action_type, url) VALUES ($1, 1, 'navigate', 'https://x.com')`, [s.rows[0].id]);
+    await query(`INSERT INTO actions (session_id, sequence, action_type, visual_check_data) VALUES ($1, 2, 'visual-check', $2::jsonb)`, [s.rows[0].id, JSON.stringify(check)]);
+  }
+  const bundle = await buildExportBundle({ projectIds: [proj.rows[0].id] });
+  const sessions = bundle.projects[0].sessions;
+  assert.deepEqual(sessions.find(s => s.title === 'Looks').designCompare, ['color', 'fontSize']);
+  assert.equal('designCompare' in sessions.find(s => s.title === 'Plain'), false);
+  bundle.projects[0].name = 'zzz-export-design-copy';
+  // A file's own list is cleaned like one sent to the API: unknown things are dropped.
+  sessions.find(s => s.title === 'Plain').designCompare = ['gap', 'made-up'];
+  const result = await executeImportBundle(bundle);
+  cleanupProjectIds.push(...result.createdProjects.map(p => p.id));
+  const { rows } = await query(
+    `SELECT s.title, s.design_compare, a.visual_check_data FROM sessions s JOIN actions a ON a.session_id = s.id AND a.action_type = 'visual-check' WHERE s.project_id = $1 ORDER BY s.title`, [result.createdProjects[0].id]);
+  assert.deepEqual(rows.map(r => [r.title, r.design_compare]), [['Looks', ['color', 'fontSize']], ['Plain', ['gap']]]);
+  for (const r of rows) assert.deepEqual(r.visual_check_data, check);
+});

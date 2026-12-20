@@ -10,7 +10,7 @@ import { generateAbsoluteXpath } from '../../../../../replayable-recorder/src/se
 import { resolvesTo } from '../../../../../replayable-recorder/src/selectors/uniquenessResolver.js';
 import { selectorKind } from '../../../../../replayable-recorder/src/selectors/scoring.js';
 import { allElementsDeep, queryDeep } from '../../../../../replayable-recorder/src/selectors/shadowQuery.js';
-import { buildSpacingCheckAction, buildVisualCheckAction, elementSummary, resolveClickTarget } from '../../../../../replayable-recorder/src/recorder/ActionBuilder.js';
+import { buildSpacingCheckAction, buildDesignCheckAction, elementSummary, describeElement, resolveClickTarget } from '../../../../../replayable-recorder/src/recorder/ActionBuilder.js';
 import { detectInputType, secretFieldName } from '../../../../../replayable-recorder/src/recorder/ValueExtractor.js';
 import { urlToPathPattern } from '../../../../../replayable-recorder/src/services/NetworkCapture.js';
 import { placeholderFile } from '../../../../../replayable-recorder/src/replay/placeholderFiles.js';
@@ -304,10 +304,15 @@ export function spacingCheck({ first, second }) {
   return { inputType: action.inputType, visualCheckData: action.visualCheckData };
 }
 
-// A design check: this element is the page's rendering of that Figma node.
-export function visualCheck({ figmaNodeId, figmaNodeName, selector }) {
+// A design check: this element is the page's rendering of that Figma design. The file is
+// named when the caller knows it; without one the platform uses the file the project had
+// before designs were named by link.
+export function visualCheck({ figmaNodeId, figmaNodeName, figmaFileKey, figmaFileName, selector }) {
   const el = resolve(selector);
-  const action = buildVisualCheckAction(figmaNodeId, treeSelector(el), [], null, { figmaNodeName: figmaNodeName || null, element: elementSummary(el), node: el });
+  const action = buildDesignCheckAction(
+    { fileKey: figmaFileKey || null, fileName: figmaFileName || null, nodeId: figmaNodeId, nodeName: figmaNodeName || null },
+    [{ node: el, selector: treeSelector(el), label: describeElement(elementSummary(el)) }],
+  );
   return { inputType: action.inputType, visualCheckData: action.visualCheckData };
 }
 
