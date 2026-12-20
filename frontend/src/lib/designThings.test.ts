@@ -101,6 +101,7 @@ test('a design result: outcome of a part, header, last run', () => {
   assert.deepEqual(partOutcome(RESULT.parts[1], 3), { text: 'Switched off, not compared', tone: 'neutral' });
   assert.deepEqual(partOutcome(RESULT.parts[2], 3), { text: 'Not found on the page', tone: 'danger' });
   assert.deepEqual(partOutcome({ found: true, differences: 0, rows: new Array(7).fill({ match: true }) }, 7), { text: 'All 7 values the same', tone: 'success' });
+  assert.deepEqual(partOutcome({ found: true, differences: 0, rows: new Array(11).fill({ match: true }) }, 15), { text: 'All 11 values this design sets are the same', tone: 'success' });
   assert.equal(reportHeaderLine(RESULT), 'Figma: Practice shop · compared: 3 things, chosen for this design');
   // Few things are named, so "1 thing" never hides which one; the standard set says what it holds.
   assert.equal(reportHeaderLine({ ...RESULT, things: ['fontSize'] }), 'Figma: Practice shop · compared: Font size only, chosen for this design');
@@ -117,6 +118,7 @@ test('a design result: outcome of a part, header, last run', () => {
   assert.equal(lastRunLine({ ...RESULT, parts: [RESULT.parts[0]] }), 'Last run: 2 differences');
   assert.equal(lastRunLine({ kind: 'design', verdict: 'same', parts: [] }), 'Last run: all the same');
   assert.equal(lastRunLine({ kind: 'design', verdict: 'not-compared' }), 'Last run: not compared (Figma could not be read)');
+  assert.equal(lastRunLine({ kind: 'design', verdict: 'not-compared', notCompared: { code: 'window-size', message: 'The window could not be made 390 × 844 in your own browser.' } }), 'Last run: not compared (the browser window could not be made that narrow)');
   assert.equal(lastRunLine({ matchScore: 90 }), null);
 });
 

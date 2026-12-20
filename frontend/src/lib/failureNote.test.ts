@@ -114,6 +114,6 @@ test('designs that were not compared: the headline says why when they share one 
   v = runVerdict({ status: 'completed', results: [ok, unread(2, noToken), unread(3, 'Figma is not answering. Try again later.')] });
   assert.match(v.reason, /2 designs were not compared \(the reason is on each one\)\.$/);
   // A window that could not be made a phone's width (a run in the person's own browser).
-  v = runVerdict({ status: 'completed', results: [ok, unread(2, 'The window could not be made 390 × 844 in your own browser (the page area is 500 wide). The button “Menu” was not found on the page, which a page that wide may not show, so this design was not compared. Run the test on a computer or in the cloud for the exact size.')] });
+  v = runVerdict({ status: 'completed', results: [ok, unread(2, 'The window could not be made 390 × 844 in your own browser (the page area is 500 wide). The button “Menu” was not found on the page: it may only be shown on a narrower page. So this design was not compared. Run the test on a computer or in the cloud for the exact size.')] });
   assert.match(v.reason, /1 design was not compared: the window could not be made 390 × 844 in your own browser \(the page area is 500 wide\)\.$/);
 });

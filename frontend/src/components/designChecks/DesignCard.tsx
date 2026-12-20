@@ -85,10 +85,12 @@ export function DesignCard({ anchorId, step, vcd, testChoice, readOnly, lastAnsw
             if (cleared) { setCleared(false); onSave(withOwnThings(vcd, [id])); return; }
             const next = toggleThing(things, id); if (next) onSave(withOwnThings(vcd, next));
           }} />
+          {/* "Done" first: the buttons after it come and go with what is ticked, and a button
+              that moves under the pointer gets the click meant for another. */}
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => { setCleared(false); setChanging(false); }}>Done</Button>
             {!cleared && things.length > 1 && <Button variant="secondary" size="sm" onClick={() => setCleared(true)}>Untick all</Button>}
             {own && <Button variant="secondary" size="sm" onClick={() => onSave(withoutOwnThings(vcd))}>Use the test’s choice</Button>}
-            <Button size="sm" onClick={() => { setCleared(false); setChanging(false); }}>Done</Button>
           </div>
         </div>
       )}

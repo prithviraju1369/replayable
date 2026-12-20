@@ -79,7 +79,7 @@ export function ProjectFigma({ project }: { project: Project }) {
           <p className="text-xs text-subtle">{FIGMA_HINT}</p>
           {error && <p className="text-xs text-danger-fg" role="alert">{error}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" size="sm" disabled={busy}>{busy ? 'Checking with Figma…' : 'Save'}</Button>
+            <Button type="submit" size="sm" disabled={busy}>{busy ? 'Checking with Figma…' : 'Save token'}</Button>
             <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
             {status.tokenSaved && <Button type="button" size="sm" variant="ghost" onClick={removeToken} disabled={busy}>Remove token</Button>}
           </div>

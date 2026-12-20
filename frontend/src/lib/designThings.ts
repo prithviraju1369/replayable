@@ -293,7 +293,14 @@ export function isDesignResult(vc: any): boolean { return !!vc && vc.kind === 'd
 /** The line under a design check on the test page, from its last run; null when there is none to say. */
 export function lastRunLine(vc: any): string | null {
   if (!isDesignResult(vc)) return null;
-  if (vc.verdict === 'not-compared') return 'Last run: not compared (Figma could not be read)';
+  if (vc.verdict === 'not-compared') {
+    // The reason is the run's own, never a guess: a browser window that could not be made a
+    // phone's width was once said here as "Figma could not be read" (third review, 2026-12-21).
+    const code = vc.notCompared?.code;
+    if (code === 'window-size') return 'Last run: not compared (the browser window could not be made that narrow)';
+    if (code === 'no-design') return 'Last run: not compared (this check names no design or no part of the page)';
+    return 'Last run: not compared (Figma could not be read)';
+  }
   const parts: any[] = Array.isArray(vc.parts) ? vc.parts : [];
   if (vc.verdict === 'missing' || parts.some(p => partState(p) === 'missing')) return 'Last run: a part was not found';
   const differences = Number.isFinite(Number(vc.differences)) ? Number(vc.differences) : parts.reduce((n, p) => n + (Number(p.differences) || 0), 0);
@@ -311,6 +318,8 @@ export function partOutcome(part: any, thingsCompared: number): { text: string; 
   const n = Array.isArray(part?.rows) && part.rows.length ? part.rows.length : thingsCompared;
   // "values", not "things": a thing can be several values (the four sides of a padding), and Figma
   // gives none for some (a border on plain text), so this number is not the number of things ticked.
+  // Fewer values than things ticked is said, so "15 things" beside "All 11" does not read as a gap.
+  if (n > 1 && thingsCompared > n) return { text: `All ${n} values this design sets are the same`, tone: 'success' };
   return { text: n > 1 ? `All ${n} values the same` : 'The same', tone: 'success' };
 }
 
