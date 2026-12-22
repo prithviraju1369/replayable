@@ -294,6 +294,27 @@ test('data lists on a test: datasets per environment, chosen rows; a run alone a
   assert.equal(withOne.status, 201, withOne.text);
   assert.deepEqual(withOne.data.job.actions.map(x => x.value), [null, 'yan@example.com', null]);
   assert.deepEqual((await query('SELECT label, dataset_row_id, execution FROM runs WHERE id = $1', [withOne.data.run.id])).rows, [{ label: 'yan', dataset_row_id: second.id, execution: 'browser' }]);
+  // What the run window and the recorder offer for it, and where it goes with those choices.
+  await own(null);
+  const offer = async (q = '') => (await api(`/sessions/${uses}/browser-options${q}`, { token: A.token })).data;
+  let o = await offer(`?environmentId=${envId}`);
+  assert.deepEqual(o.rows.map(r => [r.identifier, r.listed]), [['yan', true], ['zoe', true]]);
+  assert.equal(o.row, o.rows[0].id, 'the first of the test\'s own rows is suggested');
+  assert.ok(o.environments.some(e => e.id === envId && e.name === 'Shop'));
+  assert.ok(!JSON.stringify(o).includes('@example.com'), 'names of rows, never their values');
+  assert.deepEqual([(await offer('?environmentId=none')).environmentId, (await offer('?environmentId=none')).rows.filter(r => r.listed)], [null, []], 'the rows are for the environment asked about');
+  assert.deepEqual(o.sites, ['https://shop.example.com']);
+  await api(`/environments/${envId}/variables/BASE_URL`, { method: 'PUT', token: A.token, body: { value: 'https://staging.shop.example' } });
+  o = await offer(`?environmentId=${envId}`);
+  assert.deepEqual(o.sites, ['https://staging.shop.example'], 'an environment that moves the test says the address it really opens');
+  assert.equal((await api(`/sessions/${uses}/browser-options`, { token: B.token })).status, 404);
+  // The row chosen of several is the one it runs with.
+  const picked = await runUses(A.token, { ...here, rows: [second.id] });
+  assert.equal(picked.status, 201, picked.text);
+  assert.deepEqual([picked.data.job.actions[1].value, picked.data.job.actions[0].url.startsWith('https://staging.shop.example/')], ['yan@example.com', true]);
+  assert.equal((await api(`/runs/${picked.data.run.id}`, { token: A.token })).data.run.dataset_row_id, second.id, 'so that Run again takes the same row');
+  assert.equal((await runUses(A.token, { ...here, datasets: [] })).data.code, 'VARIABLES_UNRESOLVED', 'without data, the step still says what it needs');
+  await api(`/environments/${envId}/variables/BASE_URL`, { method: 'DELETE', token: A.token });
   await api(`/sessions/${uses}/data`, { method: 'PUT', token: A.token, body: { entries: [] } });
   await api(`/datasets/${col.id}/rows/${second.id}`, { method: 'DELETE', token: A.token });
   // Another workspace's row is never used.

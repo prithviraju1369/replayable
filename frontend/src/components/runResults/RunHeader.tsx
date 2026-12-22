@@ -27,10 +27,10 @@ const SEGMENT: Record<string, string> = { passed: 'bg-success-solid', failed: 'b
 export function RunHeader({
   verdict, testTitle, sessionId, status, device, grid, execution, computer = null, startedAt, tookMs, triggeredBy, matrixId, batchId,
   results, pending, selected, onSelectStep, actions, legend, nothingChecked = false,
-  environment = null, browser = null, screen = null, counts = null,
+  environment = null, dataRow = null, browser = null, screen = null, counts = null,
 }: {
   /** The environment it ran against (its name), or null when it ran on the recorded addresses. */
-  environment?: string | null;
+  environment?: string | null; /** the row of data it ran with */ dataRow?: string | null;
   /** The browser, in words ("Chrome", "Edge · Windows 11": lib/browserNames.ts). */
   browser?: string | null;
   /** The size of the browser window, in words ("1280 × 900"). */
@@ -91,6 +91,7 @@ export function RunHeader({
       <ul className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted" aria-label="About this run" data-testid="run-facts">
         <li className="inline-flex items-center min-w-0">{execution ? <RanOnBadge execution={execution} computer={computer} live={live} className="border-0! bg-transparent! px-0! text-sm! text-ink!" /> : <span>Not taken by a browser yet</span>}</li>
         <li data-testid="run-environment"><span className="text-subtle">Environment:</span> <span className="text-ink">{environment || 'None (the addresses as recorded)'}</span></li>
+        {dataRow && <li data-testid="run-data-row"><span className="text-subtle">Data:</span> <span className="text-ink">{dataRow}</span></li>}
         {browser && <li data-testid="run-browser"><span className="text-subtle">Browser:</span> <span className="text-ink">{browser}</span></li>}
         {(device || grid || screen) && <li className="inline-flex items-center gap-1.5 min-w-0" data-testid="run-screen"><span className="text-subtle">Device or screen size:</span>{/* One phrase with the numbers in it (lib/screenWords.ts): "1280 × 900 (as recorded)", "Desktop (1920 × 1080)". */}{screen ? <span className="text-ink">{screen}</span> : device && <DeviceBadge id={device} className="border-0! bg-transparent! px-0! text-sm! text-ink!" />}{grid && <GridBadge grid={grid} />}</li>}
         {/* While it runs, the first item says so ("Running in the cloud…"): no second "Running…" beside it. */}

@@ -203,7 +203,7 @@ test('another workspace sees and changes nothing', async () => {
   const w = await workspace(), x = await workspace(), p = await w.project('P');
   await w.testOf(p, 'A', [SIGN]);
   const [e] = await el.list(w.org);
-  for (const f of [() => el.get(x.org, e.id), () => el.change(x.org, e.id, { locators: ['#x'] }), () => el.rename(x.org, e.id, 'n'), () => el.join(x.org, e.id, e.id.replace(/.$/, '0')), () => el.remove(x.org, e.id), () => el.preview(x.org, { pageElementId: e.id })]) await assert.rejects(f, (err) => err.status === 404);
+  for (const f of [() => el.get(x.org, e.id), () => el.change(x.org, e.id, { locators: ['#x'] }), () => el.rename(x.org, e.id, 'n'), () => el.join(x.org, e.id, e.id.replace(/.$/, (c) => (c === '0' ? '1' : '0'))), () => el.remove(x.org, e.id), () => el.preview(x.org, { pageElementId: e.id })]) await assert.rejects(f, (err) => err.status === 404);
   assert.equal((await el.list(x.org)).length, 0);
 });
 

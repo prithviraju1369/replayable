@@ -120,6 +120,17 @@ router.get('/:id/data', async (req, res) => {
     res.json({ ok: true, entries, ...(await offeredFor(req.params.id)) });
   } catch (err) { res.status(500).json({ ok: false, error: err.message }); }
 });
+// What a run of this test in the person's own browser may be started with, and the sites it opens with
+// those choices (services/browserOptionsService.js): ?environmentId=<id|none>&row=<id|none>.
+router.get('/:id/browser-options', async (req, res) => {
+  try {
+    const { browserOptions } = await import('../services/browserOptionsService.js');
+    const one = (v) => (typeof v === 'string' && v ? v.toLowerCase() : null);
+    const options = await browserOptions({ sessionId: req.params.id, environmentId: one(req.query.environmentId), row: one(req.query.row), auth: req.auth, orgId: req.orgId });
+    if (!options) return res.status(404).json({ ok: false, error: 'Session not found' });
+    res.json({ ok: true, ...options });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message }); }
+});
 router.put('/:id/data', async (req, res) => {
   try {
     const { saveList } = await import('../services/testDataService.js');

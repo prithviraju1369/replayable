@@ -71,6 +71,7 @@ export function RunResults() {
   const [noChecks, setNoChecks] = useState(false);
   const [knownFault, setKnownFault] = useState<RunKnownFault | null>(null);
   const [environmentId, setEnvironmentId] = useState<string | null>(null);
+  const [dataRowId, setDataRowId] = useState<string | null>(null);
   const [environmentName, setEnvironmentName] = useState<string | null>(null);
   const [rowLabel, setRowLabel] = useState<string | null>(null);
   // The values the run made up for itself, said under the steps that used them (lib/madeValues.ts).
@@ -167,6 +168,7 @@ export function RunResults() {
         setStartedAt(runData.run.started_at || null);
         setCompletedAt(runData.run.completed_at || null);
         setEnvironmentId(runData.run.environment_id || null);
+        setDataRowId(runData.run.dataset_row_id || null);
         setEnvironmentName(runData.run.environment_name || null);
         setRowLabel(runData.run.label || null);
         setMade(runData.run.made && typeof runData.run.made === 'object' ? runData.run.made : null);
@@ -209,7 +211,7 @@ export function RunResults() {
     setRerunning(true);
     try {
       if (execution === 'browser') {
-        const { runId: next } = await runInBrowser(sessionId, { environmentId: environmentId || undefined });
+        const { runId: next } = await runInBrowser(sessionId, { environmentId: environmentId || 'none', row: dataRowId || 'none' });
         navigate(`/runs/${next}/results`);
         return;
       }
@@ -430,7 +432,7 @@ export function RunResults() {
         verdict={verdict} nothingChecked={noChecks} testTitle={testTitle} sessionId={sessionId} status={runStatus}
         device={device} grid={grid} execution={execution} computer={workerName} startedAt={startedAt} tookMs={tookMs}
         triggeredBy={startedByLabel(triggeredBy, startedByName)} matrixId={matrixId} batchId={batchId}
-        environment={environmentName} browser={browserOfRun(grid)} screen={runScreen({ device_profile: device, viewport: atRecordedSize || execution === 'browser' ? viewport : null, screen: viewport, execution })} counts={counts}
+        environment={environmentName} dataRow={dataRowId ? rowLabel : null} browser={browserOfRun(grid)} screen={runScreen({ device_profile: device, viewport: atRecordedSize || execution === 'browser' ? viewport : null, screen: viewport, execution })} counts={counts}
         results={results} pending={missing} selected={tab === 'all' ? selected : null} onSelectStep={seq => select(seq, { reveal: true })}
         actions={actions} legend={legend}
       />

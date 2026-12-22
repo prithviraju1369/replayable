@@ -54,9 +54,12 @@ export function startExtensionConnect(): Promise<ConnectStart> {
   });
 }
 
+/** The recorder takes a row of data for a run in this browser (1.0.45). */
+export const takesRow = () => features.includes('run-data');
+
 // A fresh ping first: the detection made when the page loaded can be stale (the extension
 // was reloaded or disabled since), and a dead bridge would otherwise mean a silent wait.
-export async function runInBrowser(sessionId: string, options: { environmentId?: string; speed?: BrowserRunSpeed } = {}): Promise<{ runId: string; total: number }> {
+export async function runInBrowser(sessionId: string, options: { environmentId?: string; speed?: BrowserRunSpeed; /** a row of data, or 'none' */ row?: string } = {}): Promise<{ runId: string; total: number }> {
   if (!(await detectExtension(true))) throw new Error(EXTENSION_MISSING_MESSAGE);
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve, reject) => {
@@ -69,7 +72,7 @@ export async function runInBrowser(sessionId: string, options: { environmentId?:
     }
     window.addEventListener('message', onMessage);
     // Without `speed` (an extension from before replay speed) the extension's own setting applies.
-    window.postMessage({ type: 'QA_RUN_IN_BROWSER', requestId, sessionId, environmentId: options.environmentId || null, ...(options.speed ? { speed: options.speed } : {}) }, '*');
+    window.postMessage({ type: 'QA_RUN_IN_BROWSER', requestId, sessionId, environmentId: options.environmentId || null, ...(options.speed ? { speed: options.speed } : {}), ...(options.row ? { row: options.row } : {}) }, '*');
   });
 }
 

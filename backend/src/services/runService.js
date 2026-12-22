@@ -738,7 +738,7 @@ export async function getRunById(id) {
             -- the run it waits for and starts from (services/runOrderService.js): { id, title, status }
             (SELECT json_build_object('id', src.id, 'title', ss.title, 'status', src.status, 'sessionId', src.session_id) FROM runs src JOIN sessions ss ON ss.id = src.session_id WHERE src.id = r.handover_from) AS starts_from,
             -- where it was: the environment's name, and the data row it was started with
-            (SELECT e.name FROM environments e WHERE e.id = r.environment_id) AS environment_name, r.label,
+            (SELECT e.name FROM environments e WHERE e.id = r.environment_id) AS environment_name, r.label, r.dataset_row_id,
             -- the test's name and how its steps did, as the lists of runs give them: what a
             -- notice about this one run says (the desktop app's "Test passed", get_run)
             (SELECT s.title FROM sessions s WHERE s.id = r.session_id) AS session_title,

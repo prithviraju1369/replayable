@@ -273,6 +273,11 @@ export interface TestDataEntry { datasetId: string; datasetName?: string; rowCou
 /** `names`: the variables the steps use and the helper each is in; `offered`: datasets that fit them, not in the list. */
 export interface TestData { entries: TestDataEntry[]; names?: { name: string; helper: string | null }[]; offered?: TestDataEntry[]; /** Per dataset, the columns no step names: their values change nothing. */ unused?: Record<string, string[]>; /** Datasets of the list that a step the run does uses (a step turned off does not count). */ inUse?: string[] }
 export const fetchTestData = (sessionId: string) => apiFetch<TestData>(`/sessions/${sessionId}/data`);
+/** What a run in this browser may be started with (backend services/browserOptionsService.js): the rows for that
+ *  environment and the one chosen or suggested (null: no data, it runs once as written). */
+export interface BrowserOptions { environmentId: string | null; rows: { id: string; identifier: string; dataset?: string; listed: boolean }[]; row: string | null }
+export const fetchBrowserOptions = (sessionId: string, environmentId: string) =>
+  apiFetch<BrowserOptions>(`/sessions/${sessionId}/browser-options?environmentId=${encodeURIComponent(environmentId)}`);
 export const saveTestData = (sessionId: string, entries: TestDataEntry[]) =>
   apiFetch<TestData>(`/sessions/${sessionId}/data`, { method: 'PUT', body: JSON.stringify({ entries: entries.map(({ datasetId, rowIds, environmentIds }) => ({ datasetId, rowIds, environmentIds })) }) });
 export const createDataset = (name: string) =>

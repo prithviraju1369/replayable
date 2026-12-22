@@ -1,12 +1,12 @@
 import { WhichOne } from '../components/fromCode/WhichOne';
 import { TestDataList, UnusedColumns } from '../components/TestDataList';
-import { fetchDatasetRows, fetchTestData, type TestDataEntry } from '../lib/api';
+import { fetchBrowserOptions, fetchDatasetRows, fetchTestData, type BrowserOptions, type TestDataEntry } from '../lib/api';
 import { useState, useEffect, useRef } from 'react';
 import { Crumbs, crumbsOf } from '../components/Crumbs';
 import { callRuleWords, ordinal } from '../lib/stepWords.js';
 import { plainStep, plainTarget, stepLabel, networkRuleWords, LOADS_AGAIN, uploadFiles, scrollMade, hasElement } from '../lib/stepLabels';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router';
-import { detectExtension, runInBrowser, extensionFeatures } from '../lib/extensionBridge';
+import { detectExtension, runInBrowser, extensionFeatures, takesRow } from '../lib/extensionBridge';
 import { useRunTargets, gridHint, browserRunRefusal, engineNote, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE, speedOptions, speedHint, stepDelayFor, type Execution, type RunSpeed } from '../lib/runTargets';
 import { browserData } from '../lib/browserData';
 import { describeRoute } from '../lib/runRoute';
@@ -276,7 +276,20 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   const ownRows = dataForRun.filter(e => !offeredIds.includes(e.datasetId)).flatMap(e => dataRows[e.datasetId]?.map(r => ({ datasetId: e.datasetId, datasetName: e.datasetName, identifier: r.identifier }))
     ?? Array.from({ length: e.rowIds?.length ?? e.rowCount ?? 0 }, () => ({ datasetId: e.datasetId, datasetName: e.datasetName })));
   const hereWith = browserData(ownRows, dataInUse);
-  const browserWhyNot = browserRunRefusal(browserRun, environmentId, defaultEnvironmentId) || hereWith.refused;
+  const rowsHere = !!extension && takesRow();
+  const browserWhyNot = browserRunRefusal(browserRun, environmentId, defaultEnvironmentId) || (rowsHere ? null : hereWith.refused);
+  // The rows this browser may run with, one at a time, for the environment chosen: the server's own answer.
+  const [browserOptions, setBrowserOptions] = useState<BrowserOptions | null>(null);
+  const [browserRow, setBrowserRow] = useState('none');
+  const severalSets = new Set(browserOptions?.rows.map(r => r.dataset)).size > 1;
+  useEffect(() => {
+    if (!rowsHere || !environmentId) return;
+    let mine = true;
+    setBrowserOptions(null);
+    fetchBrowserOptions(sessionId, environmentId).then(o => { if (mine) { setBrowserOptions(o); setBrowserRow(o.row || 'none'); } })
+      .catch(() => { if (mine) { setBrowserOptions({ environmentId: null, rows: [], row: null }); setBrowserRow(''); } });
+    return () => { mine = false; };
+  }, [rowsHere, sessionId, environmentId]);
   const extraEngines = enginePick.some(e => e !== 'chromium');
   const gridWhyNot = ready ? gridHint(targets) : null;
   // A site on the person's own machine or network cannot be opened from BrowserStack.
@@ -385,6 +398,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
     } else if (speeds.length > 0) {
       options.speed = chosenSpeed;
     }
+    if (execution === 'browser' && rowsHere && browserRow) options.row = browserRow;
     onRun(options);
   }
 
@@ -403,7 +417,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   const chip = (on: boolean, locked = false) => cx('inline-flex items-center gap-2 h-8 px-2.5 rounded-md border text-sm transition-colors',
     locked ? 'opacity-60 cursor-not-allowed border-line bg-card text-muted' : on ? 'cursor-pointer border-brand-300 bg-brand-50 text-brand-800' : 'cursor-pointer border-line bg-card text-ink hover:border-line-strong');
   const LABEL = 'block text-xs font-medium text-muted mb-1';
-  const cannotStart = (execution !== 'browser' && rowsMissing) || !ready || !saying.canRun || !execution || (execution !== 'browser' && runCount === 0);
+  const cannotStart = (execution === 'browser' ? rowsHere && !browserOptions : rowsMissing) || !ready || !saying.canRun || !execution || (execution !== 'browser' && runCount === 0);
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onCancel}>
@@ -488,12 +502,26 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                   <p className="text-subtle mt-1.5">Only for this run. To change what the test always uses, go to Data on the test’s page.</p>
                 </fieldset>
               )}
-              {dataForRun.length > 0 && execution === 'browser' && (
+              {execution === 'browser' && rowsHere && !!browserOptions?.rows.length && (
+                <div className="order-2 sm:col-span-2" data-testid="run-browser-rows">
+                  <label htmlFor="run-browser-row" className={LABEL}>Data</label>
+                  <Select id="run-browser-row" value={browserRow} onChange={e => setBrowserRow(e.target.value)} className="w-full">
+                    {[...new Set(browserOptions.rows.map(r => r.dataset))].map(name => (
+                      <optgroup key={name} label={name || 'Dataset'}>
+                        {browserOptions.rows.filter(r => r.dataset === name).map(r => <option key={r.id} value={r.id}>{r.identifier}{severalSets && ` · ${name}`}</option>)}
+                      </optgroup>
+                    ))}
+                    <option value="none">No data: runs as recorded</option>
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">{!browserOptions.row && browserRow === 'none' && browserOptions.rows.some(r => r.listed) && 'No step that is turned on uses this test’s data. '}This browser runs one row at a time. To run several at once, run it on a computer with the desktop app or in the cloud.</p>
+                </div>
+              )}
+              {dataForRun.length > 0 && execution === 'browser' && !rowsHere && (
                 <p className="order-2 sm:col-span-2 text-xs text-muted" data-testid="run-browser-data">{hereWith.note || 'This test has no data of its own for this environment. To run it here with a row of a dataset, add the dataset under Data on the test’s page.'}</p>
               )}
               {/* Said only when it applies: the form stays short for the ordinary run. */}
               {environments.length > 0 && environmentId === NO_ENVIRONMENT && (
-                <p className="order-2 sm:order-3 sm:col-span-2 text-xs text-muted -mt-1.5">Steps use the addresses and values recorded with the test.</p>
+                <p className="order-2 sm:order-3 sm:col-span-2 text-xs text-muted -mt-1.5">{(execution === 'browser' ? rowsHere && !['', 'none'].includes(browserRow) : rowCountOn > 0) ? 'Steps use the addresses recorded with the test, and the values of the data chosen.' : 'Steps use the addresses and values recorded with the test.'}</p>
               )}
               {emulated && execution !== 'browser' && (
                 <p className="order-4 sm:col-span-2 text-xs text-muted -mt-1.5">The run behaves like that phone or tablet: its screen size and touch. Design checks still compare against the frames the steps were recorded with.</p>
@@ -1243,7 +1271,7 @@ export function SessionDetail() {
     try {
       if (options.execution === 'browser') {
         // The extension creates the run itself (with its own sign-in) and replays it in a new tab.
-        const { runId } = await runInBrowser(sessionId, { environmentId: options.environmentId, speed: options.speed });
+        const { runId } = await runInBrowser(sessionId, { environmentId: options.environmentId, speed: options.speed, row: options.row });
         toast.dismiss(pending);
         setRunTriggered(true);
         navigate(`/runs/${runId}/results`);
