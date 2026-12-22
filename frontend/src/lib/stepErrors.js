@@ -312,6 +312,9 @@ export function humanizeStepError(raw, of) {
   if (state) return { summary: state, detail: text };
   // Not on the page at all: named, with how long the run waited and what to do next.
   // "Element not found within 10000ms …" up to desktop 1.1.40, "Not found on the page after 10 s …" from 1.1.41.
+  // What was there reads otherwise, so it was not taken for it (runner engine/wordsFit.js wordsMissing).
+  const otherWords = text.match(/^Not found on the page after ([\d.]+) s: nothing there reads “([\s\S]+?)”\.(?: The closest reads “([\s\S]+)”\.)?$/);
+  if (otherWords) return { summary: `“${cut(otherWords[2])}” was not on the page${waited(String(Number(otherWords[1]) * 1000))}.${otherWords[3] ? ` The closest thing there says “${cut(otherWords[3])}”.` : ''}`, detail: text, next: NOT_THERE_NEXT };
   const goneNow = text.match(/^Not found on the page(?: after ([\d.]+) s)?/);
   const gone = goneNow ? [goneNow[0], goneNow[1] ? String(Number(goneNow[1]) * 1000) : undefined] : text.match(/^Element not found(?: within (\d+)\s*ms)?/i);
   if (gone && !/^Element not found within \d+ms with the code's own locator \([\s\S]*?\): /.test(text)) {

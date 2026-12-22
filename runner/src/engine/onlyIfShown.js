@@ -6,6 +6,7 @@
 // found is a real failure. Steps that do not act on an element ignore the flag.
 import { findElement as defaultFindElement } from './selfHealingLocator.js';
 import { scopeForStep as defaultScopeForStep } from './frames.js';
+import { wordsOf, locatorsOf } from './wordsFit.js';
 import { namesElement } from './codeLocator.js';
 
 export const ONLY_IF_SHOWN_WAIT_MS = 3000;
@@ -56,7 +57,7 @@ export async function probeShown(page, action, { timeoutMs = ONLY_IF_SHOWN_WAIT_
   try {
     const { scope } = await scopeForStep(page, action, { timeoutMs, urlGraceMs: Math.min(timeoutMs, 3000) });
     const left = Math.max(250, timeoutMs - (now() - started));
-    const found = await findElement(scope, action, { timeoutMs: left, healGraceMs: Math.min(left, 3000), ...(action.action_type === 'upload' ? { state: 'attached' } : {}) });
+    const found = await findElement(scope, action, { timeoutMs: left, healGraceMs: Math.min(left, 3000), ...(action.action_type === 'upload' ? { state: 'attached' } : {}), ...(action.action_type === 'assert-element-visible' ? { words: wordsOf(action, locatorsOf(action)) } : {}) });
     return { shown: true, locatorLog: found?.locatorLog ?? null };
   } catch (err) {
     if (!isNotShownError(err)) throw err;

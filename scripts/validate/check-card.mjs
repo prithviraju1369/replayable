@@ -68,7 +68,7 @@ try {
   const price = await lines(p);
   check((await card(p).locator('[data-testid=clicked-subject]').innerText()) === '“$40.00”', 'the card names what was clicked in the page\'s own words');
   check(price.length <= 4 && price[0] === 'It says “$40.00”' && price.some(l => /^It is more than 0/.test(l)) && price.some(l => /^It is shown on the page/.test(l)), `at most four lines that fit a price (${price.join(' | ')})`);
-  check(!/colour|style|#[0-9a-f]{6}|px|price"|data-|keyboard/i.test(await card(p).innerText()), 'nothing about how it looks or what the page\'s code calls it');
+  check(!/colour|style|#[0-9a-f]{6}|px|price"|data-|keyboard/i.test((await card(p).innerText()).replace(/HTML element: .*/, '')), 'nothing about how it looks or what the page\'s code calls it, apart from the one line that names the HTML element');
   const box = await card(p).boundingBox(), at = await p.locator('.card:nth-child(1) .price').boundingBox();
   check(!!box && !!at && (box.x >= at.x + at.width || box.x + box.width <= at.x || box.y >= at.y + at.height || box.y + box.height <= at.y), 'the card sits beside what was clicked, not on it');
   await tick(p, 'It is more than 0'); await press(p, /^Add check$/);

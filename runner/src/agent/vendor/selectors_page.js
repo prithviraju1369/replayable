@@ -77,6 +77,50 @@ var __qaExt = (() => {
     if (/\d{4,}/.test(v)) return true;
     return false;
   }
+  var SHORT_WORDS = new Set("is on in to go no by of up my at or if as do so we us me it an ui id ad ok tv hr pc ab bg fg lg md sm xs xl px js ts db ai ip os qa io css img btn nav txt hdr ftr svg pdf url src str lbl grp wrp cta html http www ctx ltr rtl sub hbox vbox tbl thumb rhs lhs dl dt dd th td tr ul ol li hd sd kb gb mb pt pb pl pr mt ml mr py mx my".split(" "));
+  var UNIT = /^[a-z]+\d+(?:px|x|xl|cols?|columns?|rows?|up|down|st|nd|rd|th|ms|s|h|d|k|vh|vw|rem|em|deg|pct|dp)$/i;
+  var isWord = (p) => {
+    const s = p.toLowerCase();
+    return SHORT_WORDS.has(s) || s.length >= 3 && /[aeiouy]/.test(s) && !/[^aeiouy]{5,}/.test(s);
+  };
+  function madeUp(piece) {
+    if (piece.length < 5) return false;
+    if (/\d/.test(piece)) {
+      if (UNIT.test(piece) || /^\d+(?:cols?|columns?|rows?|items?|up|across|wide)$/i.test(piece)) return false;
+      if (/^\d+[a-z]{4,}$/i.test(piece)) return true;
+      return (piece.match(/\d+|\D+/g) || []).length >= 3;
+    }
+    if (!/[A-Z]/.test(piece)) return piece.length <= 8 && !/[aeiouy]/.test(piece);
+    if (!/[a-z]/.test(piece) || piece.length > 8) return false;
+    const humps = piece.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) || [];
+    if (humps.length === 1) return !isWord(piece);
+    return humps.some((h, i) => {
+      if (isWord(h)) return false;
+      if (/^[A-Z]{2,}$/.test(h)) return i !== humps.length - 1 && i !== 0;
+      if (h.length === 1) return !(i === 0 && /^[ei]$/.test(h) || i === humps.length - 1 && humps.length === 2 && humps[0].length >= 4);
+      return true;
+    });
+  }
+  function looksGeneratedClass(value) {
+    const v = String(value || "");
+    if (!v) return true;
+    if (/^(?:css|svelte|emotion|astro)-(?=[a-z\d]*\d)[a-z\d]{4,}(?:-|$)/i.test(v) || /^jss\d+$/.test(v)) return true;
+    if (/^sc-(?!ion-)[A-Za-z\d]{4,}-\d+$/.test(v)) return true;
+    if (/^css-[a-z\d]{5,8}$/.test(v) || /^r-(?=[a-z]*\d)[a-z\d]{6,8}$/.test(v)) return true;
+    if (/__(?=[a-z]*[A-Z\d])[A-Za-z\d]{5}$/.test(v)) return true;
+    if (/^css-dev-only/.test(v) || /^ng-tns-/.test(v)) return true;
+    if (/^(?:mat|cdk|mdc)-[a-z-]*-\d+$/i.test(v)) return true;
+    if (/^[a-f\d]{8,}$/i.test(v) && /\d/.test(v)) return true;
+    if (/^\d+$/.test(v) || /\d{4,}/.test(v) || /^[A-Za-z][\w-]*[A-Za-z]-\d{3,}$/.test(v)) return true;
+    if (/^_(?!_)/.test(v)) return true;
+    if (/[[\]:/()]/.test(v)) return false;
+    return v.split(/[-_]+/).some(madeUp);
+  }
+  function writtenClasses(el) {
+    const all = String(el && el.getAttribute && el.getAttribute("class") || "").split(/\s+/).filter(Boolean);
+    const styled = all.some((c) => /^sc-/.test(c) && looksGeneratedClass(c));
+    return all.filter((c) => !looksGeneratedClass(c) && !(styled && /^(?=.*[A-Z])[A-Za-z]{5,7}$/.test(c)));
+  }
   function looksIndexed(value) {
     const v = String(value || "");
     if (!v || looksGenerated(v)) return false;
@@ -333,7 +377,6 @@ var __qaExt = (() => {
   var MAX_INNER = 3;
   var MAX_CHAINS = 6;
   var cssEscape = (v) => typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/([^\w-])/g, "\\$1");
-  var stableClasses = (el) => (typeof el.className === "string" ? el.className : "").split(/\s+/).filter((c) => c && !/^[a-z]{1,3}[A-Z]/.test(c) && !/^_/.test(c) && !/[0-9]{3,}/.test(c) && !/^css-/.test(c));
   function partCandidates(el, ctx, max = MAX_INNER) {
     const tag = el.tagName.toLowerCase();
     const raw = [];
@@ -354,7 +397,7 @@ var __qaExt = (() => {
     if (role) raw.push(`${tag}[role="${cssEscape(role)}"]`);
     const type = el.getAttribute("type");
     if (type) raw.push(`${tag}[type="${cssEscape(type)}"]`);
-    const classes = stableClasses(el);
+    const classes = writtenClasses(el);
     if (classes.length) raw.push(`${tag}.${classes.slice(0, 3).map(cssEscape).join(".")}`);
     if (tag.includes("-")) raw.push(tag);
     if (el.parentElement) {
@@ -530,14 +573,7 @@ var __qaExt = (() => {
 
   // replayable-recorder/src/selectors/strategies/cssClass.js
   function generateCssClassSelector(element) {
-    const className = element.getAttribute("class");
-    if (!className) return null;
-    const classes = className.split(/\s+/).filter((c) => {
-      if (!c) return false;
-      if (/^[a-z]{1,3}[A-Z]/.test(c)) return false;
-      if (/^_/.test(c) || /[0-9]{3,}/.test(c)) return false;
-      return true;
-    });
+    const classes = writtenClasses(element);
     if (classes.length === 0) return null;
     const tag = element.tagName.toLowerCase();
     const selector2 = `${tag}.${classes.slice(0, 3).map((c) => CSS.escape(c)).join(".")}`;
@@ -866,7 +902,7 @@ var __qaExt = (() => {
   // replayable-recorder/src/selectors/strategies/finderSelector.js
   function generateFinderSelector(element) {
     try {
-      return finder(element, { root: document.body, idName: () => true, className: (name) => !name.match(/^[a-z]{1,3}[A-Z]/), tagName: () => true, attr: (name) => ["data-testid", "data-qa", "role", "aria-label"].includes(name), seedMinLength: 1, optimizedMinLength: 2, threshold: 1e3 });
+      return finder(element, { root: document.body, idName: () => true, className: (name) => !looksGeneratedClass(name), tagName: () => true, attr: (name) => ["data-testid", "data-qa", "role", "aria-label"].includes(name), seedMinLength: 1, optimizedMinLength: 2, threshold: 1e3 });
     } catch {
       return null;
     }
@@ -1084,7 +1120,7 @@ var __qaExt = (() => {
     if (values.some((v) => v && v.length >= 4 && looksGenerated(v) && !/\s/.test(v))) score -= 35;
     else if (values.some((v) => v && looksIndexed(v))) score -= 20;
     if (/normalize-space\(\.\)=(?:'[^']*\d[^']*'|"[^"]*\d[^"]*")|text="[^"]*\d[^"]*"/.test(s)) score -= 10;
-    if (/\.[a-z]{1,3}[A-Z]|\.[\w-]*__[\w-]{5,}|--[a-f0-9]{5,}|\.css-[a-z0-9]{5,}/.test(s)) score -= 15;
+    if (!/^\(?\//.test(s) && [...s.replace(/\[[^\]]*\]|"[^"]*"/g, "").matchAll(/\.((?:\\.|[\w-])+)/g)].some((m) => looksGeneratedClass(m[1].replace(/\\(.)/g, "$1")))) score -= 15;
     score -= Math.floor(s.length / 120) * 3;
     return Math.max(1, Math.min(100, score));
   }

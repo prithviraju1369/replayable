@@ -15,7 +15,7 @@ const core = (text) => { const a = text.indexOf('// ── shared core'), b = te
 const skip = !fs.existsSync(ext) && 'extension repo not checked out next to this one';
 
 test('whole-file mirrors are identical', { skip }, () => {
-  for (const name of ['urlPattern.js', 'placeholderFiles.js', 'pageStyles.js', 'elementFacts.js', 'a11yCheck.js', 'valueCompare.js', 'listCheck.js', 'pageHealth.js', 'downloadCheck.js', 'apiCallSpec.js', 'conditions.js', 'compareCheck.js', 'dateFieldWords.js', 'turnedOff.js', 'otherSite.js']) {
+  for (const name of ['urlPattern.js', 'placeholderFiles.js', 'pageStyles.js', 'elementFacts.js', 'a11yCheck.js', 'valueCompare.js', 'listCheck.js', 'pageHealth.js', 'downloadCheck.js', 'apiCallSpec.js', 'conditions.js', 'compareCheck.js', 'dateFieldWords.js', 'turnedOff.js', 'otherSite.js', 'wordsFit.js', 'wordsFit.cases.js']) {
     assert.equal(read(path.join(runner, 'engine', name)), read(path.join(ext, 'replay', name)), `${name} differs between runner/src/engine and extension src/replay`);
   }
 });
@@ -30,4 +30,10 @@ test('shared-core blocks are identical', { skip }, () => {
 const frameCore = (text) => { const a = text.indexOf('// ── shared with the extension'), b = text.indexOf('// ── end shared ──'); assert.ok(a >= 0 && b > a, 'frame markers'); return text.slice(a, b); };
 test('frame matching is identical', { skip }, () => {
   assert.equal(frameCore(read(path.join(runner, 'engine/frames.js'))), frameCore(read(path.join(ext, 'replay/frameMatch.js'))), 'engine/frames.js vs replay/frameMatch.js');
+});
+
+// The words a check's element must have: judged inside the page by the runner, so the text stands there indented.
+const wordsCore = (text) => { const a = text.indexOf('// ── the words a check'), b = text.indexOf('// ── end of the words ──'); assert.ok(a >= 0 && b > a, 'words markers'); return text.slice(a, b).split('\n').map(l => l.trim().replace(/^export /, '')).join('\n'); };
+test('what a check takes for its element is judged the same', { skip }, () => {
+  assert.equal(wordsCore(read(path.join(runner, 'engine/locatorConsensus.js'))), wordsCore(read(path.join(ext, 'selectors/consensus.js'))), 'engine/locatorConsensus.js vs selectors/consensus.js');
 });

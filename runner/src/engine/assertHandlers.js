@@ -1,6 +1,7 @@
 import { parseCompareSpec, valuesOf, judgeCompare, compareFailureMessage, compareDetails } from './compareCheck.js';
 import { findElement, resolveLocator, buildLocatorLog } from './selfHealingLocator.js';
 import { resolveChainInPage } from './locatorConsensus.js';
+import { wordsOf, locatorsOf, onlyItsPlace } from './wordsFit.js';
 import { findVisibleTextInPage } from './textMatch.js';
 import { usesCode, fromCode, namesElement, anyShown, countByCode, itemsByCode, everyShown, waitOf, checkWaitOf } from './codeLocator.js';
 import { addressMatcher } from './networkCapture.js';
@@ -59,7 +60,7 @@ const NEG_ASSERT_TIMEOUT_MS = 3000;
 
 export async function assertElementVisible(page, action) {
   if (action.code?.each === true && usesCode(action)) return everyShown(page, action, ASSERT_TIMEOUT_MS);
-  const { locator, selectorUsed, locatorLog } = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS });
+  const { locator, selectorUsed, locatorLog } = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, words: wordsOf(action, locatorsOf(action)) });
   // Default mode ("assert", or no input_type set — all pre-existing recorded sessions)
   // only checks visibility, same as always. "validate" is an explicit opt-in (set via the
   // dashboard) to also require the element's text to contain the recorded value — this is
@@ -145,7 +146,7 @@ export async function assertElementHas(page, action) {
   // Only counted, and by what the code names: about no element of its own (a page made of
   // frames has not even a body to stand on).
   if (!action.code?.locator && spec.rules.every(r => r && r.kind === 'count' && r.code)) return assertCounts(page, action, spec);
-  let found = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, state: 'attached' });
+  let found = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, state: 'attached', words: wordsOf(action, locatorsOf(action)) });
   const options = factOptionsOf(spec.rules);
   const timeoutMs = checkWaitOf(action, Number.isFinite(Number(spec.timeoutMs)) ? Number(spec.timeoutMs) : ELEMENT_HAS_TIMEOUT_MS);
   const deadline = Date.now() + timeoutMs;
@@ -335,7 +336,7 @@ export async function assertList(page, action) {
     }
   };
   const details = (results, items, pages) => ({ kind: 'list', target: spec.target || null, results, ...listSummary(items, pages) });
-  const fail = (results, items, pages) => Object.assign(new Error(listFailureMessage(spec.target, results, spec)), { locatorLog, details: details(results, items, pages) });
+  const fail = (results, items, pages) => Object.assign(new Error(listFailureMessage(spec.target, results, spec) + onlyItsPlace(locatorLog, items.length)), { locatorLog, details: details(results, items, pages) });
 
   const deadline = Date.now() + timeoutMs;
   let first = { items: [], total: 0 };

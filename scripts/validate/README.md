@@ -32,6 +32,7 @@ node mailbox.mjs [hosted,cli,browser,page] # "Wait for an email": a sign-up page
 node values.mjs [hosted,cli,browser] # "Values…": several clicks in the recorder (all like them, only these, compare with another value), validations added on the test page against the recorded values (own page on :8974)
 node point-not-type.mjs        # the dashboard's "point instead of type" pieces clicked through: environment location, tick boxes and mailbox form, a block's condition from the test's elements, a forced answer from the last run's requests, the email's code by example (own page on :8975)
 node marked-text.mjs [hosted,cli,browser] # "Text is on the page" with a marked changing part: recorded in the extension, replayed everywhere (own page on :8976)
+node other-layout.mjs [hosted,browser] # class names made anew by a next build, and a page that answers with another layout: a check never takes a look-alike (own page on :8984)
 node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is added, and "Leave one out…" of a selection of values (own page on :8977)
 node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
 node keep-open.mjs both|key    # what is open on the page (a menu, a popover, a tooltip) stays open until the check on it is added, for eight ways a page closes things (own page on :8991)
@@ -45,6 +46,7 @@ node tags.mjs                # a tag in the page's code: scripts, meta, link, if
 node record-echo.mjs         # a page and a chat frame that log an error for every message they hear, in a new tab: recording, going back and forth and a run in this browser stay quick, nothing is lost. QA_EXTENSION_DIST as above (own page on :8971)
 node record-order.mjs        # a check of a request stands after the click or key that sent it, also when the page is quicker than the recorder. QA_EXTENSION_DIST as above (own page on :8974)
 node record-late.mjs         # two messages to one address, the checked one 17 s after the click: the check waits long enough, and the other message is no warning; OLD_RECORDER=1 with a build before 1.0.48. QA_EXTENSION_DIST as above (own page on :8975)
+node html-note.mjs           # "Something on the page" names the HTML element: beside the pointer, on the card, for each part; it is what the click takes. QA_EXTENSION_DIST as above (own page on :8977)
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above

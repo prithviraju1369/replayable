@@ -180,3 +180,10 @@ test('an "is hidden" check of something the page does not have: says which check
   assert.match(humanizeStepError('“Settings” should not be on the page at all (it is there, but hidden)')?.next || '', /the screenshot does not show it/);
   assert.equal(humanizeStepError('“Settings” should not be on the page at all (it is there, but hidden)')?.summary, '“Settings” should not be on the page at all (it is there, but hidden)');
 });
+
+test('a check that found only something reading otherwise: says what was meant and what was there', () => {
+  const said = humanizeStepError('Not found on the page after 10 s: nothing there reads “View All … Rooms”. The closest reads “View Details”.', { action_type: 'assert-element-has', locator_value_1: 'span.btn-label' });
+  assert.equal(said?.summary, '“View All … Rooms” was not on the page (waited 10 s). The closest thing there says “View Details”.');
+  assert.match(said?.next || '', /Change this step/);
+  assert.equal(humanizeStepError('Not found on the page after 10 s: nothing there reads “Pay now”.')?.summary, '“Pay now” was not on the page (waited 10 s).');
+});

@@ -3,6 +3,7 @@
   "inputs": [
     "replayable-recorder/src/recorder/ActionBuilder.js",
     "replayable-recorder/src/recorder/ValueExtractor.js",
+    "replayable-recorder/src/recorder/eventTime.js",
     "replayable-recorder/src/replay/placeholderFiles.js",
     "replayable-recorder/src/selectors/SelectorGenerator.js",
     "replayable-recorder/src/selectors/landmarks.js",
@@ -27,5 +28,5 @@
     "replayable/runner/src/agent/vendor/entry.js",
     "replayable/runner/src/agent/vendor/selectorsEntry.js"
   ],
-  "sha256": "66d543e2834f6badf42ef05cc6a9b80529c3c0d2ef7c95c25f91356164010bb1"
+  "sha256": "b5f3e51c994be238f7f8f9bbe516dddd14804a1f7f57d82c98c161ac3d3580ba"
 }

@@ -181,12 +181,12 @@ try {
     await setBug('unsorted');
     const unsorted = await run(sessionId)[w]();
     console.log(`${w}, a header that no longer sorts: ${summary(unsorted)}`);
-    check(unsorted.run.status === 'failed' && failures(unsorted).length === 1 && failures(unsorted)[0] === 'column “Total” of table “Orders”: should be sorted low to high, but “$12.00” (1st) comes before “$9.50” (2nd)', `${w}: fails on the order of the column, in words (${failures(unsorted)[0]})`);
+    check(unsorted.run.status === 'failed' && failures(unsorted).length === 1 && failures(unsorted)[0] === 'Column “Total” of table “Orders”: should be sorted low to high, but “$12.00” (1st) comes before “$9.50” (2nd)', `${w}: fails on the order of the column, in words (${failures(unsorted)[0]})`);
 
     await setBug('status');
     const status = await run(sessionId)[w]();
     console.log(`${w}, an order with the wrong status: ${summary(status)}`);
-    check(status.run.status === 'failed' && failures(status).length === 1 && failures(status)[0] === 'column “Status” of table “Orders”: in the row where Order is “A-1024”, Status should be “Paid” (it reads “Pending”)', `${w}: fails on exactly that row, in words (${failures(status).join(' | ').slice(0, 200)})`);
+    check(status.run.status === 'failed' && failures(status).length === 1 && failures(status)[0] === 'Column “Status” of table “Orders”: in the row where Order is “A-1024”, Status should be “Paid” (it reads “Pending”)', `${w}: fails on exactly that row, in words (${failures(status).join(' | ').slice(0, 200)})`);
 
     await setBug('repeat');
     const repeat = await run(sessionId)[w]();

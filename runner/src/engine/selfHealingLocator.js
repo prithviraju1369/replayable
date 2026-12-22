@@ -25,6 +25,7 @@ export function buildLocatorLog(locators, usedIndex, outcomes, startedAt) {
 }
 
 import { resolveChainInPage } from './locatorConsensus.js';
+import { wordsMissing } from './wordsFit.js';
 import { usesCode, findByCode, waitOf } from './codeLocator.js';
 
 // A fallback selector that matches while the primary one does not is not trusted at once:
@@ -63,7 +64,8 @@ async function pinnedHandle(page) {
 }
 
 // options: timeoutMs (step timeout), healGraceMs (see HEAL_GRACE_MS), state: 'attached'
-// to accept an element that is in the DOM but not visible (upload's hidden file input).
+// to accept an element that is in the DOM but not visible (upload's hidden file input),
+// words: what a check's element must read (wordsFit.js wordsOf).
 // Resolves to { locator, handle?, selectorUsed, locatorLog }.
 // A step that came from code, and whose selectors no run has taken yet, is found with the
 // code's own locator (codeLocator.js; `field`: the kind of step, when it is about a field).
@@ -90,7 +92,9 @@ export async function findElement(page, action, options = {}) {
   const graceEnd = startedAt + Math.min(options.healGraceMs ?? HEAL_GRACE_MS, timeoutMs);
   let graceWaited = false;
   let outcomes = []; // last outcome seen per selector
-  const notFound = () => Object.assign(new Error(`Not found on the page after ${Math.round(timeoutMs / 100) / 10} s (looked for in ${locators.length} ${locators.length === 1 ? 'way' : 'ways'})`), {
+  const words = options.words || null;
+  let closest = null;
+  const notFound = () => Object.assign(new Error(words && (words.always || closest) ? wordsMissing(timeoutMs, words, closest) : `Not found on the page after ${Math.round(timeoutMs / 100) / 10} s (looked for in ${locators.length} ${locators.length === 1 ? 'way' : 'ways'})`), {
     locatorLog: buildLocatorLog(locators, -1, outcomes, startedAt),
   });
   // The log keeps its shape; a grace wait adds `healGrace` so a run shows that the step
@@ -111,16 +115,16 @@ export async function findElement(page, action, options = {}) {
     for (;;) {
       let r = null;
       try {
-        r = await page.evaluate(resolveChainInPage, { selectors: locators, attached, pin: canPin });
+        r = await page.evaluate(resolveChainInPage, { selectors: locators, attached, pin: canPin, ...(words ? { words } : {}) });
         failures = 0;
       } catch (err) {
         // A navigation under the step is not "cannot evaluate": try again on the new page.
         if (!NAVIGATION_ERROR.test(String(err?.message || err)) && ++failures >= MAX_EVALUATE_FAILURES) { canEvaluate = false; break; }
       }
-      if (r) outcomes = r.outcomes || outcomes;
+      if (r) { outcomes = r.outcomes || outcomes; closest = r.closest || null; }
       if (r && r.found) {
         if (r.strong || Date.now() >= graceEnd) {
-          const selector = locators[r.selectorIndex];
+          const selector = r.relaxed ? words.relaxed[r.selectorIndex] : locators[r.selectorIndex];
           const locator = resolveLocator(page, selector).nth(r.nth);
           let handle = null;
           if (canPin) handle = await pinnedHandle(page);
@@ -128,6 +132,7 @@ export async function findElement(page, action, options = {}) {
           // then go on with the locator alone, as before handles were taken).
           if (!canPin || handle || ++pinMisses >= PIN_ATTEMPTS) {
             const log = buildLocatorLog(locators, r.selectorIndex, r.outcomes, startedAt);
+            log.used = selector;
             log.consensus = { votes: r.votes, dissent: r.dissent };
             withGrace(log, r.selectorIndex === 0 ? 'primary' : r.strong ? 'majority' : 'fallback');
             return { locator, ...(handle ? { handle } : {}), selectorUsed: selector, locatorLog: log };

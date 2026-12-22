@@ -13,7 +13,8 @@
 //   attached: a match counts without being visible (a hidden <input type="file">);
 //   pin: remember the winning element on the document so the caller can take a handle to
 //        exactly that node (selfHealingLocator.pinnedHandle) instead of trusting that
-//        `.nth(k)` still points at it a round trip later.
+//        `.nth(k)` still points at it a round trip later;
+//   words: what a check's element must read (wordsFit.js wordsOf).
 // Besides the vote, the result says how much to trust it: `strong` is true when the winner
 // is matched by the primary selector (chain index 0) or by a strict majority of the valid
 // selectors. A weak winner may only be a class/positional fallback matching the old or
@@ -82,11 +83,67 @@ export function resolveChainInPage(input) {
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
-  const matches = selectors.map(selector => {
+  // ── the words a check's element must have (wordsFit.js wordsOf) ──
+  // Leaves out what only looks like the thing, or stands where it stood, and reads otherwise.
+  // Kept whatever it reads: what a selector that names it finds alone. Text that is no
+  // control's caption is kept too when a class still finds it alone: a hotel's name in its
+  // place is data, "Save" on a button is what the button is.
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const fitsWords = (el, words) => {
+    const parts = words.parts;
+    const reads = (text) => {
+      const s = norm(text).toLowerCase();
+      if (words.numbers) { const p = s.split(/\d[\d.,]*/); return p.length === parts.length && p.every((x, i) => x === parts[i]); }
+      const last = parts[parts.length - 1];
+      if (!s.startsWith(parts[0]) || !s.endsWith(last)) return false;
+      let at = parts[0].length;
+      for (const part of parts.slice(1, -1)) { const i = s.indexOf(part, at); if (i < 0) return false; at = i + part.length; }
+      return parts.length === 1 ? s === parts[0] : at <= s.length - last.length;
+    };
+    return [el.textContent, el.innerText, /^(submit|button|reset)$/.test(el.type) && el.tagName === 'INPUT' ? el.value : ''].some(reads);
+  };
+  const keepFitting = (matches, words) => {
+    const caption = (el) => { const c = el.closest && el.closest('button, summary, label, input, [role="button"], [role="tab"], [role="menuitem"], [role="switch"]'); return !!c && norm(c.textContent) === norm(el.textContent); };
+    const alone = (el, says) => matches.some((m, i) => m && m.all.length === 1 && m.all[0] === el && words.says[i] === says);
+    const keep = new Map();
+    const kept = (el) => {
+      if (!keep.has(el)) keep.set(el, fitsWords(el, words) || alone(el, 'name') || (!words.always && !caption(el) && alone(el, 'look')));
+      return keep.get(el);
+    };
+    let closest = null, most = 0;
+    const left = matches.map(m => {
+      if (!m) return null;
+      const visible = m.visible.filter(kept);
+      for (const el of m.visible) {
+        if (kept(el)) continue;
+        const n = matches.filter(o => o && o.visible.includes(el)).length;
+        if (n > most && norm(el.textContent)) { most = n; closest = norm(el.textContent).slice(0, 200); }
+      }
+      return { all: m.all, visible, misfit: visible.length < m.visible.length };
+    });
+    return { matches: left, closest };
+  };
+  // ── end of the words ──
+  const words = (!Array.isArray(input) && input.words) || null;
+  const relaxedUsed = [];
+  // A selector of `words.relaxed`; one that ends in `reads=` is any element there that reads so.
+  const queryReading = (selector) => {
+    const m = /^(?:(.*) >> )?reads=$/.exec(selector);
+    if (!m) return queryAll(selector).filter(el => el instanceof Element && fitsWords(el, words));
+    const hits = (m[1] ? queryAll(m[1]) : [document]).flatMap(allDeep).filter(el => fitsWords(el, words));
+    return hits.filter((el, i) => hits.indexOf(el) === i && !hits.some(o => o !== el && el.contains(o)));
+  };
+  let matches = selectors.map((selector, i) => {
     let all;
     try { all = queryAll(selector); } catch { return null; }
+    // Nothing reads exactly what was recorded: the same place, with the words that stay.
+    if (!all.length && words && words.relaxed[i]) {
+      try { all = queryReading(words.relaxed[i]); relaxedUsed[i] = all.length > 0; } catch { all = []; }
+    }
     return { all, visible: attached ? all.filter(el => el instanceof Element) : all.filter(isVisible) };
   });
+  let closest = null;
+  if (words) { const r = keepFitting(matches, words); matches = r.matches; closest = r.closest; }
   const n = matches.length;
   const valid = matches.filter(Boolean).length;
   const primaryVisible = !!(matches[0] && matches[0].visible.length > 0);
@@ -101,8 +158,8 @@ export function resolveChainInPage(input) {
       if (!first.has(el)) first.set(el, i);
     }
   }
-  const outcomesWithout = matches.map(m => !m ? { outcome: 'invalid' } : m.all.length === 0 ? { outcome: 'not-found', matches: 0 } : { outcome: 'hidden', matches: m.all.length });
-  if (scores.size === 0) { if (pin) delete document[PIN_KEY]; return { found: false, valid, primaryVisible: false, outcomes: outcomesWithout }; }
+  const outcomesWithout = matches.map(m => !m ? { outcome: 'invalid' } : m.all.length === 0 ? { outcome: 'not-found', matches: 0 } : { outcome: m.misfit ? 'mismatch' : 'hidden', matches: m.all.length });
+  if (scores.size === 0) { if (pin) delete document[PIN_KEY]; return { found: false, valid, primaryVisible: false, outcomes: outcomesWithout, ...(words ? { closest } : {}) }; }
   let winner = null, best = -1;
   for (const [el, score] of scores) {
     const fi = first.get(el);
@@ -114,7 +171,7 @@ export function resolveChainInPage(input) {
   const outcomes = matches.map((m, i) => {
     if (!m) return { outcome: 'invalid' };
     if (m.all.length === 0) return { outcome: 'not-found', matches: 0 };
-    if (m.visible.length === 0) return { outcome: 'hidden', matches: m.all.length };
+    if (m.visible.length === 0) return { outcome: m.misfit ? 'mismatch' : 'hidden', matches: m.all.length };
     if (i === selectorIndex) return { outcome: 'used', matches: m.all.length };
     if (m.visible.includes(winner)) return { outcome: 'agree', matches: m.all.length };
     dissent++;
@@ -123,5 +180,5 @@ export function resolveChainInPage(input) {
   const agree = matches.filter(m => m && m.visible.includes(winner)).length;
   const strong = selectorIndex === 0 || agree * 2 > valid;
   if (pin) document[PIN_KEY] = winner;
-  return { found: true, selectorIndex, nth, votes: Math.round(best * 100) / 100, dissent, agree, valid, strong, primaryVisible, outcomes };
+  return { found: true, selectorIndex, nth, votes: Math.round(best * 100) / 100, dissent, agree, valid, strong, primaryVisible, outcomes, ...(relaxedUsed[selectorIndex] ? { relaxed: true } : {}) };
 }
