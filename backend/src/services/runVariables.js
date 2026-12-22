@@ -9,7 +9,7 @@ import * as environmentService from './environmentService.js';
 import * as datasetService from './datasetService.js';
 import * as sessionSecrets from './sessionSecrets.js';
 import { scopeVariables } from './runService.js';
-import { layerSources, SOURCE } from '../lib/browserRunSecrets.js';
+import { layerSources, SOURCE, isSharedSecret } from '../lib/browserRunSecrets.js';
 import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep, stepsThatRun } from '../lib/variables.js';
 import { generateValues, namesToMake, madeUpProblem, madeForReader, runTimezone, isGeneratedName } from '../lib/generatedValues.js';
 import { NAME_RULE, KINDS, SECRET_KINDS, makeValue, newRunId, namesInTemplate, fillTemplate, isReservedForRuns } from '../lib/placeholderFormat.js';
@@ -115,7 +115,11 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const { variables, environmentVariables, sources, recordedIn, generated, placeholderNames, secretNames, templateUses } = await resolveRunLayers({ environmentId, sessionId, actions, datasetRowId, includedSessionIds, browserTimezone, takeCounters: true });
   let rewritten;
   try { rewritten = rewriteBaseUrl(actions, environmentVariables.BASE_URL); }
-  catch (err) { throw Object.assign(new Error(err.message), { code: 'BASE_URL_INVALID', status: 422 }); }
+  catch (err) {
+    // The message quotes the value, which is not to be read when it is kept secret.
+    const message = isSharedSecret(sources.BASE_URL) ? 'BASE_URL is not a full web address. It must look like https://staging.example-shop.com.' : err.message;
+    throw Object.assign(new Error(message), { code: 'BASE_URL_INVALID', status: 422 });
+  }
   // An "only if" that decides by a secret of this run would tell something of it by whether its
   // steps ran: refused, whatever the secret is called (lib/stepBlocks.js).
   const secretCondition = secretConditionRefusal(rewritten.actions, sources);

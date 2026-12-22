@@ -5,8 +5,8 @@
 import { query } from '../db/connection.js';
 import { scopeVariables } from './runService.js';
 import { rowVariables, rowSecretNames } from './datasetService.js';
-import { isEnvironmentOnlyKey, isTransportKey } from '../lib/variables.js';
-import { layerSources, refusalReason, isOwnerOrAdmin, REFUSAL_TEXT } from '../lib/browserRunSecrets.js';
+import { isEnvironmentOnlyKey, isTransportKey, rewriteBaseUrl } from '../lib/variables.js';
+import { layerSources, namesCarried, refusalReason, isOwnerOrAdmin, REFUSAL_TEXT } from '../lib/browserRunSecrets.js';
 
 const NONE = { none: null, environments: {} };
 
@@ -37,9 +37,12 @@ export async function browserRunAccess({ sessionId, actions = [], auth, orgId })
     if (!byEnvironment.has(v.environment_id)) byEnvironment.set(v.environment_id, []);
     byEnvironment.get(v.environment_id).push({ key: v.key, secret: v.is_secret });
   }
+  // Whether a BASE_URL would move the steps to another address, tried with one that is nobody's: the value
+  // itself is not read here. (Set to the very address of the recording it moves nothing; the run knows.)
+  const moves = rewriteBaseUrl(actions, 'https://moved.invalid');
   const reasonFor = (environment) => {
     const sources = layerSources({ recordedNames, environment, rowNames, rowSecretNames: rowSecrets });
-    return refusalReason({ sources, names: mentioned(Object.keys(sources)), auth, createdBy: session.created_by });
+    return refusalReason({ sources, names: namesCarried(mentioned(Object.keys(sources)), sources.BASE_URL ? moves : null), auth, createdBy: session.created_by });
   };
   const refused = { none: reasonFor(null), environments: {} };
   // An environment that defines nothing a step uses behaves like no environment at all.

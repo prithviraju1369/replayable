@@ -12,7 +12,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { app } from '../app.js';
 import { query, closePool } from '../db/connection.js';
-import { decrypt } from '../lib/crypto.js';
+import { decrypt, encrypt } from '../lib/crypto.js';
 import { encryptPlainFigmaTokens } from '../services/projectService.js';
 import { getNodeData, forgetFigmaReads } from '../services/figmaProxyService.js';
 
@@ -145,6 +145,36 @@ test('environment secret: member, recorder of the test, API key and viewer refus
   assert.deepEqual(forMember.refused, { none: null, environments: { [env.id]: 'secrets' } });
   assert.match(forMember.messages.secrets, /owners and admins/);
   assert.deepEqual((await api(`/sessions/${id}`, { token: admin.token })).data.session.browser_run.refused, { none: null, environments: {} });
+});
+
+test('BASE_URL kept secret: the address it moves the steps to is a private value too, though no step names it', async () => {
+  const hidden = (await api('/environments', { method: 'POST', token: owner.token, body: { name: `hidden-${stamp}` } })).data.environment;
+  const set = (value) => api(`/environments/${hidden.id}/variables/BASE_URL`, { method: 'PUT', token: owner.token, body: { value, isSecret: true } });
+  const HOST = `hidden-${crypto.randomBytes(6).toString('hex')}.example`;
+  await set(`https://${HOST}`);
+  const id = await record(recorder.token, project.id, 'secret address', [{ value: 'plain' }]);
+  const options = (token) => api(`/sessions/${id}/browser-options?environmentId=${hidden.id}`, { token });
+  for (const who of [member.token, recorder.token, viewer.token, keyToken]) {
+    const o = await options(who);
+    assert.equal(o.status, 200, o.text); assert.ok(!o.text.includes(HOST)); assert.deepEqual(o.data.sites, ['https://shop.example']);
+  }
+  for (const who of [member.token, recorder.token, keyToken]) {
+    const r = await browserRun(who, id, { environmentId: hidden.id });
+    refused(r, 'secrets'); assert.ok(!r.text.includes(HOST));
+  }
+  const told = (await api(`/sessions/${id}`, { token: member.token })).data.session.browser_run.refused;
+  assert.deepEqual(told, { none: null, environments: { [hidden.id]: 'secrets' } });
+  assert.deepEqual((await options(admin.token)).data.sites, [`https://${HOST}`]);
+  const ok = await browserRun(admin.token, id, { environmentId: hidden.id });
+  assert.equal(ok.status, 201, ok.text); assert.equal(ok.data.job.actions[0].url, `https://${HOST}/login`);
+  // One stored before addresses were checked on saving: the refusal does not quote it.
+  await query(`UPDATE environment_variables SET value_encrypted = $2 WHERE environment_id = $1 AND key = 'BASE_URL'`, [hidden.id, encrypt(HOST)]);
+  const wrong = await browserRun(member.token, id, { environmentId: hidden.id });
+  assert.deepEqual([wrong.status, wrong.data.code, wrong.text.includes(HOST)], [422, 'BASE_URL_INVALID', false]);
+  // One that is not secret stays everybody's.
+  const open = (await api('/environments', { method: 'POST', token: owner.token, body: { name: `open-${stamp}` } })).data.environment;
+  await api(`/environments/${open.id}/variables/BASE_URL`, { method: 'PUT', token: owner.token, body: { value: 'https://staging.shop.example', isSecret: false } });
+  assert.equal((await browserRun(member.token, id, { environmentId: open.id })).status, 201);
 });
 
 test('recorded secret: the person who recorded the test and admins may run it in the browser; another member and a key may not', async () => {

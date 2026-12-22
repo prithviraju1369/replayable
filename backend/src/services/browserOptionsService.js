@@ -6,10 +6,10 @@ import { actionsForRun } from './includedTestsService.js';
 import { chooseEnvironmentId, resolveRunLayers, NO_ENVIRONMENT } from './runVariables.js';
 import { entryRows, listFor, offeredFor } from './testDataService.js';
 import { rewriteBaseUrl, stepVariables, substituteVariables } from '../lib/variables.js';
-import { isOwnerOrAdmin, SOURCE } from '../lib/browserRunSecrets.js';
+import { isOwnerOrAdmin, isSharedSecret, SOURCE } from '../lib/browserRunSecrets.js';
 
 const MAX_ROWS = 200;
-const SECRET = new Set([SOURCE.ENVIRONMENT_SECRET, SOURCE.DATASET_SECRET, SOURCE.RECORDED]);
+const isPrivate = (source) => isSharedSecret(source) || source === SOURCE.RECORDED;
 
 /** The web addresses (scheme and host only) steps act on: their pages, an API step's own address and the
  * frames they are in. The recorder's src/replay/runHosts.js reads the same three places of the run it is given. */
@@ -53,9 +53,11 @@ export async function browserOptions({ sessionId, environmentId = null, row = nu
   try {
     const layers = await resolveRunLayers({ environmentId: env, sessionId, actions, datasetRowId: chosen, includedSessionIds });
     const all = stepVariables(layers.variables);
-    // A private value in an address is only for who may start such a run (lib/browserRunSecrets.js).
-    const values = isOwnerOrAdmin(auth) ? all : Object.fromEntries(Object.entries(all).filter(([name]) => !SECRET.has(layers.sources?.[name])));
-    steps = substituteVariables(rewriteBaseUrl(actions, layers.environmentVariables.BASE_URL).actions, values);
+    // A private value in an address is only for who may start such a run (lib/browserRunSecrets.js), and
+    // so is a BASE_URL kept secret: the others are told the addresses as recorded, and the run refuses them.
+    const mayRead = (name) => isOwnerOrAdmin(auth) || !isPrivate(layers.sources?.[name]);
+    const values = Object.fromEntries(Object.entries(all).filter(([name]) => mayRead(name)));
+    steps = substituteVariables(mayRead('BASE_URL') ? rewriteBaseUrl(actions, layers.environmentVariables.BASE_URL).actions : actions, values);
   } catch { /* the addresses as written */ }
   return { environments, environmentId: env, rows: rows.map(({ datasetId, ...r }) => r), row: chosen, sites: runSites(steps) };
 }

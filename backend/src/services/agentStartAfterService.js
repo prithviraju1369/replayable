@@ -11,7 +11,7 @@ import { query } from '../db/connection.js';
 import { actionsForRun } from './includedTestsService.js';
 import { prepareRun, isPrivateSource } from './runVariables.js';
 import { scopeVariables } from './runService.js';
-import { refusalReason } from '../lib/browserRunSecrets.js';
+import { namesCarried, refusalReason } from '../lib/browserRunSecrets.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (status, code, message) => Object.assign(new Error(message), { status, code });
@@ -87,7 +87,7 @@ export async function forRun(orgId, sessionId, projectId = null, auth = null) {
       const creatorOf = new Map(rows.map(c => [c.id, c.created_by]));
       for (const [name, id] of Object.entries(prepared.recordedIn)) recordedBy[name] = creatorOf.get(id) ?? null;
     }
-    const reason = refusalReason({ sources: prepared.sources, names: Object.keys(variables), auth, createdBy: s.created_by, recordedBy });
+    const reason = refusalReason({ sources: prepared.sources, names: namesCarried(Object.keys(variables), prepared.baseUrl), auth, createdBy: s.created_by, recordedBy });
     if (reason) throw bad(403, 'START_AFTER_PRIVATE', reason === 'recorded'
       ? `“${title}” uses private values typed while it was recorded, so on your own computer a run can start after it only for the person who recorded it, owners and admins. Ask one of them, or choose another start.`
       : `“${title}” uses private values of an environment or dataset, so on your own computer a run can start after it only for owners and admins. Ask one of them, or choose another start.`);

@@ -54,6 +54,14 @@ export const REFUSAL_TEXT = Object.freeze({
   recorded: `This test uses private values typed while it was recorded, so a run in your own browser is for the person who recorded it, owners and admins. ${WHERE_ELSE}`,
 });
 
+// The names a run's steps carry the value of: those they mention, and BASE_URL when it moved them to its
+// address (lib/variables.js rewriteBaseUrl): then the value is in the steps and its name in none of them.
+//   baseUrl     prepareRun's: { rewritten } = how many steps it moved
+export function namesCarried(names, baseUrl) {
+  return baseUrl?.rewritten > 0 ? [...new Set([...names, 'BASE_URL'])] : names;
+}
+export const isSharedSecret = (source) => source === SOURCE.ENVIRONMENT_SECRET || source === SOURCE.DATASET_SECRET;
+
 // Why this caller may not start a browser run that would send `names`, or null when they may.
 //   sources     name → SOURCE for the run (layerSources)
 //   names       the variables the run would send (scopeVariables of its steps)

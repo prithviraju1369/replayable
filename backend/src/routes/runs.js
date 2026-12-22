@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { requireGridTargets, gridJobPayload, gridRunColumn, gridLabel, fetchSession, markSession, requireEngines, enginesNeedCrossBrowser, engineRunColumn, firstAddress, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE } from '../lib/browserstack.js';
 import { gridCredentials } from './grid.js';
 import { requireStepDelay, requireStepDelayTarget } from '../lib/stepDelay.js';
-import { refusalReason, refusal as browserRunRefusal } from '../lib/browserRunSecrets.js';
+import { namesCarried, refusalReason, refusal as browserRunRefusal } from '../lib/browserRunSecrets.js';
 import { requesterOf, routeJob, predictRoute, testScope, mayTake, startedOn } from '../lib/runRoute.js';
 import { rerouteBlocked } from '../lib/blockedReroute.js';
 import { actionsForRun } from '../services/includedTestsService.js';
@@ -194,10 +194,10 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     // `variables` below is the ENVIRONMENT's own variables only: request headers, the proxy
     // and browser settings are never read from a dataset row or a recorded secret.
     // `made`: the values the run makes up for itself, as its page says them ("Made new for this run").
-    let variables, runActions, stepVars, sources, recordedIn, made;
+    let variables, runActions, stepVars, sources, recordedIn, made, baseUrl;
     // A run in the person's own browser: that browser is in the person's time zone, and says so in
     // the request (`timezone`, the recorder's own reading of it). The days the run makes up are its days.
-    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made } = await prepareRun({ environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, datasetRowId: browserRow?.id || null, browserTimezone: browserRun ? req.body?.timezone : null })); }
+    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made, baseUrl } = await prepareRun({ environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, datasetRowId: browserRow?.id || null, browserTimezone: browserRun ? req.body?.timezone : null })); }
     catch (err) { return res.status(err.status || 500).json({ ok: false, code: err.code, ...(err.variables ? { variables: err.variables } : {}), error: err.message }); }
 
     // A BrowserStack browser is in their data centre: it cannot open an address on the
@@ -240,7 +240,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
         const creatorOf = new Map(creators.map(c => [c.id, c.created_by]));
         for (const [name, id] of Object.entries(recordedIn)) recordedBy[name] = creatorOf.get(id) ?? null;
       }
-      const reason = refusalReason({ sources, names: Object.keys(browserValues), auth: req.auth, createdBy: session.created_by, recordedBy });
+      const reason = refusalReason({ sources, names: namesCarried(Object.keys(browserValues), baseUrl), auth: req.auth, createdBy: session.created_by, recordedBy });
       if (reason) return res.status(403).json(browserRunRefusal(reason));
     }
     const column = (t, i) => (t ? { grid: { ...columnOf(t), matrixIndex: rerun ? rerun.index : i, ...(rerun ? { matrixAttempt: rerun.attempt } : {}) }, matrixId } : {});
