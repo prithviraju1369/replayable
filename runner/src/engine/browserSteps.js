@@ -393,15 +393,20 @@ const nameOf = (raw) => { try { return decodeURIComponent(raw); } catch { return
 // Named like a password or a token, or a session's own name. `code` counts in an address only (a sign-in's
 // answer): elsewhere it is a product's or an error's.
 const privateName = (n) => isSensitiveField(n) || /^(sig|signature|session_?(id|key)|sid)$/i.test(n);
-// name=value wherever it stands: in an address, in an address inside an address (also written with %3D), in a cookie's text.
-function cleanPairs(t, deep = 0) {
+// name=value wherever it stands: in an address, in an address inside an address, in a cookie's text. A text with
+// an equals sign written as %3D (once or more often encoded) is not looked into, it is left out whole.
+function cleanPairs(t) {
+  if (/%(?:25)*3d/i.test(t)) return REDACTED_VALUE;
   const pair = /(^|[?&#;=]\s*)([^=&#;?\s"]{1,200})=/g, value = /[^&#;\s"]*/y;
   let out = '', from = 0;
   for (let m; (m = pair.exec(t));) {
-    const at = value.lastIndex = pair.lastIndex, v = value.exec(t)[0], name = nameOf(m[2]);
-    let hide = v !== '' && (privateName(name) || (m[1] !== '' && /^code$/i.test(name)));
-    if (!hide && /%3d/i.test(v)) { const plain = nameOf(v); hide = deep > 2 || plain === v || cleanPairs(plain, deep + 1) !== plain; }
-    if (hide) { out += t.slice(from, at) + REDACTED_VALUE; from = pair.lastIndex = at + v.length; } else pair.lastIndex = at - 1;
+    const at = pair.lastIndex;
+    if (!privateName(nameOf(m[2])) && !(m[1] !== '' && /^code$/i.test(m[2]))) { pair.lastIndex = at - 1; continue; }
+    value.lastIndex = at;
+    const v = value.exec(t)[0];
+    if (v) out += t.slice(from, at) + REDACTED_VALUE;
+    else out += t.slice(from, at);
+    from = pair.lastIndex = at + v.length;
   }
   return out + t.slice(from);
 }
