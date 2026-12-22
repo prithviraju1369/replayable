@@ -75,7 +75,7 @@ export function stepExpectation(r) {
     case 'download': { try { const s = downloadSentence(JSON.parse(r.value || '{}'), { all: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'A file is downloaded'; } }
     case 'set-offline': return String(r.value ?? 'on').trim().toLowerCase() === 'off' ? 'The browser has its network again' : 'The browser has no network from here on';
     case 'assert-browser': case 'assert-any': return stepSentence(r).replace(/^Check that /, '').replace(/^./, c => c.toUpperCase());
-    case 'browser': case 'element': return 'The step could be done';
+    case 'browser': case 'element': return t === 'browser' && /"do":\s*"reopen"/.test(String(r.value || '')) ? 'The browser closes and opens again' : 'The step could be done';
     case 'assert-element-visible': return plainStep(r).replace(/^Check that /, '').replace(/^./, c => c.toUpperCase());
     case 'assert-element-not-visible': return plainStep(r).replace(/^Check that /, '').replace(/^./, c => c.toUpperCase());
     case 'assert-accessible': {
@@ -159,6 +159,13 @@ export function stepOutcome(r, about = null) {
   if (isNotShown(r)) return { tone: 'neutral', summary: NOT_SHOWN_LABEL, detail: 'This step runs only if what it is about is shown, and it was not shown this time. The run went on without it.' };
   if (isSkippedByCondition(r)) return { tone: 'neutral', summary: `${SKIPPED_LABEL}: the condition of its block did not hold this time`, detail: 'This step is inside a block that runs only when its condition holds. It did not hold in this run, so the step was left out. The run went on without it.' };
   if (r.status === 'skipped') return { tone: 'neutral', summary: h?.summary || 'Not checked in the browser that ran it', detail: h && h.detail !== h.summary ? h.detail : null };
+  // The browser closed and opened again: what went and what stayed, which is what the next step is about.
+  const again = r.visual_comparison?.kind === 'browser' && r.visual_comparison.do === 'reopen' ? r.visual_comparison : null;
+  if (again) {
+    const n = (k) => `${k} ${k === 1 ? 'cookie' : 'cookies'}`;
+    const { gone = 0, stayed = 0 } = again;
+    return { tone: 'success', summary: !gone && !stayed ? 'Closed and opened again. The site had set no cookies.' : `Closed and opened again. ${gone ? `${n(gone)} meant to last only until then ${gone === 1 ? 'is' : 'are'} gone` : 'No cookie was lost'}, ${stayed ? `${n(stayed)} with an end date stayed` : 'and none stayed'}.`, detail: null };
+  }
   return { tone: 'success', summary: 'As expected', detail: null };
 }
 

@@ -169,3 +169,15 @@ test('a design check with its own file and parts needs the app that reads them (
   assert.equal(neededApp([{ action_type: 'browser', value: '{"do":"windowSize","width":390,"height":844}' }]), neededApp([{ action_type: 'browser', value: '{"do":"setStorage","key":"k","value":"1"}' }]));
 });
 
+test('closing the browser and opening it again needs the app that can (1.1.49), and its address counts as one the test visits', async () => {
+  const { REOPEN_APP } = await import('./stepVersions.js');
+  const { openedAddress } = await import('./openedAddress.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const reopen = (v = {}) => ({ action_type: 'browser', value: JSON.stringify({ do: 'reopen', ...v }) });
+  assert.equal(neededApp([{ action_type: 'click' }, reopen()]), REOPEN_APP);
+  assert.equal(neededApp([{ ...reopen(), turned_off: true }]), '1.1.41');
+  assert.equal(openedAddress(reopen({ url: 'http://localhost:3000/x' })), 'http://localhost:3000/x');
+  assert.equal(openedAddress(reopen()), null);
+  assert.equal(problemOfStep(reopen()), null);
+  assert.match(problemOfStep(reopen({ url: ['x'] })) || '', /address it opens/);
+});

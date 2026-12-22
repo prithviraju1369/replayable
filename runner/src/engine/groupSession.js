@@ -57,13 +57,23 @@ export async function sessionStorageOf(context) {
  * once: a tab whose session storage already holds something keeps what it holds. */
 export async function restoreSessionStorage(context, list) {
   if (!list?.length) return;
-  await context.addInitScript((saved) => {
+  const script = await context.addInitScript((saved) => {
     try {
       if (sessionStorage.length) return;
       const mine = saved.find(s => s.origin === location.origin);
       if (mine) for (const [k, v] of mine.items) sessionStorage.setItem(k, v);
     } catch { /* storage refused on this page */ }
   }, list);
+  givenBack.set(context, script);
+}
+const givenBack = new WeakMap();
+/** The browser is closed and opened again: what the group's test before kept for a tab went with its
+ * tab, so a new tab gets none of it (browserSteps.js reopen). */
+export async function forgetSessionStorage(context) {
+  const script = givenBack.get(context);
+  if (!script) return;
+  givenBack.delete(context);
+  await script.dispose();
 }
 
 /** What the next test of the group starts from: the whole context, not only this test's sites. */

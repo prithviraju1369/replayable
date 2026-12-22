@@ -16,7 +16,7 @@ import { RequestPicker } from './RequestPicker';
 import { beforeFirstPage } from '../lib/firstPage';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
-type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
+type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
 type LocatorType = 'words' | 'css' | 'xpath';
 
 interface Props {
@@ -54,6 +54,7 @@ const ACTION_TYPES: { value: ActionType; label: string; /** under "Advanced": wh
   { value: 'press', label: 'Press a key' },
   { value: 'scroll', label: 'Scroll' },
   { value: 'history', label: 'Reload the page, go back or forward' },
+  { value: 'reopen', label: 'Close the browser and open it again' },
   { value: 'set-offline', label: 'Go offline or back online' },
   { value: 'run-test', label: "Run another test's steps" },
   { value: 'element', label: 'Scroll to something, put the cursor in it, set its value…' },
@@ -159,7 +160,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const [blockTo, setBlockTo] = useState<string>(actions.length ? String(actions[actions.length - 1].sequence) : '');
   const tests = useProjectTests(actionType === 'run-test' ? projectId : null, sessionId);
   const [browserSpec, setBrowserSpec] = useState<BrowserSpec>({});
-  const browserKind = actionType === 'browser' || actionType === 'element' || actionType === 'assert-browser' ? actionType : null;
+  const browserKind = actionType === 'reopen' ? 'browser' : actionType === 'browser' || actionType === 'element' || actionType === 'assert-browser' ? actionType : null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -261,6 +262,11 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
         // By so many pixels from where the page stands (`by`, desktop app 1.1.39). A scroll stored
         // before it was written goes to the top, as it always has (lib/stepLabels.ts scrollMade).
         return { actionType: 'scroll', value: scrollValue(scrollDir, scrollAmount) };
+      }
+      case 'reopen': {
+        const problem = browserStepProblem('browser', browserSpec);
+        if (problem) { setError(problem); return null; }
+        return { actionType: 'browser', value: JSON.stringify(browserSpec.url?.trim() ? { do: 'reopen', url: browserSpec.url.trim() } : { do: 'reopen' }) };
       }
       case 'browser': case 'assert-browser': case 'element': {
         if (actionType === 'element' && !selector.trim()) { setError(missing); return null; }
@@ -392,7 +398,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <label className="block text-xs font-medium text-muted mb-1">What the step does</label>
             <Select
               value={actionType} aria-label="What the step does" data-testid="step-kind"
-              onChange={e => { const t = e.target.value as ActionType; setActionType(t); if (t === 'browser' || t === 'element' || t === 'assert-browser') setBrowserSpec(startSpec(t)); }} className="w-full text-sm">
+              onChange={e => { const t = e.target.value as ActionType; setActionType(t); if (t === 'browser' || t === 'element' || t === 'assert-browser') setBrowserSpec(startSpec(t)); if (t === 'reopen') setBrowserSpec({ do: 'reopen' }); }} className="w-full text-sm">
               {ACTION_TYPES.filter(t => !t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               <optgroup label="Advanced">
                 {ACTION_TYPES.filter(t => t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -520,7 +526,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             </div>
           )}
 
-          {browserKind && <BrowserStepFields kind={browserKind} spec={browserSpec} onChange={setBrowserSpec} firstPage={beforeFirstPage(actions, (resolvedAfter ?? 0) + 1)} timeZone={timeZone} />}
+          {browserKind && <BrowserStepFields kind={browserKind} only={actionType === 'reopen'} spec={browserSpec} onChange={setBrowserSpec} firstPage={beforeFirstPage(actions, (resolvedAfter ?? 0) + 1)} timeZone={timeZone} />}
 
           {needsLocator && (
             <>

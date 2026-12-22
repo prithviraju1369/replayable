@@ -36,6 +36,7 @@ node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is a
 node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
 node class-attribute.mjs      # a class name or an attribute checked on a test's step: from the step's menu, in Add step, in "Also check"; names that could never be found are refused; run where all holds and where nothing does (own page on :8983)
 node element-name.mjs         # a step pointed at another thing: where to change it is asked, the changed step says the new name, Undo brings the old one back (own page on :8984)
+node reopen-browser.mjs       # "Close the browser and open it again" added on the test's page: signed in still with Remember me, signed out without (own page on :8985)
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above

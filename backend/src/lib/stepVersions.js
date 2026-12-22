@@ -271,6 +271,14 @@ export const variableInPlace = (a) => placeNames(a).size > 0;
 export const DESIGN_PARTS_APP = '1.1.48';
 export const designWithParts = (a) => (a?.action_type ?? a?.actionType) === 'visual-check' && Array.isArray((a.visual_check_data ?? a.visualCheckData)?.parts);
 
+// 1.1.49: the browser closed and opened again (runner engine/browserSteps.js reopen). 1.1.48 does not know
+// the step and fails it.
+export const REOPEN_APP = '1.1.49';
+export function reopensBrowser(a) {
+  if ((a?.action_type ?? a?.actionType) !== 'browser') return false;
+  try { return (typeof a.value === 'string' ? JSON.parse(a.value) : a.value)?.do === 'reopen'; } catch { return false; }
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -304,6 +312,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (turnedOff(a)) take(TURNED_OFF_APP);
     else if (variableInPlace(a)) take(SELECTOR_VARIABLES_APP);
     if (!turnedOff(a) && designWithParts(a)) take(DESIGN_PARTS_APP);
+    if (!turnedOff(a) && reopensBrowser(a)) take(REOPEN_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

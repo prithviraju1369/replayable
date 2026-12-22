@@ -277,3 +277,48 @@ test('on BrowserStack nothing is kept; a script that cannot be taken away again 
   const r = await handleNavigate(stays, { action_type: 'navigate', url: 'https://shop.test/' });
   assert.equal(stays.calls.scripts, 1); assert.equal(r.warned, true); assert.match(r.warning, /could not be taken out of this tab/);
 });
+
+// ── The browser closed and opened again ──────────────────────────────────────
+// A site with "Remember me": signed in for as long as the browser is open, or for a month when ticked.
+const ACCOUNT = `<!doctype html><title>Account</title><p id="who">?</p><p id="tab"></p><p id="local"></p><label><input type="checkbox" id="remember">Remember me</label>
+<button id="in" onclick="fetch('/in'+(remember.checked?'?remember':'')).then(()=>{sessionStorage.setItem('t','1');localStorage.setItem('l','1');location.href='/account'})">Sign in</button><a id="pop" href="/account?pop" target="_blank">Help</a>
+<script>who.textContent=document.body.dataset.who;tab.textContent=sessionStorage.getItem('t')||'none';local.textContent=localStorage.getItem('l')||'none'</script>`;
+const accountServer = () => http.createServer((q, r) => {
+  if (q.url.startsWith('/in')) { r.setHeader('Set-Cookie', [q.url.includes('remember') ? 'sid=SECRETSID; HttpOnly; Path=/; Max-Age=2592000' : 'sid=SECRETSID; HttpOnly; Path=/', 'seen=1; Path=/']); r.end('ok'); return; }
+  r.setHeader('Content-Type', 'text/html'); r.end(ACCOUNT.replace('<p id="who">', `<body data-who="${/sid=SECRETSID/.test(q.headers.cookie || '') ? 'signed in' : 'signed out'}"><p id="who">`));
+});
+test('the browser closed and opened again: signed in still with "Remember me", signed out without', async () => {
+  const srv = accountServer(); await new Promise(r => srv.listen(0, r));
+  const at = `http://localhost:${srv.address().port}`;
+  const reopen = (v = {}) => ({ action_type: 'browser', value: JSON.stringify({ do: 'reopen', ...v }) });
+  const address = (value) => ({ action_type: 'assert-url-contains', value });
+  try {
+    const signIn = (remember) => [go(`${at}/account`), says('#who', 'signed out'), ...(remember ? [step('check', '#remember', 'true')] : []), step('click', '#in'), says('#who', 'signed in'), says('#tab', '1')];
+    const yes = await run([...signIn(true), reopen(), says('#who', 'signed in'), address('/account'), says('#tab', 'none'), says('#local', '1'), holds('cookie', 'seen', 'notExists'), holds('tabs', null, 'numEquals', '1')]);
+    assert.deepEqual(yes.failed, []);
+    assert.ok(!JSON.stringify(yes.results).includes('SECRETSID'));
+    assert.deepEqual(yes.results.find(r => r.visualComparison?.do === 'reopen')?.visualComparison, { kind: 'browser', do: 'reopen', gone: 1, stayed: 1 });
+    const no = await run([...signIn(false), reopen(), says('#who', 'signed out'), says('#tab', 'none'), says('#local', '1')]);
+    assert.deepEqual(no.failed, []);
+    // Another page afterwards; every tab closes; a tab opened later keeps the number it was recorded with.
+    const tab = (n, extra = {}) => ({ action_type: 'switch-tab', value: JSON.stringify({ tab_ordinal: n, ...extra }) });
+    const two = await run([...signIn(true), step('click', '#pop'), tab(1), address('pop'), tab(0), reopen({ url: `${at}/account?again` }), address('again'), holds('tabs', null, 'numEquals', '1'), step('click', '#pop'), tab(2), address('pop'), tab(0), address('again')]);
+    assert.deepEqual(two.failed, []);
+    assert.match((await run([reopen()])).failed[0], /No page is open yet/);
+    assert.match((await run([go(`${at}/account`), reopen({ url: 'file:///etc/hosts' })])).failed[0], /opens web pages only/);
+  } finally { srv.close(); }
+});
+test('opened again in a group of tests: what the test before kept for a tab does not come back', async () => {
+  const { chromium } = await import('playwright');
+  const { restoreSessionStorage } = await import('./groupSession.js');
+  const srv = accountServer(); await new Promise(r => srv.listen(0, r));
+  const at = `http://localhost:${srv.address().port}`, browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    await restoreSessionStorage(context, [{ origin: at, items: [['t', 'before']] }]);
+    const page = await context.newPage(); await page.goto(`${at}/account`);
+    assert.equal(await page.textContent('#tab'), 'before');
+    const { page: after } = await handleBrowser(page, { value: '{"do":"reopen"}' }, { context, tabs: [page] });
+    assert.equal(await after.textContent('#tab'), 'none');
+  } finally { await browser.close(); srv.close(); }
+});

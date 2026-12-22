@@ -157,7 +157,7 @@ function afterAuthority(text) { return text.trim().replace(/^[a-z][a-z0-9+.-]*:\
 
 // The new tab of a "browser" step, and the checks of an "either … or", hold addresses too.
 function swapTabSpec(value, swap) {
-  try { const spec = JSON.parse(value); if (spec?.do !== 'newTab' || typeof spec.url !== 'string') return value; const url = swap(spec.url); return url === spec.url ? value : JSON.stringify({ ...spec, url }); } catch { return value; }
+  try { const spec = JSON.parse(value); if (!['newTab', 'reopen'].includes(spec?.do) || typeof spec.url !== 'string') return value; const url = swap(spec.url); return url === spec.url ? value : JSON.stringify({ ...spec, url }); } catch { return value; }
 }
 const URL_VALUE_TYPES = new Set(['wait-for-url', 'assert-url-contains']);
 // "Page address or title" keeps its address inside a JSON spec: { what: 'address', value }.

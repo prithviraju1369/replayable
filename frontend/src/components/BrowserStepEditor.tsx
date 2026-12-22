@@ -14,7 +14,7 @@ import { SaveStep } from './SaveStep';
 export type Spec = Record<string, any>;
 export const BROWSER_DOES: { value: string; label: string }[] = [
   { value: 'setCookie', label: 'Set a cookie' }, { value: 'deleteCookies', label: 'Delete cookies' }, { value: 'setStorage', label: 'Store a value (local or session storage)' }, { value: 'clearStorage', label: 'Remove stored values' },
-  { value: 'windowSize', label: 'Change the size of the window' }, { value: 'location', label: 'Say where the browser is' }, { value: 'newTab', label: 'Open a new tab' },
+  { value: 'windowSize', label: 'Change the size of the window' }, { value: 'location', label: 'Say where the browser is' }, { value: 'reopen', label: 'Close the browser and open it again' }, { value: 'newTab', label: 'Open a new tab' },
   ...CLOCK_DOES,
 ];
 export const ELEMENT_DOES: { value: string; label: string }[] = [
@@ -37,7 +37,7 @@ export function browserStepProblem(kind: string, s: Spec): string {
   if (s.do === 'windowSize') return [s.width, s.height].every(n => Number.isFinite(n) && n >= 100 && n <= 5000) ? '' : 'The width and the height are numbers from 100 to 5000';
   if (s.do === 'location') return Number.isFinite(s.latitude) && Number.isFinite(s.longitude) ? '' : 'Say the latitude and the longitude';
   if (s.do === 'clockForward') return Number.isFinite(s.ms) && s.ms >= 0 ? '' : 'Say for how many seconds';
-  if (s.do === 'newTab' && has('url') && !/^(https?:\/\/|\{\{)/.test(String(s.url).trim())) return 'The address starts with https:// or {{BASE_URL}}';
+  if ((s.do === 'newTab' || s.do === 'reopen') && has('url') && !/^(https?:\/\/|\{\{)/.test(String(s.url).trim())) return 'The address starts with https:// or {{BASE_URL}}';
   if (s.do === 'clock' && has('at') && !pickable(s.at) && !String(s.at).includes('{{')) return 'This time is not a date: empty the field, then pick the date and time';
   return '';
 }
@@ -66,7 +66,7 @@ function ClockTime({ spec, onChange, timeZone }: { spec: Spec; onChange: (s: Spe
   );
 }
 
-export function BrowserStepFields({ kind, spec, onChange, firstPage = false, timeZone = null }: { kind: 'browser' | 'element' | 'assert-browser'; spec: Spec; onChange: (s: Spec) => void; /** the step stands before the test's first page (lib/firstPage.ts) */ firstPage?: boolean; timeZone?: string | null }) {
+export function BrowserStepFields({ kind, spec, onChange, firstPage = false, timeZone = null, only = false }: { kind: 'browser' | 'element' | 'assert-browser'; /** what to do was chosen already: no list of it */ only?: boolean; spec: Spec; onChange: (s: Spec) => void; /** the step stands before the test's first page (lib/firstPage.ts) */ firstPage?: boolean; timeZone?: string | null }) {
   const set = (patch: Spec) => onChange({ ...spec, ...patch });
   const field = (label: string, key: string, placeholder = '', type = 'text') => (
     <label className="block text-xs text-muted min-w-0 flex-1 basis-32">{label}
@@ -80,9 +80,9 @@ export function BrowserStepFields({ kind, spec, onChange, firstPage = false, tim
   const choose = (d: string) => onChange((kind === 'browser' && clockSpec(d, spec)) || fresh(kind, d));
   return (
     <div className="space-y-2" data-testid="browser-step-fields">
-      <Select aria-label={kind === 'assert-browser' ? 'What to look at' : 'What to do'} value={now} onChange={e => choose(e.target.value)} className="w-full text-sm">
+      {!only && <Select aria-label={kind === 'assert-browser' ? 'What to look at' : 'What to do'} value={now} onChange={e => choose(e.target.value)} className="w-full text-sm">
         {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-      </Select>
+      </Select>}
       <div className="flex flex-wrap gap-2">
         {kind === 'browser' && now === 'setCookie' && <>{field('Name', 'name', 'theme')}{field('Value', 'value', 'dark')}</>}
         {kind === 'browser' && now === 'deleteCookies' && field('Name (empty: all of them)', 'name')}
@@ -91,6 +91,7 @@ export function BrowserStepFields({ kind, spec, onChange, firstPage = false, tim
         {kind === 'browser' && now === 'windowSize' && <>{field('Width', 'width', '375', 'number')}{field('Height', 'height', '667', 'number')}</>}
         {kind === 'browser' && now === 'location' && <>{field('Latitude', 'latitude', '48.85', 'number')}{field('Longitude', 'longitude', '2.35', 'number')}</>}
         {kind === 'browser' && now === 'newTab' && field('Address (empty: a blank tab)', 'url', '{{BASE_URL}}/orders')}
+        {kind === 'browser' && now === 'reopen' && field('Page to open afterwards (empty: the page it was on)', 'url', 'https://www.your-site.com/account')}
         {kind === 'browser' && (now === 'clock' || now === 'clockDate') && <ClockTime spec={spec} onChange={onChange} timeZone={timeZone} />}
         {kind === 'browser' && now === 'clockForward' && <label className="block text-xs text-muted">Seconds<Input type="number" value={spec.ms == null ? '' : spec.ms / 1000} onChange={e => set({ ms: e.target.value === '' ? undefined : Math.round(Number(e.target.value) * 1000) })} className="mt-1 w-32 text-sm" /></label>}
         {kind === 'element' && now === 'setValue' && field('Value', 'value', '25')}
@@ -99,6 +100,12 @@ export function BrowserStepFields({ kind, spec, onChange, firstPage = false, tim
         {kind === 'assert-browser' && <label className="block text-xs text-muted basis-40">It<Select aria-label="How it should compare" value={spec.op} onChange={e => set({ op: e.target.value })} className="mt-1 w-full text-sm">{ops.map(c => <option key={c.op} value={c.op}>{c.label}</option>)}</Select></label>}
         {kind === 'assert-browser' && !OPS_WITHOUT_EXPECTED.has(spec.op) && !['exists', 'notExists'].includes(spec.op) && field('What you expect', 'value')}
       </div>
+      {kind === 'browser' && now === 'reopen' && (
+        <div className="text-xs text-muted space-y-1" data-testid="reopen-hint">
+          <p>Like quitting the browser and starting it again: all its tabs close. A sign-in meant to last only until the browser closes is gone. One that has an end date stays: that is what “Remember me” usually makes, and some sites always do.</p>
+          <p>Then add a check of what should be true now, such as the page says “Sign out”.</p>
+        </div>
+      )}
       {kind === 'browser' && storeHint(now, firstPage) && <p className="text-xs text-subtle">{storeHint(now, firstPage)}</p>}
       {kind === 'assert-browser' && now !== 'tabs' && <p className="text-xs text-subtle">What it holds is never shown on a run: it may be a sign-in.</p>}
     </div>

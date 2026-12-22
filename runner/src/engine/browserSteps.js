@@ -2,7 +2,8 @@
 // repositories do that Replayable could not say).
 //
 //   browser         { do: … }: a cookie or a stored value is set or removed, the window's size,
-//                   the page's clock, where the browser says it is, a new tab
+//                   the page's clock, where the browser says it is, a new tab, the browser
+//                   closed and opened again
 //   element         { do: focus | blur | submit | scrollTo | setValue, value? }
 //   assert-browser  { what: cookie | localStorage | sessionStorage | tabs, name?, op, value? }
 //   assert-any      { checks: [step…] }: passes when one of them does
@@ -15,10 +16,11 @@ import { compareValue, opWords, opShould } from './valueCompare.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
 import { notOpenable } from './openableAddress.js';
+import { forgetSessionStorage } from './groupSession.js';
 
 const ACTION_TIMEOUT_MS = 10000, CHECK_MS = 5000, POLL_MS = 150;
 export const ELEMENT_DOES = ['click', 'focus', 'blur', 'submit', 'scrollTo', 'setValue'];
-export const BROWSER_DOES = ['setCookie', 'deleteCookies', 'setStorage', 'clearStorage', 'windowSize', 'clock', 'clockForward', 'location', 'newTab'];
+export const BROWSER_DOES = ['setCookie', 'deleteCookies', 'setStorage', 'clearStorage', 'windowSize', 'clock', 'clockForward', 'location', 'newTab', 'reopen'];
 export const BROWSER_WHATS = ['cookie', 'localStorage', 'sessionStorage', 'tabs'];
 const MAX_ALL = 100;
 
@@ -186,6 +188,41 @@ export async function openWithKept(page, target, open, opener = null) {
   return all.size > items.length ? said(out, NOT_PUT_OTHER_TEST) : out;
 }
 
+/**
+ * The browser closed and opened again, as a person does to see whether they are still signed in: every
+ * tab closes, the cookies that last until the browser closes are gone, and so is each tab's session
+ * storage. Cookies with an end date ("Remember me") and the local storage stay. It is done inside the
+ * run's own browser, so that what watches the run (its network, its guard) goes on. The new tab takes
+ * the place of the one the step ran in: the tabs recorded after it keep their numbers.
+ */
+async function reopen(top, context, tabs, url) {
+  if (!/^https?:/i.test(top.url())) throw new Error('No page is open yet: open one first');
+  const refused = url ? notOpenable(url) : null;
+  if (refused) throw new Error(refused);
+  const address = url || top.url(), size = top.viewportSize?.();
+  const opened = await context.newPage();
+  await Promise.all(context.pages().filter(p => p !== opened).map(p => p.close().catch(() => {})));
+  await forgetSessionStorage(context);
+  // Read after the tabs are gone: a page may set one as it closes.
+  const all = await context.cookies(), stay = all.filter(c => c.expires !== -1);
+  if (stay.length < all.length) {
+    await context.clearCookies();
+    // Not Playwright's own message: it could quote a cookie.
+    if (stay.length) try { await context.addCookies(stay); } catch { throw new Error('The cookies that stay when a browser closes could not be kept, so this step could not be done'); }
+  }
+  if (Array.isArray(tabs)) {
+    const last = tabs.lastIndexOf(opened);
+    if (last >= 0) tabs.splice(last, 1);
+    const at = tabs.indexOf(top);
+    if (at >= 0) tabs[at] = opened; else tabs.push(opened);
+  }
+  if (size) await opened.setViewportSize(size).catch(() => {});
+  await opened.goto(address, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await opened.bringToFront();
+  // How many, never which: for the run page to say what went and what stayed.
+  return { page: opened, visualComparison: { kind: 'browser', do: 'reopen', gone: all.length - stay.length, stayed: stay.length } };
+}
+
 export async function handleBrowser(page, action, { context, tabs, onGrid = false } = {}) {
   const spec = specOf(action);
   // A step inside a frame is about the page it is in.
@@ -259,6 +296,10 @@ export async function handleBrowser(page, action, { context, tabs, onGrid = fals
       const done = spec.url ? await openWithKept(opened, spec.url, async () => { await opened.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: 30000 }); return {}; }, action) : {};
       await opened.bringToFront();
       return { ...ok, ...(done.warned ? { warned: true, warning: done.warning } : {}), page: opened };
+    }
+    case 'reopen': {
+      if (spec.url != null && typeof spec.url !== 'string') throw new Error('The address to open afterwards is not a text');
+      return { ...ok, ...(await reopen(top, context, tabs, text(spec.url).trim() || null)) };
     }
     default: throw new Error(`This version of the engine does not know the browser step “${text(spec.do, 40)}”`);
   }
