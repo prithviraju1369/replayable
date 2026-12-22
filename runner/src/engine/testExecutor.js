@@ -322,6 +322,11 @@ function withinLimit(work, ms, signal) {
     new Promise((_, reject) => { onAbort = () => reject(staleAttemptError()); if (signal?.aborted) onAbort(); else signal?.addEventListener?.('abort', onAbort, { once: true }); }),
   ]).finally(() => { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); });
 }
+// The picture of a step, or none. No step is failed by its picture: what the step did is done by
+// then (a sign-in that worked was reported as a failed click because Chrome could not take the
+// picture while the page changed). It is asked for twice, then the step goes without.
+const pictureOf = (page, runId, sequence) => captureScreenshot(page, runId, sequence)
+  .catch((err) => { console.log(`[run ${runId}] step ${sequence} has no picture: ${String(err?.message || err).split('\n')[0]}`); return null; });
 // A browser that does not answer its close must not hold the run's place for good.
 export const CLOSE_WAIT_MS = 10000;
 async function closeInTime(browser, ms) {
@@ -780,7 +785,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
           if (action.action_type === 'visual-check') {
             const { checkVisual } = await import('./visualChecker.js');
             const comparison = await checkVisual(page, action, figmaConfig, { reader: await designReader() });
-            const screenshotPath = await captureScreenshot(page, runId, action.sequence);
+            const screenshotPath = await pictureOf(page, runId, action.sequence);
 
             // A design check reports, it does not judge the page:
             // a difference from the design, or a design Figma would not give, is a warning on a
@@ -805,7 +810,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
           } else if (action.action_type === 'spacing-check') {
             const { checkSpacing } = await import('./spacingChecker.js');
             const comparison = await checkSpacing(page, action);
-            const screenshotPath = await captureScreenshot(page, runId, action.sequence);
+            const screenshotPath = await pictureOf(page, runId, action.sequence);
 
             stepResult = {
               actionId: action.id,
@@ -886,12 +891,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
             const wentWrong = watch.look(action);
             if (wentWrong) throw Object.assign(new Error(wentWrong), { wentWrong: true });
 
-            // A step that came from code is not failed by its picture: no framework takes one
-            // after a step, so none fails for one. It goes without (both tries were given up).
-            // A recorded step keeps the rule it has.
-            const screenshotPath = fromCode(action)
-              ? await captureScreenshot(page, runId, action.sequence, { again: true }).catch((err) => { console.log(`[run ${runId}] step ${action.sequence} has no picture: ${String(err?.message || err).split('\n')[0]}`); return null; })
-              : await captureScreenshot(page, runId, action.sequence);
+            const screenshotPath = await pictureOf(page, runId, action.sequence);
 
             stepResult = {
               actionId: action.id,
@@ -915,7 +915,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
           if (isStale(err)) throw err;
           if (!action.warn_only) hasFailure = true;
           if (!sessionEnded && leftTheWeb(page)) await page.goto('about:blank', { timeout: 5000 }).catch(() => {});
-          const screenshotPath = sessionEnded ? null : await captureScreenshot(page, runId, action.sequence, { again: fromCode(action) }).catch(() => null);
+          const screenshotPath = sessionEnded ? null : await pictureOf(page, runId, action.sequence);
           // A step that failed for its own reason says as well what the page did by itself during
           // it, so that the step after it is not blamed for that (one of them, as any step).
           const also = err?.wentWrong ? null : watch.look(action);

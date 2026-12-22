@@ -379,7 +379,7 @@ test('a real browser: a click whose page never answers is stopped at its limit, 
 });
 
 // ── a picture after a step (screenshotCapture.js) ─────────────────────────────────────
-test('a step that came from code is not failed by a picture the browser does not give; a recorded step still is', async () => {
+test('no step is failed by a picture the browser does not give, recorded or from code', async () => {
   const run = async (action) => {
     const f = fakeBrowser(); let asked = 0;
     f.page.screenshot = async () => { asked++; throw new Error('page.screenshot: Timeout 10000ms exceeded.\nCall log:\n  - waiting for fonts to load...'); };
@@ -391,23 +391,23 @@ test('a step that came from code is not failed by a picture the browser does not
   assert.deepEqual(passed.shape, ['1:passed']); assert.equal(passed.last, 'completed'); assert.equal(passed.out.failed, false);
   assert.equal(passed.results[0].screenshotPath, null); assert.equal(passed.results[0].errorMessage, undefined);
   assert.equal(passed.asked, 2, 'both tries');
-  // Recorded: as it was (the owner's question).
+  // Recorded: the same (seen on a sign-in click).
   const recorded = await run(pause);
-  assert.deepEqual(recorded.shape, ['1:failed']); assert.match(recorded.results[0].errorMessage, /^page\.screenshot: Timeout 10000ms exceeded/);
+  assert.deepEqual(recorded.shape, ['1:passed']); assert.equal(recorded.out.failed, false); assert.equal(recorded.asked, 2);
+  assert.equal(recorded.results[0].screenshotPath, null); assert.equal(recorded.results[0].errorMessage, undefined);
   // A step from code that failed says why, not that its picture did not come.
   const failed = await run({ action_type: 'teleport', ...fromCode });
   assert.deepEqual(failed.shape, ['1:failed']); assert.equal(failed.results[0].errorMessage, 'Unknown action type: teleport'); assert.equal(failed.results[0].screenshotPath, null);
 });
 
-test('a picture the browser does not answer for is taken once more after a step that came from code, and only then', async () => {
+test('a picture the browser does not answer for is taken once more', async () => {
   const { captureScreenshot } = await import('./screenshotCapture.js');
   const asked = [];
   const page = (answers) => ({ screenshot: async ({ timeout }) => { asked.push(timeout); if (answers.shift() === false) throw new Error(`page.screenshot: Timeout ${timeout}ms exceeded`); } });
-  assert.equal(await captureScreenshot(page([false, true]), 'shot', 1, { again: true }), 'shot/step-001.png');
-  assert.equal(await captureScreenshot(page([true]), 'shot', 2, { again: true }), 'shot/step-002.png');
-  await assert.rejects(captureScreenshot(page([false, false]), 'shot', 3, { again: true }), /Timeout 10000ms exceeded/);
-  await assert.rejects(captureScreenshot(page([false, true]), 'shot', 4), /Timeout 10000ms exceeded/);
-  assert.deepEqual(asked, [3000, 10000, 3000, 3000, 10000, 10000]);
+  assert.equal(await captureScreenshot(page([false, true]), 'shot', 1), 'shot/step-001.png');
+  assert.equal(await captureScreenshot(page([true]), 'shot', 2), 'shot/step-002.png');
+  await assert.rejects(captureScreenshot(page([false, false]), 'shot', 3), /Timeout 10000ms exceeded/);
+  assert.deepEqual(asked, [3000, 10000, 3000, 3000, 10000]);
 });
 
 test('engines: Chromium by default; the sandbox flag and the channel are Chromium only', () => {
