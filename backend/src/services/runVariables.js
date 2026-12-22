@@ -10,7 +10,7 @@ import * as datasetService from './datasetService.js';
 import * as sessionSecrets from './sessionSecrets.js';
 import { scopeVariables } from './runService.js';
 import { layerSources, SOURCE } from '../lib/browserRunSecrets.js';
-import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep } from '../lib/variables.js';
+import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep, stepsThatRun } from '../lib/variables.js';
 import { generateValues, namesToMake, madeUpProblem, madeForReader, runTimezone, isGeneratedName } from '../lib/generatedValues.js';
 import { NAME_RULE, KINDS, SECRET_KINDS, makeValue, newRunId, namesInTemplate, fillTemplate, isReservedForRuns } from '../lib/placeholderFormat.js';
 import { cycleProblem, takeCounter } from './dynamicPlaceholderService.js';
@@ -121,7 +121,9 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const secretCondition = secretConditionRefusal(rewritten.actions, sources);
   if (secretCondition) throw secretCondition;
   const forSteps = stepVariables(variables);
-  const wrong = await wronglyWritten(rewritten.actions, forSteps, sessionId);
+  // What a step that is turned off says is not looked at: the run leaves it out.
+  const live = stepsThatRun(rewritten.actions);
+  const wrong = await wronglyWritten(live, forSteps, sessionId);
   if (wrong.length) throw Object.assign(unresolved(wrongMessage(wrong)), { variables: wrong.map(w => ({ name: w.name, steps: [w.step] })) });
   const missing = unresolvedVariables(rewritten.actions, forSteps);
   if (missing.length) {
@@ -129,7 +131,7 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   }
   // A step that would open something other than a web page (a file of the computer the run
   // is on) is refused before any computer is sent it, whatever version its app is.
-  for (const a of substituteVariables(rewritten.actions, forSteps)) {
+  for (const a of substituteVariables(live, forSteps)) {
     const opened = openedAddress(a);
     const refused = opened ? notOpenable(opened) : null;
     if (refused) throw Object.assign(new Error(`Step ${a.sequence} cannot be opened. ${refused}.`), { code: 'ADDRESS_NOT_ALLOWED', status: 422 });
@@ -303,7 +305,7 @@ export async function workspaceValues({ sessionId, actions = [], defined = {}, t
   const usable = (n) => NAME_RULE.test(n) && !has(defined, n) && !remembered.has(n);
   const rows = new Map();
   if (sessionId) {
-    let ask = referencedNames(actions).filter(usable);
+    let ask = referencedNames(stepsThatRun(actions)).filter(usable);
     const asked = new Set();
     for (let round = 0; ask.length && round <= TEMPLATE_DEPTH; round++) {
       for (const n of ask) asked.add(n);

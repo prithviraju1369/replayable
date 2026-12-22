@@ -116,9 +116,15 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     if (helper && actions.length === 0) { helper = null; ({ actions, includedSessionIds, stepsHash } = await actionsForRun(req.params.sessionId)); }
     if (actions.length === 0) return res.status(400).json({ ok: false, error: 'Session has no actions' });
     // A test with a dataset of its own (a test from code the code runs once per row) runs once per
-    // row, wherever it is started: one row alone would test less than the code does.
-    if (dataRows.length) {
-      if (req.body?.execution === 'browser') return res.status(400).json({ ok: false, code: 'BROWSER_NOT_SUPPORTED', error: 'This test runs once for each row of its dataset, several runs at the same time, which one browser window cannot do. Run it on a computer with the desktop app or in the cloud.' });
+    // row, wherever it is started: one row alone would test less than the code does. The person's own
+    // browser runs one test at a time: testDataService.rowForBrowser says what it does with the rows.
+    let browserRow = null;
+    if (req.body?.execution === 'browser' && dataRows.length) {
+      const { rowForBrowser } = await import('../services/testDataService.js');
+      const said = await rowForBrowser(dataRows, actions);
+      if (said.refused) return res.status(400).json({ ok: false, code: 'BROWSER_NOT_SUPPORTED', error: said.refused });
+      browserRow = said.row;
+    } else if (dataRows.length) {
       const { runDataset } = await import('../services/datasetRunService.js');
       try {
         const result = await runDataset({ sessionId: session.id, datasetId: dataRows[0].datasetId, fromList: dataRows, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'manual', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
@@ -191,7 +197,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     let variables, runActions, stepVars, sources, recordedIn, made;
     // A run in the person's own browser: that browser is in the person's time zone, and says so in
     // the request (`timezone`, the recorder's own reading of it). The days the run makes up are its days.
-    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made } = await prepareRun({ environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, browserTimezone: browserRun ? req.body?.timezone : null })); }
+    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made } = await prepareRun({ environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, datasetRowId: browserRow?.id || null, browserTimezone: browserRun ? req.body?.timezone : null })); }
     catch (err) { return res.status(err.status || 500).json({ ok: false, code: err.code, ...(err.variables ? { variables: err.variables } : {}), error: err.message }); }
 
     // A BrowserStack browser is in their data centre: it cannot open an address on the
@@ -242,6 +248,10 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
       { ...column(targets[0], 0), expectedSteps: actions.length, stepsHash, recordedSize: noDeviceAsked, made, startedBy: requesterOf(req.auth) });
 
     if (browserRun) {
+      if (browserRow) {
+        run.dataset_row_id = browserRow.id; run.label = String(browserRow.identifier ?? '').slice(0, 200);
+        await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, run.dataset_row_id, run.label]);
+      }
       // The caller (the extension) executes the run itself and reports results with its
       // own token, so the payload goes back in the response instead of into the job queue.
       // Only the variables the steps reference leave the backend, resolved into the steps.

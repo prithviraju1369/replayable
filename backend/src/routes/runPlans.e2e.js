@@ -258,6 +258,44 @@ test('data lists on a test: datasets per environment, chosen rows; a run alone a
   const withRow = await runUses(A.token, { rows: [colRow.id] });
   assert.equal(withRow.status, 201, withRow.text);
   assert.deepEqual(withRow.data.runs.map(r => r.label), ['zoe']);
+  // The step that brings the helper in is turned off: the run leaves it out, so nothing asks for its
+  // values, in the run window or when a run starts, in this browser included.
+  const [bringsIn] = await stepsOf(uses);
+  const here = { execution: 'browser', recorder: '1.0.44' };
+  const plainStart = await runUses(A.token, here);
+  assert.deepEqual([plainStart.status, plainStart.data.code], [422, 'VARIABLES_UNRESOLVED'], plainStart.text);
+  assert.equal((await api(`/sessions/actions/${bringsIn.id}`, { method: 'PUT', token: A.token, body: { turned_off: true } })).status, 200);
+  seen = (await api(`/sessions/${uses}/data`, { token: A.token })).data;
+  assert.deepEqual([seen.names, seen.offered], [[], []]);
+  for (const execution of ['browser', 'local']) {
+    const off = await runUses(A.token, { ...here, execution });
+    assert.equal(off.status, 201, off.text);
+    assert.equal(off.data.helperRun ?? null, null, 'a helper that is turned off is not run first either');
+    if (execution === 'browser') assert.deepEqual(off.data.job.actions.map(a => a.turned_off === true), [true, true, false]);
+  }
+  // The test has data of its own, and nothing that runs uses it: this browser runs it once, one row or two.
+  const second = (await api(`/datasets/${col.id}/rows`, { method: 'POST', token: A.token, body: { identifier: 'yan', values: { LOGIN_X: 'yan@example.com' } } })).data.row;
+  const own = (rowIds) => api(`/sessions/${uses}/data`, { method: 'PUT', token: A.token, body: { entries: [{ datasetId: col.id, rowIds, environmentIds: [envId] }] } });
+  for (const rowIds of [[colRow.id], null]) {
+    assert.deepEqual((await own(rowIds)).data.inUse, []);
+    const off = await runUses(A.token, here);
+    assert.equal(off.status, 201, off.text);
+  }
+  const turned = await api(`/sessions/actions/${bringsIn.id}`, { method: 'PUT', token: A.token, body: { turned_off: false } });
+  assert.equal(turned.status, 200, turned.text);
+  assert.equal((await api(`/sessions/${uses}/data`, { token: A.token })).data.names.length, 1, 'turned on again, it asks as before');
+  // Two rows that a step uses: one browser window runs one test at a time, said with what to do.
+  const two = await runUses(A.token, here);
+  assert.deepEqual([two.status, two.data.code], [400, 'BROWSER_NOT_SUPPORTED'], two.text);
+  assert.match(two.data.error, /each of its 2 rows of data.*Choose a single row/);
+  // One row: this browser runs with its values, and the run says which row it was.
+  assert.deepEqual((await own([second.id])).data.inUse, [col.id]);
+  const withOne = await runUses(A.token, here);
+  assert.equal(withOne.status, 201, withOne.text);
+  assert.deepEqual(withOne.data.job.actions.map(x => x.value), [null, 'yan@example.com', null]);
+  assert.deepEqual((await query('SELECT label, dataset_row_id, execution FROM runs WHERE id = $1', [withOne.data.run.id])).rows, [{ label: 'yan', dataset_row_id: second.id, execution: 'browser' }]);
+  await api(`/sessions/${uses}/data`, { method: 'PUT', token: A.token, body: { entries: [] } });
+  await api(`/datasets/${col.id}/rows/${second.id}`, { method: 'DELETE', token: A.token });
   // Another workspace's row is never used.
   const theirRow = (await api(`/datasets/${theirs.id}/rows`, { method: 'POST', token: B.token, body: { identifier: 'theirs', values: {} } })).data.row;
   assert.equal((await runUses(A.token, { rows: [theirRow.id] })).data.code, 'ROW_NOT_IN_LIST');

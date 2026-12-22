@@ -6,6 +6,7 @@ import { batchSkipReason, nothingQueuedReason } from './runBatchService.js';
 import { rowVariables } from './datasetService.js';
 import { headersFromVariables, proxyFromVariables, browserSettingsFromVariables } from '../lib/requestHeaders.js';
 import { substituteVariables } from '../lib/variables.js';
+import { scopeVariables } from './runService.js';
 
 function stub({ env = { variables: {}, undecryptable: [] }, datasetRowId = null, dataset = {}, datasetSecrets = [], recorded = { values: {}, failed: [] } } = {}) {
   deps.resolveSessionSecrets = async () => recorded;
@@ -352,4 +353,26 @@ test('prepareRun: an "only if" that decides by a secret of this run is refused, 
   stub({ env: { variables: { X: 'hunter2', PLAN: 'gold' }, secretKeys: ['X'], undecryptable: [] } });
   const out = await prepareRun({ environmentId: 'e1', sessionId: 's1', actions: testOf('{{PLAN}}', 'gold') });
   assert.equal(JSON.parse(out.actions.find(a => a.action_type === 'condition').value).name, 'PLAN');
+});
+
+test('prepareRun: a step that is turned off needs no value, and none of its values leave the server', async () => {
+  const actions = [
+    { sequence: 1, action_type: 'navigate', url: 'https://a.test/' },
+    { sequence: 2, action_type: 'fill', value: '{{USERNAME}}', turned_off: true },
+    { sequence: 3, action_type: 'fill', value: '{{PASSWORD}}', turned_off: true },
+    { sequence: 4, action_type: 'click', value: null },
+  ];
+  stub();
+  const run = await prepareRun({ sessionId: 's1', actions });
+  assert.equal(run.actions.length, 4, 'the step stays in the run, which says it was left out');
+  // Turned on again, it is asked for as before.
+  await assert.rejects(prepareRun({ sessionId: 's1', actions: actions.map(a => ({ ...a, turned_off: a.sequence === 3 })) }), (e) => {
+    assert.deepEqual(e.variables, [{ name: 'USERNAME', steps: [2] }]);
+    return true;
+  });
+  const values = { USERNAME: 'jo', PASSWORD: 'pw' };
+  assert.deepEqual(scopeVariables(actions, values), {});
+  assert.deepEqual(scopeVariables([...actions, { sequence: 5, action_type: 'fill', value: '{{PASSWORD}}' }], values), { PASSWORD: 'pw' });
+  // A secret that no longer decrypts does not stop a run that leaves its step out.
+  assert.deepEqual(undecryptableInUse(actions, ['PASSWORD']), []);
 });

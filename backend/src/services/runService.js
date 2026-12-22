@@ -16,7 +16,7 @@ import * as notificationService from './notificationService.js';
 import * as usageService from './usageService.js';
 import { jobStepDelay } from '../lib/stepDelay.js';
 import { gridCredentialOutcome } from '../lib/browserstack.js';
-import { substituteVariables } from '../lib/variables.js';
+import { substituteVariables, stepsThatRun } from '../lib/variables.js';
 import { placeNames } from '../lib/selectorVariables.js';
 import { testScope, routeJob } from '../lib/runRoute.js';
 import { marksOfRun, judgeExpected, judgedRow, marksToKeep, markOf } from '../lib/expectedFailure.js';
@@ -78,7 +78,8 @@ import * as jobService from './jobService.js';
 export function scopeVariables(actions, variables = {}) {
   const referenced = new Set();
   const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
-  for (const a of actions || []) {
+  // A step that is turned off is left out of the run: its values (a password) stay here.
+  for (const a of stepsThatRun(actions)) {
     for (const n of placeNames(a)) referenced.add(n);
     for (const field of ['value', 'url']) {
       const text = a?.[field];

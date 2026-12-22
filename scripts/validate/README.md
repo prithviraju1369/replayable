@@ -40,6 +40,7 @@ node element-name.mjs         # a step pointed at another thing: where to change
 node reopen-browser.mjs       # "Close the browser and open it again" added on the test's page: signed in still with Remember me, signed out without (own page on :8985)
 node page-value.mjs           # "Check analytics data (dataLayer) or another JavaScript value" added on the test's page: digitalData, an entry that comes into dataLayer, a wrong value and a wrong name (own page on :8986)
 node there.mjs                # a text or an element is on the page (shown or hidden), or not at all: a check changed on the test's page and Add step, then a page that only hides it (own page on :8992)
+node browser-data.mjs         # the run window and a test's data, for a run in this browser: a step turned off asks for nothing, one row is used, several are refused before the start
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above

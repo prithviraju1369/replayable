@@ -8,6 +8,7 @@ import { plainStep, plainTarget, stepLabel, networkRuleWords, LOADS_AGAIN, uploa
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router';
 import { detectExtension, runInBrowser, extensionFeatures } from '../lib/extensionBridge';
 import { useRunTargets, gridHint, browserRunRefusal, engineNote, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE, speedOptions, speedHint, stepDelayFor, type Execution, type RunSpeed } from '../lib/runTargets';
+import { browserData } from '../lib/browserData';
 import { describeRoute } from '../lib/runRoute';
 import { BROWSER_NAMES, DEVICE_LABEL, ENGINE_SMALL_PRINT, engineName, browserWords } from '../lib/browserNames';
 import { faultOf, removeLabel, detailsLine, warnOnlyLabel, MARK_LABEL, TAG as KNOWN_FAULT_TAG } from '../lib/knownFault';
@@ -235,9 +236,47 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   const [gridOn, setGridOn] = useState(false);
   const [gridBrowsers, setGridBrowsers] = useState<GridBrowser[]>([]);
   const [gridPick, setGridPick] = useState<string[]>([]);
+  // The test's data list (components/TestDataList): which datasets this run uses, unticked ones left out.
+  const [dataList, setDataList] = useState<TestDataEntry[]>([]);
+  const [dataOff, setDataOff] = useState<string[]>([]);
+  // The rows of each dataset of the list that this run may use, and those unticked for this run only.
+  const [dataRows, setDataRows] = useState<Record<string, { id: string; identifier: string }[]>>({});
+  const [rowsOff, setRowsOff] = useState<string[]>([]);
+  useEffect(() => {
+    let mine = true;
+    for (const e of dataList) fetchDatasetRows(e.datasetId).then(r => mine && setDataRows(prev => ({ ...prev, [e.datasetId]: r.rows.filter(x => !e.rowIds || e.rowIds.includes(x.id)) }))).catch(() => {});
+    return () => { mine = false; };
+  }, [dataList]);
+  // Datasets that fit the steps (a helper's included) and are not in the list: offered unticked.
+  const [offeredIds, setOfferedIds] = useState<string[]>([]);
+  const [unusedColumns, setUnusedColumns] = useState<Record<string, string[]>>({});
+  const [dataInUse, setDataInUse] = useState<string[]>([]);
+  const [dataNames, setDataNames] = useState<{ name: string; helper: string | null }[]>([]);
+  useEffect(() => {
+    fetchTestData(sessionId).then(r => {
+      const ids = (r.offered || []).map(o => o.datasetId);
+      setOfferedIds(ids); setDataOff(ids); setDataNames(r.names || []); setUnusedColumns(r.unused || {}); setDataInUse(r.inUse || []); setDataList([...r.entries, ...(r.offered || [])]);
+    }).catch(() => {});
+  }, [sessionId]);
+  const runEnvId = environmentId === NO_ENVIRONMENT ? null : environmentId || defaultEnvironmentId || null;
+  const dataForRun = dataList.filter(e => !e.environmentIds || (runEnvId && e.environmentIds.includes(runEnvId)));
+  const dataOn = dataForRun.filter(e => !dataOff.includes(e.datasetId));
+  const rowsOn = (e: TestDataEntry) => (dataOff.includes(e.datasetId) ? [] : (dataRows[e.datasetId] || []).filter(r => !rowsOff.includes(r.id)));
+  // Without the names of the rows (still loading, or not read) a dataset runs with all of them.
+  const rowCountOn = dataOn.reduce((n, e) => n + (dataRows[e.datasetId] ? rowsOn(e).length : e.rowIds?.length ?? e.rowCount ?? 0), 0);
+  // The run names its rows when some are unticked, and for a dataset that is only offered: then the names of
+  // the rows of every dataset ticked must be here first.
+  const namesRows = dataOn.some(e => offeredIds.includes(e.datasetId) || (dataRows[e.datasetId] || []).some(r => rowsOff.includes(r.id)));
+  const rowsMissing = namesRows && dataOn.some(e => !dataRows[e.datasetId]);
+  // Why datasets are offered: the variables, and the helper they are in.
+  const namesSaid = [...new Set(dataNames.map(n => n.name))].slice(0, 4).map(n => `{{${n}}}`).join(', ');
+  const namesIn = [...new Set(dataNames.map(n => n.helper).filter(Boolean))].map(h => `“${h}”`).join(' and ');
   // "This browser" is not offered when the server would refuse it for this person and this
   // environment (the run would carry a private value); the reason is shown as a hint instead.
-  const browserWhyNot = browserRunRefusal(browserRun, environmentId, defaultEnvironmentId);
+  const ownRows = dataForRun.filter(e => !offeredIds.includes(e.datasetId)).flatMap(e => dataRows[e.datasetId]?.map(r => ({ datasetId: e.datasetId, datasetName: e.datasetName, identifier: r.identifier }))
+    ?? Array.from({ length: e.rowIds?.length ?? e.rowCount ?? 0 }, () => ({ datasetId: e.datasetId, datasetName: e.datasetName })));
+  const hereWith = browserData(ownRows, dataInUse);
+  const browserWhyNot = browserRunRefusal(browserRun, environmentId, defaultEnvironmentId) || hereWith.refused;
   const extraEngines = enginePick.some(e => e !== 'chromium');
   const gridWhyNot = ready ? gridHint(targets) : null;
   // A site on the person's own machine or network cannot be opened from BrowserStack.
@@ -271,40 +310,6 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   // Replay speed: only for a run on the person's own computer or in this browser, never
   // for the cloud or BrowserStack (lib/runTargets.ts speedOptions).
   const [speed, setSpeed] = useState<RunSpeed>('normal');
-  // The test's data list (components/TestDataList): which datasets this run uses, unticked ones left out.
-  const [dataList, setDataList] = useState<TestDataEntry[]>([]);
-  const [dataOff, setDataOff] = useState<string[]>([]);
-  // The rows of each dataset of the list that this run may use, and those unticked for this run only.
-  const [dataRows, setDataRows] = useState<Record<string, { id: string; identifier: string }[]>>({});
-  const [rowsOff, setRowsOff] = useState<string[]>([]);
-  useEffect(() => {
-    let mine = true;
-    for (const e of dataList) fetchDatasetRows(e.datasetId).then(r => mine && setDataRows(prev => ({ ...prev, [e.datasetId]: r.rows.filter(x => !e.rowIds || e.rowIds.includes(x.id)) }))).catch(() => {});
-    return () => { mine = false; };
-  }, [dataList]);
-  // Datasets that fit the steps (a helper's included) and are not in the list: offered unticked.
-  const [offeredIds, setOfferedIds] = useState<string[]>([]);
-  const [unusedColumns, setUnusedColumns] = useState<Record<string, string[]>>({});
-  const [dataNames, setDataNames] = useState<{ name: string; helper: string | null }[]>([]);
-  useEffect(() => {
-    fetchTestData(sessionId).then(r => {
-      const ids = (r.offered || []).map(o => o.datasetId);
-      setOfferedIds(ids); setDataOff(ids); setDataNames(r.names || []); setUnusedColumns(r.unused || {}); setDataList([...r.entries, ...(r.offered || [])]);
-    }).catch(() => {});
-  }, [sessionId]);
-  const runEnvId = environmentId === NO_ENVIRONMENT ? null : environmentId || defaultEnvironmentId || null;
-  const dataForRun = dataList.filter(e => !e.environmentIds || (runEnvId && e.environmentIds.includes(runEnvId)));
-  const dataOn = dataForRun.filter(e => !dataOff.includes(e.datasetId));
-  const rowsOn = (e: TestDataEntry) => (dataOff.includes(e.datasetId) ? [] : (dataRows[e.datasetId] || []).filter(r => !rowsOff.includes(r.id)));
-  // Without the names of the rows (still loading, or not read) a dataset runs with all of them.
-  const rowCountOn = dataOn.reduce((n, e) => n + (dataRows[e.datasetId] ? rowsOn(e).length : e.rowIds?.length ?? e.rowCount ?? 0), 0);
-  // The run names its rows when some are unticked, and for a dataset that is only offered: then the names of
-  // the rows of every dataset ticked must be here first.
-  const namesRows = dataOn.some(e => offeredIds.includes(e.datasetId) || (dataRows[e.datasetId] || []).some(r => rowsOff.includes(r.id)));
-  const rowsMissing = namesRows && dataOn.some(e => !dataRows[e.datasetId]);
-  // Why datasets are offered: the variables, and the helper they are in.
-  const namesSaid = [...new Set(dataNames.map(n => n.name))].slice(0, 4).map(n => `{{${n}}}`).join(', ');
-  const namesIn = [...new Set(dataNames.map(n => n.helper).filter(Boolean))].map(h => `“${h}”`).join(' and ');
   function tickDataset(e: TestDataEntry, on: boolean) {
     const ids = (dataRows[e.datasetId] || []).map(r => r.id);
     setRowsOff(prev => prev.filter(id => !ids.includes(id)));
@@ -484,7 +489,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                 </fieldset>
               )}
               {dataForRun.length > 0 && execution === 'browser' && (
-                <p className="order-2 sm:col-span-2 text-xs text-muted">A run in this browser uses the recorded values. To run with rows of a dataset, run on a computer with the desktop app or in the cloud.</p>
+                <p className="order-2 sm:col-span-2 text-xs text-muted" data-testid="run-browser-data">{hereWith.note || 'This test has no data of its own for this environment. To run it here with a row of a dataset, add the dataset under Data on the test’s page.'}</p>
               )}
               {/* Said only when it applies: the form stays short for the ordinary run. */}
               {environments.length > 0 && environmentId === NO_ENVIRONMENT && (

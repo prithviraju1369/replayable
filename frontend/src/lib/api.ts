@@ -271,7 +271,7 @@ export const fetchDatasets = () => apiFetch<{ datasets: any[] }>('/datasets');
 /** A test's data list: datasets, each for some environments (null = every one), with all rows (null) or the ones chosen. */
 export interface TestDataEntry { datasetId: string; datasetName?: string; rowCount?: number; rowIds: string[] | null; environmentIds: string[] | null; fromCode?: boolean; /** Offered, not in the list: the helper whose dataset it is. */ helper?: string | null }
 /** `names`: the variables the steps use and the helper each is in; `offered`: datasets that fit them, not in the list. */
-export interface TestData { entries: TestDataEntry[]; names?: { name: string; helper: string | null }[]; offered?: TestDataEntry[]; /** Per dataset, the columns no step names: their values change nothing. */ unused?: Record<string, string[]> }
+export interface TestData { entries: TestDataEntry[]; names?: { name: string; helper: string | null }[]; offered?: TestDataEntry[]; /** Per dataset, the columns no step names: their values change nothing. */ unused?: Record<string, string[]>; /** Datasets of the list that a step the run does uses (a step turned off does not count). */ inUse?: string[] }
 export const fetchTestData = (sessionId: string) => apiFetch<TestData>(`/sessions/${sessionId}/data`);
 export const saveTestData = (sessionId: string, entries: TestDataEntry[]) =>
   apiFetch<TestData>(`/sessions/${sessionId}/data`, { method: 'PUT', body: JSON.stringify({ entries: entries.map(({ datasetId, rowIds, environmentIds }) => ({ datasetId, rowIds, environmentIds })) }) });

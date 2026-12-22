@@ -7,7 +7,7 @@
 // environment and every row: what it did before lists existed.
 import { query } from '../db/connection.js';
 import { actionsForRun } from './includedTestsService.js';
-import { referencedNames, unresolvedVariables } from '../lib/variables.js';
+import { referencedNames, stepsThatRun, unresolvedVariables } from '../lib/variables.js';
 import { columnsOf } from './datasetService.js';
 
 export const MAX_ENTRIES = 20;
@@ -116,14 +116,32 @@ export async function rowsForRun(sessionId, environmentId, { datasets = null, ro
   return picked;
 }
 
+/** Of these datasets, the ones a step the run does names a column of (steps turned off are left out). → [datasetId] */
+export async function datasetsUsed(actions, datasetIds) {
+  if (!datasetIds.length) return [];
+  const named = new Set(referencedNames(stepsThatRun(actions)));
+  const { rows } = await query('SELECT id, columns FROM datasets WHERE id = ANY($1::uuid[])', [[...new Set(datasetIds)]]);
+  return rows.filter(d => columnsOf(d).some(c => named.has(c.name))).map(d => d.id);
+}
+
+/** What a run in the person's own browser does with the rows of the test's data: one browser window runs one
+ * test at a time. One row → the run has that row's values, as on a computer. Several → once and without them
+ * when no step that runs uses the data; otherwise the run is refused, with what to do. → { row } | { refused } */
+export async function rowForBrowser(dataRows, actions) {
+  if (dataRows.length <= 1) return { row: dataRows[0]?.row || null };
+  if (!(await datasetsUsed(actions, dataRows.map(x => x.datasetId))).length) return { row: null };
+  return { row: null, refused: `This test runs once for each of its ${dataRows.length} rows of data, and this browser runs one test at a time. Choose a single row under Data on the test's page, or run it on a computer with the desktop app or in the cloud.` };
+}
+
 /** Datasets that fit the test and are not in its list: those of the helpers it uses, then those with a column
  * its steps (the helpers' included) name. Only offered, never used by themselves: a dataset on a helper's
  * page is for running the helper alone, and the tests that use it would otherwise all run many times.
  * `unused`: per dataset, the columns no step names. Choosing a row changes nothing there: the step types what
  * was recorded, for every row, and the run may pass (owner 2026-12-16: "i dont see respective value being picked").
- * → { names: [{ name, helper }], offered: [entry + { helper }], unused: { datasetId: [column] } } */
+ * `inUse`: the datasets of its own list that a step the run does names a column of.
+ * → { names: [{ name, helper }], offered: [entry + { helper }], unused: { datasetId: [column] }, inUse: [datasetId] } */
 export async function offeredFor(sessionId) {
-  const none = { names: [], offered: [], unused: {} };
+  const none = { names: [], offered: [], unused: {}, inUse: [] };
   let made;
   try { made = await actionsForRun(sessionId); } catch { return none; }
   const from = new Map(made.actions.filter(a => a.from_test).map(a => [Number(a.sequence), a.from_test.title || null]));
@@ -133,7 +151,10 @@ export async function offeredFor(sessionId) {
   const offered = [];
   const add = (e) => { if (!own.has(e.datasetId) && !offered.some(o => o.datasetId === e.datasetId)) offered.push(e); };
   const { rows: helpers } = made.includedSessionIds.length ? await query('SELECT id, title FROM sessions WHERE id = ANY($1::uuid[])', [made.includedSessionIds]) : { rows: [] };
-  for (const h of helpers) for (const e of (await listFor(h.id)) || []) add({ ...e, helper: h.title });
+  // A helper whose step is turned off is left out of the run: its data is not asked for.
+  const idsOf = (list) => new Set(list.map(a => a.from_test?.id).filter(Boolean).map(String));
+  const inRun = idsOf(made.actions), live = idsOf(stepsThatRun(made.actions));
+  for (const h of helpers) if (live.has(String(h.id)) || !inRun.has(String(h.id))) for (const e of (await listFor(h.id)) || []) add({ ...e, helper: h.title });
   const { rows: all } = await query(
     `SELECT d.id, d.name, d.columns, (SELECT COUNT(*)::int FROM dataset_rows r WHERE r.dataset_id = d.id) AS row_count
        FROM datasets d WHERE d.org_id = (SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1) ORDER BY lower(d.name)`, [sessionId]);
@@ -141,7 +162,7 @@ export async function offeredFor(sessionId) {
   const shown = offered.slice(0, MAX_ENTRIES);
   const unused = {};
   for (const d of all) if (own.has(d.id) || shown.some(o => o.datasetId === d.id)) unused[d.id] = columnsOf(d).map(c => c.name).filter(n => n !== 'IDENTIFIER' && !used.has(n));
-  return { names, offered: shown, unused };
+  return { names, offered: shown, unused, inUse: await datasetsUsed(made.actions, [...own]) };
 }
 
 /** Whether a run of the test can make several runs (any dataset in its list): a group may only end with such a test. */

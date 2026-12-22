@@ -230,6 +230,11 @@ export function referencedInStep(action) {
   } else namesIn(action.value, names);
   return names;
 }
+// A step that is turned off on the test (runner engine/turnedOff.js; lib/stepVersions.js `turnedOff`, the
+// same rule): a run leaves it out, so it needs no value and is sent none. Written here because the CLI
+// has a copy of this file.
+const leftOut = (a) => !!a && (a.turned_off === true || a.turnedOff === true) && (a.action_type ?? a.actionType) !== 'condition';
+export const stepsThatRun = (actions) => (actions || []).filter(a => !leftOut(a));
 // A name an EARLIER step remembers is defined for the steps after it (a use before it, or
 // in the very step that remembers it, is still unresolved).
 export function unresolvedVariables(actions, variables = {}) {
@@ -237,7 +242,7 @@ export function unresolvedVariables(actions, variables = {}) {
   const remembered = new Set();
   const ordered = (actions || []).map((action, i) => ({ action, n: Number(action?.sequence ?? i + 1) })).sort((a, b) => a.n - b.n);
   for (const { action, n } of ordered) {
-    for (const name of referencedInStep(action)) {
+    if (!leftOut(action)) for (const name of referencedInStep(action)) {
       if (Object.prototype.hasOwnProperty.call(variables || {}, name) || remembered.has(name)) continue;
       if (!byName.has(name)) byName.set(name, []);
       byName.get(name).push(n);

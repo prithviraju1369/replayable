@@ -26,11 +26,12 @@ export const COMPUTER_GONE = 'Skipped: the computer running this group stopped r
 export const PIPELINE_GONE = 'Skipped: the pipeline computer running this batch stopped responding (the job was stopped or the machine went away). Start the pipeline again.';
 
 /** The helper a test starts with: its first step runs the steps of a helper test of the same
- * project that can run. → { id, title, stepId } or null. */
+ * project that can run. → { id, title, stepId } or null. A first step that is turned off runs no
+ * helper: the run leaves it out like any other. */
 export async function leadingHelper(sessionId) {
   const { rows: [first] } = await query(
-    `SELECT a.id, a.action_type, a.value FROM actions a WHERE a.session_id = $1 ORDER BY a.sequence LIMIT 1`, [sessionId]);
-  if (!first || first.action_type !== 'run-test') return null;
+    `SELECT a.id, a.action_type, a.value, a.turned_off FROM actions a WHERE a.session_id = $1 ORDER BY a.sequence LIMIT 1`, [sessionId]);
+  if (!first || first.action_type !== 'run-test' || first.turned_off) return null;
   let target = null;
   try { target = JSON.parse(first.value || '{}')?.sessionId || null; } catch { return null; }
   if (!/^[0-9a-f-]{36}$/i.test(String(target || '')) || target === sessionId) return null;
