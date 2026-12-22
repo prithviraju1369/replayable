@@ -20,6 +20,7 @@ try {
   await shot('pointer');
   await page.locator('.price').nth(0).click(); await sleep(500);
   say(await line() === 'HTML element: <span class="price">', 'the card says it', await line());
+  say(await note() === null, 'chosen: the note is gone, the card says it', await note());
   await page.locator('#qa-capture-overlay button', { hasText: 'Not this part?' }).click(); await sleep(200);
   say(/<div>/.test(await page.locator('#qa-capture-overlay [role=listbox]').innerText()), 'the parts say theirs'); say(await note() === null, 'no note over the card', await note()); await shot('card');
   await page.locator('.price').nth(1).click(); await sleep(500); say(await line() === 'HTML element: <span class="price">', 'two values alike: said once', await line());
