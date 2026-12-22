@@ -212,7 +212,7 @@ const OWN_WORDS = [
   /^The download of /,
   /^A download started, but /,
   /^Nothing to remember as [A-Z][A-Z0-9_]*: /,
-  /^[^\n]{1,160}?: (?:[^\n]*\bshould\b|style “[^”]+” is missing|expected (?:at least |at most )?\d+ like this)/,
+  /^[^\n]{1,160}?: (?:[^\n]*\bshould\b|(?:class|style) “[^”]+” is missing|expected (?:at least |at most )?\d+ like this)/,
   // "Shown" as a person sees it (runner elementFacts.js): “Product card” is on the page but cannot be seen: it is transparent.
   /^[^\n]{1,160}? cannot be seen: it is transparent(?:;|$)/,
 ];

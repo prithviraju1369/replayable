@@ -86,6 +86,9 @@ test('a check that failed is shown in its own words, whatever the page\'s text h
   assert.equal(humanizeStepError(remember)?.summary, remember);
   const style = 'button “Add to cart”: style “is-active” is missing (it has “btn blocked”)';
   assert.equal(humanizeStepError(style)?.summary, style);
+  // The same said as "class", as every engine says it (an app not yet updated says "style").
+  const cls = 'button “Add to cart”: class “is-active” is missing (it has “btn blocked”)';
+  assert.equal(humanizeStepError(cls)?.summary, cls);
   // "Wait for an email": what did not arrive, what it said, and what is wrong with the mailbox.
   for (const own of [
     'No email arrived within 60 seconds: the step waited for an email to qa+k3@shop.com with “Your code” in its subject. No email at all arrived in that mailbox since the run started.',

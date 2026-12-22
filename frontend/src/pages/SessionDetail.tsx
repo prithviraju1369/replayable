@@ -34,6 +34,7 @@ import { LOCATOR_FIELDS, type LocatorField } from '../lib/selectorVariables';
 import { StepLocators } from '../components/StepLocators';
 import { wrongInStep } from '../lib/selectorVariables';
 import { AddStepDialog } from '../components/AddStepDialog';
+import { elementOfStep } from '../lib/classAttributeRules';
 import { SessionLiveIndicator } from '../components/SessionLiveIndicator';
 import { SplitSessionDrawer } from '../components/SplitSessionDrawer';
 import { LineagePanel } from '../components/LineagePanel';
@@ -49,7 +50,7 @@ import { PaddingSidesEditor } from '../components/CheckOptions';
 import { isPaddingCheck } from '../lib/checkOptions';
 import { DesignChecksPanel } from '../components/designChecks/DesignChecksPanel';
 import { designStepLabel } from '../lib/designThings';
-import { Play, Download, Pencil, Check, X, Shield, Trash2, Plus, Eye, Ruler, Scissors, Database, ArrowRight, ChevronDown, ChevronRight, Globe, Layers, GripVertical, AlertTriangle, Copy, Flag, Sparkles, ArrowUp, ArrowDown, Braces, FileJson, FileSpreadsheet, Settings2, ListOrdered, Monitor, CircleCheck, CircleAlert, CircleX, CircleDashed, Tag, KeyRound, ClipboardPaste, History, CircleDot, ScanEye, MoreHorizontal, Keyboard, TextCursorInput, RotateCcw, RefreshCw, Scale, Bug, Equal, CopyPlus, Undo2 } from 'lucide-react';
+import { Play, Code2, Download, Pencil, Check, X, Shield, Trash2, Plus, Eye, Ruler, Scissors, Database, ArrowRight, ChevronDown, ChevronRight, Globe, Layers, GripVertical, AlertTriangle, Copy, Flag, Sparkles, ArrowUp, ArrowDown, Braces, FileJson, FileSpreadsheet, Settings2, ListOrdered, Monitor, CircleCheck, CircleAlert, CircleX, CircleDashed, Tag, KeyRound, ClipboardPaste, History, CircleDot, ScanEye, MoreHorizontal, Keyboard, TextCursorInput, RotateCcw, RefreshCw, Scale, Bug, Equal, CopyPlus, Undo2 } from 'lucide-react';
 import { CopyStepsDrawer } from '../components/CopyStepsDrawer';
 import { TestLinksPanel } from '../components/TestLinksPanel';
 import { ElementHasEditor } from '../components/ElementHasEditor';
@@ -1059,6 +1060,8 @@ export function SessionDetail() {
   const [changingElement, setChangingElement] = useState<{ element: PageElement; actionId: string; startWith?: string[]; paste?: boolean } | null>(null);
   const [showAddStep, setShowAddStep] = useState(false);
   const [addStepAfter, setAddStepAfter] = useState<number | null>(null);
+  // "Check its class or attribute": Add step opened set to a check of what that step finds.
+  const [checkOf, setCheckOf] = useState<string | null>(null);
   // "Compare it with another value": Add step opened set to a comparison of what that step remembers.
   const [compareFrom, setCompareFrom] = useState<{ names: string[] } | null>(null);
   const [projectEnvironments, setProjectEnvironments] = useState<{ id: string; name: string }[]>([]);
@@ -1634,8 +1637,10 @@ export function SessionDetail() {
   const passedRuns = finishedRuns.filter(countsAsPassed).length;
   const defaultEnvName = projectEnvironments.find(e => e.id === session.default_environment_id)?.name;
 
-  function openAddStep(after: number | null) { setCompareFrom(null); setAddStepAfter(after); setShowAddStep(true); }
-  function openCompare(after: number, names: string[]) { setCompareFrom({ names }); setAddStepAfter(after); setShowAddStep(true); }
+  function openAddStep(after: number | null) { setCompareFrom(null); setCheckOf(null); setAddStepAfter(after); setShowAddStep(true); }
+  // "Check its class or attribute": Add step, set to a check of the element that step finds.
+  function openCheckOf(step: Action) { setCompareFrom(null); setCheckOf(step.id); setAddStepAfter(step.sequence); setShowAddStep(true); }
+  function openCompare(after: number, names: string[]) { setCheckOf(null); setCompareFrom({ names }); setAddStepAfter(after); setShowAddStep(true); }
   const lastSequence = actions.length ? Math.max(...actions.map(a => a.sequence)) : 0;
   // Where "Record steps here" starts: the page of the nearest step at or before the place.
   function startUrlFor(after: number): string | null {
@@ -1702,8 +1707,9 @@ export function SessionDetail() {
           timeZone={sessionVariables.timeZone}
           afterSequence={addStepAfter}
           onConfirm={handleInsertAction}
-          onClose={() => { setShowAddStep(false); setCompareFrom(null); }}
+          onClose={() => { setShowAddStep(false); setCompareFrom(null); setCheckOf(null); }}
           compare={compareFrom}
+          checkOf={checkOf}
           environmentNames={sessionVariables.plainEnvironmentNames}
         />
       )}
@@ -2088,6 +2094,9 @@ export function SessionDetail() {
                                 )}
                                 {EITHER_OR.has(a.action_type) && EITHER_OR.has(functionalActions[functionalActions.findIndex(x => x.id === a.id) - 1]?.action_type || '') && (
                                   <MenuItem icon={<Scale />} onClick={() => { close(); handleEitherOr(a.id); }}>{EITHER_MENU_LABEL}</MenuItem>
+                                )}
+                                {!isBlock && elementOfStep(a) && (
+                                  <MenuItem icon={<Code2 />} onClick={() => { close(); openCheckOf(a); }}>Check its class or attribute</MenuItem>
                                 )}
                                 {comparableNamesOf(a).length > 0 && (
                                   <MenuItem icon={<Equal />} onClick={() => { close(); openCompare(a.sequence, comparableNamesOf(a)); }}>Compare it with another value</MenuItem>

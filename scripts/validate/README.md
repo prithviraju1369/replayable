@@ -34,6 +34,7 @@ node point-not-type.mjs        # the dashboard's "point instead of type" pieces 
 node marked-text.mjs [hosted,cli,browser] # "Text is on the page" with a marked changing part: recorded in the extension, replayed everywhere (own page on :8976)
 node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is added, and "Leave one out…" of a selection of values (own page on :8977)
 node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
+node class-attribute.mjs      # a class name or an attribute checked on a test's step: from the step's menu, in Add step, in "Also check"; names that could never be found are refused; run where all holds and where nothing does (own page on :8983)
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above

@@ -5,9 +5,10 @@ import { Select, useDialog } from '../ui';
 import { stepLabel, plainStep, scrollValue } from '../lib/stepLabels';
 import { useProjectTests, testItems } from './RunTestEditor';
 import { Picker } from '../ui/Picker';
+import { ATTRIBUTE_CHOICES, ATTRIBUTE_OPS_WITHOUT_VALUE, classAttributeProblem, cleanClassName, elementOfStep, elementsOfTest, savedAttributeRule } from '../lib/classAttributeRules';
 import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf, type BlockSpec } from './BlockEditor';
 import { plainTarget } from '../lib/stepLabels';
-import { compareSentence } from '../lib/stepWords.js';
+import { compareSentence, type ElementRule } from '../lib/stepWords.js';
 import { ValueTerms } from './ValueTerms';
 import { COMPARE_IT_OPS, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
 import { BrowserStepFields, browserStepProblem, startSpec, type Spec as BrowserSpec } from './BrowserStepEditor';
@@ -32,6 +33,8 @@ interface Props {
   onClose: () => void;
   /** "Compare it with another value": the names the step it was opened from remembers (the dialog is set to a comparison) */
   compare?: { names: string[] } | null;
+  /** "Check its class or attribute": the step whose element is checked (the dialog is set to a check of it) */
+  checkOf?: string | null;
   /** the default environment's variables that are not secret: an "only if" may look at them */
   environmentNames?: string[];
 }
@@ -74,7 +77,9 @@ const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder
   { value: 'title', label: 'The page title is…', field: 'The page title (the name on the browser tab)', placeholder: 'Your cart', missing: 'Write the page title, as the browser tab shows it' },
   { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
 ];
-type ThingRule = 'shown' | 'says' | 'contains';
+type ThingRule = 'shown' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute';
+// How the thing is found: by its words, as an element a step of this test already finds, or by a locator.
+type ThingBy = LocatorType | 'step';
 
 // The first is what a person who does not write selectors uses: the words they see on the page.
 // The other two sit under "More choices" (review 2026-12-07): a person who does not write locators never meets them.
@@ -94,15 +99,24 @@ export function stepOption(a: { sequence: number; action_type: string | null }, 
 // Playwright key names, the form the recorder stores for `press` steps.
 const COMMON_KEYS = ['Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
-export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, environmentNames = [], timeZone = null }: Props) {
+export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, checkOf = null, environmentNames = [], timeZone = null }: Props) {
   const [afterSeq, setAfterSeq] = useState<string>(initialAfter != null ? String(initialAfter) : 'end');
   const [actionType, setActionType] = useState<ActionType>(compare ? 'compare' : 'check');
   // "Check something on the page"
-  const [checkKind, setCheckKind] = useState<CheckKind>('says');
+  const [checkKind, setCheckKind] = useState<CheckKind>(checkOf ? 'thing' : 'says');
   const [checkText, setCheckText] = useState('');
   const [thingWords, setThingWords] = useState('');
-  const [thingRule, setThingRule] = useState<ThingRule>('shown');
+  const [thingRule, setThingRule] = useState<ThingRule>(checkOf ? 'class' : 'shown');
   const [thingValue, setThingValue] = useState('');
+  const [thingBy, setThingBy] = useState<ThingBy>(checkOf ? 'step' : 'words');
+  const knownThings = elementsOfTest(actions);
+  // The step it was opened from may find the same thing as an earlier one: it is then listed under that one.
+  const [thingStep, setThingStep] = useState(checkOf ?? '');
+  const thingChoices = checkOf && !knownThings.some(k => k.id === checkOf) ? elementsOfTest(actions.filter(a => a.id === checkOf)).concat(knownThings) : knownThings;
+  const [className, setClassName] = useState('');
+  const [attrName, setAttrName] = useState('');
+  const [attrOp, setAttrOp] = useState('equals');
+  const [attrValue, setAttrValue] = useState('');
   // "Compare it with another value": the remembered value, how it compares, and what it should be.
   const remembered = comparableInTest(actions);
   const [compareLeft, setCompareLeft] = useState<string>(compare?.names[0] ?? '');
@@ -167,13 +181,25 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const missing = locatorType === 'words' ? 'Say the words on it, as the page shows them' : 'Write the locator';
 
   // The check as the step it becomes; `problem` when a field is still empty.
-  function checkStep(): { action?: { actionType: string; locatorType?: string; locatorValues?: string[]; value: string }; problem?: string } {
+  function checkStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
     if (checkKind === 'thing') {
       const words = thingWords.replace(/\s+/g, ' ').trim(), value = thingValue.trim();
-      if (!words) return { problem: 'Write the words on it, as the page shows them' };
-      if (thingRule !== 'shown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
-      const rule = thingRule === 'shown' ? { kind: 'state', name: 'visible' } : { kind: 'text', op: thingRule === 'says' ? 'equals' : 'contains', value };
-      return { action: { actionType: 'assert-element-has', locatorType: 'xpath', locatorValues: wordsLocators('anything', words), value: JSON.stringify({ target: `“${words}”`, rules: [rule] }) } };
+      const step = thingBy === 'step' ? actions.find(a => a.id === thingStep) : null;
+      const known = step ? elementOfStep(step) : null;
+      if (thingBy === 'step' && !known) return { problem: 'Choose which element of the test' };
+      if (thingBy !== 'step' && !words) return { problem: thingBy === 'words' ? 'Write the words on it, as the page shows them' : 'Write the locator' };
+      let rule: ElementRule;
+      if (thingRule === 'class' || thingRule === 'noClass') rule = { kind: 'class', name: cleanClassName(className), present: thingRule === 'class' };
+      else if (thingRule === 'attribute') rule = savedAttributeRule(attrName, attrOp, attrValue);
+      else {
+        if (thingRule !== 'shown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
+        rule = thingRule === 'shown' ? { kind: 'state', name: 'visible' } : { kind: 'text', op: thingRule === 'says' ? 'equals' : 'contains', value };
+      }
+      const unnamed = classAttributeProblem(rule);
+      if (unnamed) return { problem: unnamed };
+      const { target, ...found } = known
+        ?? { target: `“${words}”`, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators('anything', words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
+      return { action: { actionType: 'assert-element-has', ...found, value: JSON.stringify({ target, rules: [rule] }) } };
     }
     const text = checkText.replace(/\s+/g, ' ').trim();
     if (!text) return { problem: CHECK_KINDS.find(k => k.value === checkKind)!.missing };
@@ -184,7 +210,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   }
   const checkMade = actionType === 'check' ? checkStep().action : undefined;
 
-  function buildAction(): { actionType: string; url?: string; locatorType?: string; locatorValues?: string[]; value?: string } | null {
+  function buildAction(): { actionType: string; url?: string; locatorType?: string | null; locatorValues?: string[]; value?: string } | null {
     switch (actionType) {
       case 'check': {
         const made = checkStep();
@@ -324,8 +350,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add step" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-md outline-none" onClick={e => e.stopPropagation()}>
-        <div className="px-6 py-4 border-b bg-raised rounded-t-xl flex items-center justify-between">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add step" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col outline-none" onClick={e => e.stopPropagation()}>
+        <div className="shrink-0 px-6 py-4 border-b bg-raised rounded-t-xl flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Plus className="w-5 h-5 text-brand-600" />
             <h3 className="text-lg font-semibold text-ink">Add step</h3>
@@ -334,7 +360,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
         </div>
 
         {/* A refusal is of the fields as they were when "Add step" was pressed: a change to one takes it away. */}
-        <div className="px-6 py-5 space-y-4" onChange={() => { if (error) setError(''); }}>
+        <div className="px-6 py-5 space-y-4 min-h-0 overflow-y-auto" onChange={() => { if (error) setError(''); }}>
           {error && <div className="bg-danger-bg border border-danger-border text-danger-fg text-sm rounded-lg px-4 py-2">{error}</div>}
 
           {actionType === 'compare' && <p className="text-sm text-ink" data-testid="compare-first-line">Say what {compareLeft || 'the value'} should be. Then press “Add step”.</p>}
@@ -394,21 +420,70 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               {checkKind === 'thing' && (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-muted mb-1">Find it by the words on it</label>
-                    <input value={thingWords} placeholder="Total" aria-label="The words on it" onChange={e => setThingWords(e.target.value)}
-                      className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
-                    <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>
+                    <label className="block text-xs font-medium text-muted mb-1">Find it by</label>
+                    <Select value={thingBy} aria-label="Find it by" onChange={e => { const by = e.target.value as ThingBy; if ((by === 'words') !== (thingBy === 'words')) setThingWords(''); setThingBy(by); }} className="w-full text-sm">
+                      <option value="words">The words on it</option>
+                      {thingChoices.length > 0 && <option value="step">An element this test already uses</option>}
+                      <option value="css">A CSS locator</option>
+                      <option value="xpath">An XPath locator</option>
+                    </Select>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    {thingBy === 'step' ? (
+                      <Select value={thingStep} aria-label="Which element" onChange={e => setThingStep(e.target.value)} className="w-full text-sm">
+                        <option value="" disabled>Choose an element…</option>
+                        {thingChoices.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}
+                      </Select>
+                    ) : (
+                      <input value={thingWords} placeholder={thingBy === 'words' ? 'Total' : thingBy === 'css' ? '.cart-badge' : '//div[@id="cart"]'} aria-label={thingBy === 'words' ? 'The words on it' : 'Locator'} spellCheck={thingBy === 'words'} onChange={e => setThingWords(e.target.value)}
+                        className={`w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300 ${thingBy === 'words' ? '' : 'font-mono'}`} />
+                    )}
+                    {thingBy === 'words' && <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>}
+                    {thingBy === 'step' && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it. Then use the words on the new thing, or a locator.</p>}
+                    {thingBy === 'words' && (thingRule === 'class' || thingRule === 'noClass' || thingRule === 'attribute') && <p className="mt-1 text-xs text-subtle" data-testid="innermost-note">This looks at the smallest thing with these words. If the class or attribute is on a box around them, use a locator.</p>}
+                  </div>
+                  <div className={thingRule === 'attribute' ? 'space-y-3' : 'grid grid-cols-2 gap-3'}>
                     <div>
                       <label className="block text-xs font-medium text-muted mb-1">What should be true of it</label>
                       <Select value={thingRule} aria-label="What should be true of it" onChange={e => setThingRule(e.target.value as ThingRule)} className="w-full text-sm">
                         <option value="shown">It is shown</option>
                         <option value="says">It says…</option>
                         <option value="contains">It contains…</option>
+                        <option value="class">It has the class…</option>
+                        <option value="noClass">It does not have the class…</option>
+                        <option value="attribute">Its attribute…</option>
                       </Select>
                     </div>
-                    {thingRule !== 'shown' && (
+                    {(thingRule === 'class' || thingRule === 'noClass') && (
+                      <div>
+                        <label className="block text-xs font-medium text-muted mb-1">Class name</label>
+                        <input value={className} placeholder="is-active" aria-label="Class name" spellCheck={false} onChange={e => setClassName(e.target.value)}
+                          className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                      </div>
+                    )}
+                    {thingRule === 'attribute' && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-muted mb-1">Attribute name</label>
+                          <input value={attrName} placeholder="data-state" aria-label="Attribute name" spellCheck={false} onChange={e => setAttrName(e.target.value)}
+                            className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-muted mb-1">How it should be</label>
+                          <Select value={attrOp} aria-label="How the attribute should be" onChange={e => setAttrOp(e.target.value)} className="w-full text-sm">
+                            {ATTRIBUTE_CHOICES.map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
+                          </Select>
+                        </div>
+                        {!ATTRIBUTE_OPS_WITHOUT_VALUE.has(attrOp) && (
+                          <div className="col-span-2">
+                            <label className="block text-xs font-medium text-muted mb-1">Its value</label>
+                            <input value={attrValue} placeholder="open" aria-label="Its value" spellCheck={false} onChange={e => setAttrValue(e.target.value)}
+                              className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {(thingRule === 'says' || thingRule === 'contains') && (
                       <div>
                         <label className="block text-xs font-medium text-muted mb-1">{thingRule === 'says' ? 'What it should say' : 'What it should contain'}</label>
                         <input value={thingValue} placeholder={thingRule === 'says' ? 'Total: $32.39' : '$32.39'} aria-label={thingRule === 'says' ? 'What it should say' : 'What it should contain'} onChange={e => setThingValue(e.target.value)}

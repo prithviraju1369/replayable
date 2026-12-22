@@ -47,17 +47,17 @@ test('rules pass and fail with what was there instead', () => {
   assert.equal(bad[2].actual, 'it can be clicked');
   assert.equal(bad[3].actual, 'there are 3');
   assert.equal(elementFailureMessage('x', bad.slice(2)), 'X: it should not be clickable (it can be clicked); expected at least 5 like this on the page, but there are 3');
-  assert.equal(elementFailureMessage('button “Add to cart”', bad.slice(0, 1)), 'Button “Add to cart”: style “is-selected” is missing (it has “btn btn-primary is-active”)');
+  assert.equal(elementFailureMessage('button “Add to cart”', bad.slice(0, 1)), 'Button “Add to cart”: class “is-selected” is missing (it has “btn btn-primary is-active”)');
 });
 
 test('words for each kind of rule', () => {
-  assert.equal(ruleWords({ kind: 'class', name: 'is-active' }), 'has style “is-active”');
+  assert.equal(ruleWords({ kind: 'class', name: 'is-active' }), 'has class “is-active”');
   assert.equal(ruleWords({ kind: 'attribute', name: 'aria-expanded', op: 'equals', value: 'true' }), 'Expanded is “yes”');
-  assert.equal(ruleWords({ kind: 'attribute', name: 'data-state', op: 'exists' }), 'has State');
+  assert.equal(ruleWords({ kind: 'attribute', name: 'data-state', op: 'exists' }), 'has the attribute “data-state”');
   assert.equal(ruleWords({ kind: 'state', name: 'unchecked' }), 'is not ticked');
   assert.equal(ruleWords({ kind: 'count', op: 'lte', value: 2 }), 'at most 2 like this on the page');
   assert.equal(attributeLabel('href'), 'Link');
-  assert.equal(attributeLabel('data-test-id'), 'Test id');
+  assert.equal(attributeLabel('data-test-id'), 'data-test-id');
 });
 
 test('the spec must hold rules', () => {
@@ -91,7 +91,7 @@ test('the handler fails with every missed rule named', async () => {
   await assert.rejects(
     assertElementHas(fakePage([facts]), action([{ kind: 'class', name: 'is-active', present: true }, { kind: 'attribute', name: 'data-state', op: 'equals', value: 'open' }])),
     (err) => {
-      assert.match(err.message, /^Button “Add to cart”: style “is-active” is missing \(it has “btn”\); State should be “open” \(it is “closed”\)$/);
+      assert.match(err.message, /^Button “Add to cart”: class “is-active” is missing \(it has “btn”\); data-state should be “open” \(it is “closed”\)$/);
       assert.equal(err.details.kind, 'element');
       return true;
     },
@@ -168,8 +168,8 @@ test('a failed star rating says how many stars it should show and how many it sh
   assert.equal(fail(spoken, { attributes: { 'aria-label': 'Rated 4.5 out of 5' } }, ''), 'This part of the page: it should show 3 of 5 stars (it shows 4.5 of 5 stars)');
   assert.equal(fail(spoken, { attributes: {} }, 'rating'), 'Rating: it should show 3 of 5 stars (it does not)');
   // Without the words, or with words written for another rule, the sentence of today.
-  assert.equal(fail({ kind: 'class', name: 'Three', present: true }, { classes: ['One'] }, 'rating'), 'Rating: style “Three” is missing (it has “One”)');
-  assert.equal(fail({ ...three, name: 'Four' }, { classes: ['One'] }, 'rating'), 'Rating: style “Four” is missing (it has “One”)');
+  assert.equal(fail({ kind: 'class', name: 'Three', present: true }, { classes: ['One'] }, 'rating'), 'Rating: class “Three” is missing (it has “One”)');
+  assert.equal(fail({ ...three, name: 'Four' }, { classes: ['One'] }, 'rating'), 'Rating: class “Four” is missing (it has “One”)');
   assert.equal(starFailure(said({ kind: 'attribute', name: 'alt', op: 'equals', value: 'Logo' }, 'its description says “Logo”'), 'it is “x”'), null, 'other worded rules are not about stars');
   // It holds: nothing to say.
   assert.equal(evaluateElementRules([three], { classes: ['star-rating', 'Three'] })[0].passed, true);

@@ -2,8 +2,9 @@
 // in words, with what can be changed in place: how an attribute matches and its text,
 // "has" / "does not have" a style, a count's number, how a text or a field's value is
 // compared and with what (for a text also "Spaces and line breaks must match exactly"), how long
-// the check waits. Rules are added in the recorder, where
-// the element and its facts are on screen; here they can be edited or removed. The value is
+// the check waits. Most rules are added in the recorder, where the element and its facts are on
+// screen; "Also check" adds the ones the recorder leaves out: a class name, an attribute
+// (on the test's steps, not in the recorder), a size, a style. The value is
 // JSON { target, rules, timeoutMs? } (runner elementFacts.js).
 // `variables`: names that can go into what a rule expects as {{NAME}} (remembered by the
 // steps before this one, made new for each run, the environment's).
@@ -15,6 +16,7 @@ import { Button, IconButton, Input, Select, Textarea } from '../ui';
 import { elementRuleWords, colourWords, exactTextRule, EXACT_TEXT_OPS, type ElementRule } from '../lib/stepWords.js';
 import { COMPARE_CHOICES, OPS_WITHOUT_EXPECTED, DATE_OPS } from '../lib/compareChoices';
 import { withState } from '../lib/stateRule';
+import { ATTRIBUTE_CHOICES, ATTRIBUTE_OPS_WITHOUT_VALUE, classAttributeProblem, withCleanNames } from '../lib/classAttributeRules';
 import { SaveStep } from './SaveStep';
 
 const STATES: { value: string; label: string }[] = [
@@ -24,6 +26,7 @@ const STATES: { value: string; label: string }[] = [
   { value: 'focused', label: 'has keyboard focus' }, { value: 'notFocused', label: 'does not have keyboard focus' },
   { value: 'inView', label: 'can be seen without scrolling' }, { value: 'notInView', label: 'cannot be seen without scrolling' },
 ];
+const LONG_CONTROLS = new Set(['text', 'value', 'class', 'attribute']);
 const isColour = (v: unknown) => /^#[0-9a-f]{6,8}$/i.test(colourWords(v));
 
 interface Spec { target?: string; rules?: ElementRule[]; timeoutMs?: number }
@@ -54,16 +57,31 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
     }));
     setDirty(true);
   };
-  const compares = rules.map((r, i) => ({ r, i })).filter(({ r }) => (r.kind === 'text' || r.kind === 'value') && !OPS_WITHOUT_EXPECTED.has(r.op || 'equals'));
+  // An attribute compared again after "is there": with something to compare with.
+  const changeAttributeOp = (i: number, op: string) => {
+    setRules(rs => rs.map((r, k) => {
+      if (k !== i) return r;
+      const next: ElementRule = { ...r, op };
+      if (ATTRIBUTE_OPS_WITHOUT_VALUE.has(op)) delete next.value; else if (next.value == null) next.value = '';
+      return next;
+    }));
+    setDirty(true);
+  };
+  const compares = rules.map((r, i) => ({ r, i })).filter(({ r }) => ((r.kind === 'text' || r.kind === 'value') && !OPS_WITHOUT_EXPECTED.has(r.op || 'equals')) || (r.kind === 'attribute' && !ATTRIBUTE_OPS_WITHOUT_VALUE.has(r.op || 'equals')));
+  // A class or attribute still without its name, or with one that could never be found.
+  // (One the check already had is left alone: it may come from code.)
+  const named = rules.map(r => ((Array.isArray(parsed.rules) ? parsed.rules : []).some(b => b.kind === r.kind && b.name === r.name && b.op === r.op && b.value === r.value) ? null : classAttributeProblem(r)));
   const insertVariable = (name: string) => {
     const at = lastExpected != null && compares.some(c => c.i === lastExpected) ? lastExpected : compares[0]?.i;
     if (at == null) return;
     change(at, { value: `${String(rules[at].value ?? '')}{{${name}}}` });
   };
   const save = () => {
-    const next: Spec = { ...parsed, rules };
+    // Names written here are put as the page has them; one that was there before stays as it was.
+    const next: Spec = { ...parsed, rules: withCleanNames(rules, Array.isArray(parsed.rules) ? parsed.rules : []) };
     const secs = parseFloat(waitSeconds);
     if (Number.isFinite(secs) && secs > 0) next.timeoutMs = Math.round(secs * 1000); else delete next.timeoutMs;
+    setRules(next.rules || []);
     onSave(JSON.stringify(next));
     setDirty(false);
   };
@@ -73,36 +91,33 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
       <div className="text-muted">
         {parsed.target ? <>Checks <span className="text-ink font-medium">{parsed.target}</span>:</> : 'Checks the element:'}
       </div>
-      {rules.length === 0 && <div className="text-danger-fg">No rules left: add one again in the recorder, or delete this step.</div>}
+      {rules.length === 0 && <div className="text-danger-fg">No rules left: choose one under “Also check”, or delete this step.</div>}
       <ul className="space-y-1.5">
         {rules.map((r, i) => (
-          <li key={i} className={r.kind === 'text' || r.kind === 'value' ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1' : 'grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1'}>
+          <li key={i} className={LONG_CONTROLS.has(r.kind) ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1' : 'grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1'}>
             <span className="min-w-0 break-words">
-              <span className="text-ink">{elementRuleWords(r)}</span>
+              <span className="text-ink">{(r.kind === 'class' || r.kind === 'attribute') && !String(r.name ?? '').trim() ? (r.kind === 'class' ? 'A class name' : 'An attribute') : elementRuleWords(r)}</span>
               {r.matchCase && <span className="text-subtle">, capital and small letters as written</span>}
-              {r.kind === 'attribute' && <span className="block font-mono text-[10px] text-subtle">{r.name}</span>}
             </span>
-            {/* A text or value rule has long controls: they go under the rule's words, never beside them. */}
-            <span className={r.kind === 'text' || r.kind === 'value' ? 'flex flex-wrap items-center gap-1.5 col-span-2 order-3' : 'flex flex-wrap items-center gap-1.5 col-span-2 sm:col-span-1 order-3 sm:order-none'}>
+            {/* A text, value, class or attribute rule has long controls: they go under the rule's words, never beside them. */}
+            <span className={LONG_CONTROLS.has(r.kind) ? 'flex flex-wrap items-center gap-1.5 col-span-2 order-3' : 'flex flex-wrap items-center gap-1.5 col-span-2 sm:col-span-1 order-3 sm:order-none'}>
             {r.kind === 'class' && (
-              <Select value={r.present === false ? 'absent' : 'present'} onChange={e => change(i, { present: e.target.value !== 'absent' })} aria-label="Has or does not have this style" className="!w-auto text-xs">
-                <option value="present">has the style</option>
-                <option value="absent">does not have it</option>
-              </Select>
+              <>
+                <Select value={r.present === false ? 'absent' : 'present'} onChange={e => change(i, { present: e.target.value !== 'absent' })} aria-label="Has or does not have this class" className="!w-auto text-xs">
+                  <option value="present">has the class</option>
+                  <option value="absent">does not have the class</option>
+                </Select>
+                <Input value={String(r.name ?? '')} onChange={e => change(i, { name: e.target.value })} aria-label="Class name" placeholder="is-active" spellCheck={false} className="!w-40 text-xs font-mono" />
+              </>
             )}
             {r.kind === 'attribute' && (
               <>
-                <Select value={r.op || 'equals'} onChange={e => change(i, { op: e.target.value })} aria-label="How it should match" className="!w-auto text-xs">
-                  <option value="equals">is exactly</option>
-                  <option value="notEquals">is not</option>
-                  <option value="contains">contains</option>
-                  <option value="notContains">does not contain</option>
-                  <option value="matches">looks like (a pattern)</option>
-                  <option value="exists">is set</option>
-                  <option value="notExists">is not set</option>
+                <Input value={String(r.name ?? '')} onChange={e => change(i, { name: e.target.value })} aria-label="Attribute name" placeholder="data-state" spellCheck={false} className="!w-36 text-xs font-mono" />
+                <Select value={r.op || 'equals'} onChange={e => changeAttributeOp(i, e.target.value)} aria-label="How it should match" className="!w-auto text-xs">
+                  {ATTRIBUTE_CHOICES.map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
                 </Select>
-                {(r.op === 'equals' || r.op === 'notEquals' || r.op === 'notContains' || r.op === 'contains' || r.op === 'matches' || !r.op) && (
-                  <Input value={String(r.value ?? '')} onChange={e => change(i, { value: e.target.value })} aria-label={`Value of ${r.name}`} className="!w-36 text-xs" />
+                {!ATTRIBUTE_OPS_WITHOUT_VALUE.has(r.op || 'equals') && (
+                  <Input value={String(r.value ?? '')} onChange={e => change(i, { value: e.target.value })} onFocus={() => setLastExpected(i)} aria-label={r.name ? `Value of ${r.name}` : 'Its value'} placeholder="open" className="!w-36 text-xs" />
                 )}
               </>
             )}
@@ -181,14 +196,17 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
             )}
             </span>
             <IconButton size="sm" tone="danger" label={`Remove: ${elementRuleWords(r)}`} onClick={() => remove(i)}><X /></IconButton>
+            {dirty && named[i] && <span className="order-last col-span-full text-danger-fg" data-testid="rule-problem">{named[i]}</span>}
           </li>
         ))}
       </ul>
       <label className="flex flex-wrap items-center gap-1.5 text-muted">
         Also check
-        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: { kind: 'size', name: 'width', op: 'gt', value: '0' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
+        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: { kind: 'size', name: 'width', op: 'gt', value: '0' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
           <option value="">choose…</option>
           <option value="text">its text</option>
+          <option value="class">a class name</option>
+          <option value="attribute">an attribute and its value</option>
           <option value="size">its size or place</option>
           <option value="style">a style (colour, margin, …)</option>
           <option value="view">whether it can be seen without scrolling</option>
@@ -202,7 +220,7 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
           <Input type="number" min={0.5} step={0.5} value={waitSeconds} placeholder="5" onChange={e => { setWaitSeconds(e.target.value); setDirty(true); }} aria-label="Seconds to wait for the rules" className="!w-16 text-xs" />
           s for the rules to hold
         </label>
-        <SaveStep dirty={dirty} onSave={save} disabled={rules.length === 0 || rules.some(r => (r.kind === 'style' && (!r.name || String(r.value ?? '').trim() === '')) || (r.kind === 'property' && !r.name))} />
+        <SaveStep dirty={dirty} onSave={save} disabled={rules.length === 0 || named.some(Boolean) || rules.some(r => (r.kind === 'style' && (!r.name || String(r.value ?? '').trim() === '')) || (r.kind === 'property' && !r.name))} />
       </div>
     </div>
   );
