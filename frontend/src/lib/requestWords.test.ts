@@ -36,3 +36,14 @@ test('a field there whatever it holds is said apart from one that is there with 
   assert.equal(callRuleWords({ field: 'responseBody', path: '$.profile.bio', op: 'exists' }), 'in the answer, “profile, bio” is there');
   assert.equal(callRuleWords({ field: 'responseBody', op: 'notContains', value: 'quantity[92]' }), 'the answer does not contain “quantity[92]”');
 });
+
+test('several messages to one address: the closest is said, and one that was never seen is said to be missing', () => {
+  const failed = (...calls: string[]) => humanizeStepError(`Network assertion failed for */v1/interact* — ${calls.length} matching request(s) found, none passed:\n${calls.map((c, i) => `  candidate ${i + 1} (POST 200 https://x/v1/interact): ${c}`).join('\n')}`)!;
+  const other = 'requestBody[equals]: expected "Atlanta, GA", got undefined; requestBody[equals]: expected "Results", got "Welcome"';
+  const late = failed(other);
+  assert.match(late.summary, /^The message this check looks for was not seen while it waited\. The page did contact the server about .+ once, but with other content\. /);
+  assert.match(late.next ?? '', /Wait up to \(seconds\)/);
+  const near = failed(other, 'requestBody[equals]: expected "Atlanta", got "Miami"');
+  assert.match(near.summary, / 2 times, but not as expected\. In the closest one, .+“Atlanta”, but it was “Miami”$/);
+  assert.equal(near.next, undefined);
+});

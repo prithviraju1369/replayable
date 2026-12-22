@@ -591,3 +591,9 @@ test('a wait for an answer is over when there is one, or when none will come', a
   await assert.rejects(ask(log()), /none matched|saw/); assert.equal((await ask(log(), { answered: undefined })).visualComparison.passed, true, 'without it the request alone is enough');
   for (const over of [{ status: 201 }, { status: 500 }, { status: 0, error: 'net::ERR_FAILED' }]) assert.equal((await ask(log(over))).visualComparison.passed, true, JSON.stringify(over));
 });
+
+test('assertNetworkRequest: another message to the same address with other content is no warning', async () => {
+  const log = makeNetLog(['Welcome', 'Results'].map((name, i) => ({ ts: 100 + i, url: 'https://example.com/v1/interact', method: 'POST', status: 200, requestBody: JSON.stringify({ name }), responseBody: '{}' })));
+  const r = await assertNetworkRequest(mkPage2, { sequence: 2, value: JSON.stringify({ urlPattern: '*/v1/interact*', checks: [{ field: 'requestBody', path: '$.name', op: 'equals', value: 'Results' }] }) }, { networkLog: log, stepTimeline: [{ sequence: 1, actionType: 'click', startTs: 50, endTs: 60 }], pollMs: 10 });
+  assert.ok(!r.warned);
+});

@@ -97,12 +97,27 @@ function firstMiss(text) {
   const un = (v) => { try { const p = JSON.parse(v); return p == null ? '' : typeof p === 'object' ? v : String(p); } catch { return v === 'undefined' ? '' : v; } };
   return missWords({ field: m[1], op: m[2], expected: un(m[3]), actual: un(m[4]) });
 }
+// Several requests can go to one address, and the check looks for one of them. What is said is about the
+// closest (the fewest rules missed), not the first: and when even that one misses several, the one looked for
+// was not seen at all (a run of 2026-12-22 blamed a click's message; the answer's came after the check gave up).
+const MISSES = /(?:status|duration|responseBody|requestBody|responseHeader|requestHeader|query|url|method)\[\w+\]: expected /g;
+function closestCall(text) {
+  const calls = text.split(/\n\s*candidate \d+ (?=\()/).slice(1).map(t => ({ t, missed: (t.match(MISSES) || []).length }));
+  const best = calls.reduce((a, b) => (b.missed && (!a || b.missed < a.missed) ? b : a), null);
+  return { count: calls.length, missed: best ? best.missed : 0, text: best ? best.t : text };
+}
+const NOT_SEEN_NEXT = 'If the page sends it later, open this step and raise “Wait up to (seconds)”.';
 const NETWORK_RULES = [
   [/^Expected (at least|at most|exactly) (\d+) call\(s\) to network:(.+?), saw (\d+)/, m => `The page contacted the server about ${q(m[3])} ${times(m[4])}, but it should be ${m[1]} ${times(m[2])}`],
   [/^Expected network:(.+?) was NOT called, but it was called/, m => `The page contacted the server about ${q(m[1])}, which must never happen here`],
   [/^Expected occurrence (-?\d+) of network:(.+?) but only (\d+) call/, m => `The page contacted the server about ${q(m[2])} only ${times(m[3])}`],
   [/^Expected network:(.+?) — no XHR/, m => `The page never contacted the server about ${q(m[1])}; it sent nothing at all`],
   [/^Expected network:(.+?) — /, m => `The page never contacted the server about ${q(m[1])}. It did contact it about other things`],
+  [/^Network assertion failed for (.+?) — \d+ matching/, (m, text) => {
+    const { count, missed, text: best } = closestCall(text);
+    if (missed > 1) return `The message this check looks for was not seen while it waited. The page did contact the server about ${q(m[1])} ${times(count)}, but with other content${count > 1 ? '. In the closest one' : ''}${firstMiss(best).replace(/^\. (.)/, (x, c) => (count > 1 ? `, ${c.toLowerCase()}` : `. ${c}`))}`;
+    return `The page contacted the server about ${q(m[1])}${count > 1 ? ` ${times(count)}` : ''}, but not as expected${count > 1 ? '. In the closest one' : ''}${firstMiss(best).replace(/^\. (.)/, (x, c) => (count > 1 ? `, ${c.toLowerCase()}` : `. ${c}`))}`;
+  }],
   [/^Network assertion(?: \(all\))? failed for (.+?) — /, (m, text) => `The page contacted the server about ${q(m[1])}, but not as expected${firstMiss(text)}`],
 ];
 const RULES = [
@@ -292,7 +307,7 @@ export function humanizeStepError(raw, of) {
   if (OWN_WORDS.some(re => re.test(text))) return { summary: ourScreenshot(text.split('\n')[0].slice(0, 400)).replace(/^(The (?:first|second) part of the spacing check [^(\n]*?) \((?:\/|#|\.|\[|\(|xpath=|css=|text=)[^\n]*$/, '$1'), detail: text };
   // A message to another site in the background that was not seen: the engine's own line about it is said too (runner engine/otherSite.js).
   const elsewhere = text.match(/^This message goes to another site \([^)\n]{1,120}\) in the background: it may not be sent on the computer that ran the test\.$/m);
-  for (const [re, fn] of NETWORK_RULES) { const m = text.match(re); if (m) return { summary: `${fn(m, text)}${elsewhere ? `. ${elsewhere[0]}` : ''}`, detail: text }; }
+  for (const [re, fn] of NETWORK_RULES) { const m = text.match(re); if (m) return { summary: `${fn(m, text)}${elsewhere ? `. ${elsewhere[0]}` : ''}`, detail: text, ...(/^Network assertion failed for .+? — \d+ matching/.test(text) && closestCall(text).missed > 1 ? { next: NOT_SEEN_NEXT } : {}) }; }
   const state = elementStateError(text);
   if (state) return { summary: state, detail: text };
   // Not on the page at all: named, with how long the run waited and what to do next.
