@@ -54,6 +54,8 @@ export function classAttributeProblem(rule: ElementRule): string | null {
   if ((rule.op === 'contains' || rule.op === 'notContains' || rule.op === 'matches') && String(rule.value ?? '') === '') return 'Write the value to look for';
   // Copied with its quotes: no page has them in the value.
   if (rule.op !== 'matches' && /^(["'“]).*["'”]$/.test(String(rule.value ?? '').trim())) return 'Write the value without quotes around it';
+  // data-test="x", copied whole: the name has its own box.
+  if (rule.op !== 'matches' && /^[\w:.-]+\s*=\s*(["'“]).*["'”]$/.test(String(rule.value ?? '').trim())) return 'Write only the value, without its name and the quotes';
   return null;
 }
 
@@ -106,4 +108,13 @@ export function elementsOfTest(steps: StepRow[]): { id: string; label: string }[
     out.push({ id: s.id, label: `${el.target.charAt(0).toUpperCase()}${el.target.slice(1)} (used in step ${s.sequence})` });
   }
   return out;
+}
+
+/** Whether a step says a name of its own for its element (kept when it was recorded), so that changing the
+ *  selector alone would leave the old name standing (backend lib/pageElements.js saidOf). */
+export function keepsItsWords(step: StepRow): boolean {
+  if (capturedName(step)) return true;
+  if (step.action_type === 'assert-element-visible' || step.action_type === 'assert-element-not-visible') return step.input_type !== 'validate' && !!String(step.value ?? '').trim();
+  if (!['assert-element-has', 'remember', 'assert-accessible', 'assert-looks-same'].includes(step.action_type)) return false;
+  try { return !!String(JSON.parse(step.value || '{}').target || '').trim(); } catch { return false; }
 }

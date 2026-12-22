@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ClipboardPaste, Loader2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Callout, IconButton, Textarea, useDialog } from '../ui';
+import { Button, Callout, IconButton, Input, Textarea, useDialog } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { decodeSteps, ClipboardError, looksLikeSteps } from '../lib/stepClipboard';
 import { MOST_SELECTORS, dateIn, putVariablesBack, sitesText, stepsWord, testsWord, unreadable, usedIn, whereText, withBackup } from '../lib/pageElements';
 import type { PageElement } from '../lib/pageElements';
-import { changeElement, previewElement, renameElement, restoreElement } from '../lib/pageElementData';
+import { changeElement, previewElement, restoreElement } from '../lib/pageElementData';
 import type { ChangeScope, ElementPreview } from '../lib/pageElementData';
 
 type Where = 'everywhere' | 'site' | 'test' | 'step' | 'tests';
@@ -43,11 +43,14 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
   const [copied, setCopied] = useState<Copied | null>(null);
   const [backup, setBackup] = useState(false);
   const [cleaned, setCleaned] = useState(false);
-  const [newName, setNewName] = useState(false);
+  const [name, setName] = useState('');
+  const [chosenIs, setIs] = useState<'same' | 'other' | null>(null);
   const [boxOpen, setBoxOpen] = useState(false);
   const [problem, setProblem] = useState('');
   const [seen, setSeen] = useState<ElementPreview | null>(null);
-  const [where, setWhere] = useState<Where>('everywhere');
+  // From a step the person says where: the change was meant for this step or for the element, and
+  // "Everywhere" already chosen changed the click along with the check.
+  const [chosenWhere, setWhere] = useState<Where | null>(step ? null : 'everywhere');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const started = useRef(false);
@@ -58,10 +61,10 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
   const changed = next.length > 0 && (JSON.stringify(next) !== JSON.stringify(element.locators) || (frame !== undefined && JSON.stringify(frame) !== JSON.stringify(element.frameChain ?? null)));
 
   // Where it is used, and the tests a variable in the new selectors has no value in.
-  const key = JSON.stringify(next);
+  const key = JSON.stringify([next, frame]);
   useEffect(() => {
     let mine = true;
-    const t = setTimeout(() => { previewElement(element.id, next.length ? next : element.locators).then(p => { if (mine) { setSeen(p); setPicked(prev => (prev.size ? prev : new Set(p.uses.map(u => u.sessionId)))); } }).catch(e => mine && setProblem(e?.message || 'Could not read where this is used')); }, seen ? 400 : 0);
+    const t = setTimeout(() => { previewElement(element.id, next.length ? next : element.locators, frame).then(p => { if (mine) { setSeen(p); setPicked(prev => (prev.size ? prev : new Set(p.uses.map(u => u.sessionId)))); } }).catch(e => mine && setProblem(e?.message || 'Could not read where this is used')); }, seen ? 400 : 0);
     return () => { mine = false; clearTimeout(t); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -74,12 +77,19 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
     return [...by.values()];
   }, [seen]);
   const steps = seen?.uses.length ?? element.steps;
+  const where: Where | null = steps <= 1 ? 'everywhere' : chosenWhere;
   // The websites it is used on; from a step, the one that step is on, and for a pasted element the one it came from.
   const sites = useMemo(() => (seen ? [...new Set(seen.uses.map(u => u.site))].filter(Boolean).sort() : element.sites), [seen, element.sites]);
   const [onSite, setOnSite] = useState('');
   const site = onSite || (step && seen?.uses.find(u => u.actionId === step.actionId)?.site) || (copied && sites.find(s => isOn(siteName(copied.from.url), s))) || sites[0] || '';
   const onThatSite = new Set((seen?.uses || []).filter(u => u.site === site).map(u => u.sessionId));
-  const newPictures = (seen?.uses || []).filter(u => u.actionType === 'assert-looks-same' && (where === 'everywhere' || (where === 'site' ? u.site === site : where === 'tests' ? picked.has(u.sessionId) : where === 'test' ? u.sessionId === step?.sessionId : u.actionId === step?.actionId))).length;
+  const touched = (seen?.uses || []).filter(u => where === 'everywhere' || (where === 'site' ? u.site === site : where === 'tests' ? picked.has(u.sessionId) : where === 'test' ? u.sessionId === step?.sessionId : where === 'step' && u.actionId === step?.actionId));
+  const newPictures = touched.filter(u => u.actionType === 'assert-looks-same').length;
+  // Steps changed on their own go to the element that has these selectors already, when there is one.
+  const joins = seen?.already && !/^Unnamed /.test(seen.already.name) && touched.length > 0 && touched.length < steps ? seen.already : null;
+  // From a step with none of its old selectors left, the person says whether it is still the same thing: kept
+  // unsaid, a check of “Remove” went on being called “Add to cart”.
+  const is = chosenIs ?? (!step || next.some(l => element.locators.includes(l)) ? 'same' : null);
   const here = step ? tests.find(t => t.id === step.sessionId) : undefined;
 
   function take(text: string) {
@@ -108,22 +118,24 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
   }
   const set = (i: number, v: string) => setDraft(d => d.map((x, j) => (j === i ? v : x)));
 
-  const count = where === 'everywhere' ? tests.length : where === 'tests' ? picked.size : where === 'site' ? onThatSite.size : 1;
+  const count = where === 'everywhere' ? tests.length : where === 'tests' ? picked.size : where === 'site' ? onThatSite.size : where ? 1 : 0;
   async function save() {
-    if (!changed || !seen) return;
+    if (!changed || !seen || !where || unsaid) return;
     setSaving(true); setProblem('');
     const scope: ChangeScope = where === 'test' ? 'tests' : where;
     try {
       const r = await changeElement(element.id, {
-        locators: next, ...(frame !== undefined ? { frameChain: frame } : {}), scope, version: element.version,
+        locators: next, ...(frame !== undefined ? { frameChain: frame } : {}), scope, version: element.version, ...(newName ? { name: newName } : {}),
         ...(where === 'test' ? { sessionIds: [step!.sessionId] } : where === 'tests' ? { sessionIds: [...picked] } : where === 'site' ? { site } : where === 'step' ? { actionId: step!.actionId } : {}),
       });
-      if (newName && rename) await renameElement(r.element.id, rename).catch(() => toast.error('Saved, but the new name could not be'));
       sayChanged(r, onSaved); onSaved(); onClose();
     } catch (e: any) { setProblem(e?.message || 'Could not save the change'); setSaving(false); }
   }
 
-  const rename = copied && seen?.called && seen.called !== element.name && !/^Unnamed|\{\{/.test(seen.called) ? seen.called : '';
+  const newName = joins ? joins.name : is === 'other' ? name.trim() : '';
+  const unsaid = !joins && (!is || (is === 'other' && !newName));
+  // What it would be called by its new selectors.
+  const rename = seen?.called && seen.called !== element.name && !/^Unnamed|\{\{/.test(seen.called) ? seen.called : '';
   const leftOut = copied && backup ? copied.locators.filter(l => !next.includes(l)).length : 0;
   const choice = (value: Where, label: React.ReactNode) => (
     <label className="flex items-start gap-2 text-sm text-ink cursor-pointer">
@@ -165,12 +177,6 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
                   <input type="checkbox" checked={backup} onChange={e => keepOld(e.target.checked)} className="mt-1" />
                   <span>Keep the old selectors as backup<span className="block text-xs text-muted">For when one environment, such as production, still has the old page.{leftOut > 0 && cleaned === false ? ` ${leftOut} of the copied ones ${leftOut === 1 ? 'is' : 'are'} left out: there is room for ${MOST_SELECTORS}, and one that only says a place on the page could find something else on the old page.` : ''}</span></span>
                 </label>
-                {rename && (
-                  <label className="flex items-start gap-2 text-sm text-ink cursor-pointer">
-                    <input type="checkbox" checked={newName} onChange={e => setNewName(e.target.checked)} className="mt-1" />
-                    <span className="min-w-0 break-words">Rename it to “{rename}”</span>
-                  </label>
-                )}
               </div>
             )}
             {copied && sites.length > 0 && siteCopied && !sites.some(s => isOn(siteCopied, s)) && (
@@ -225,6 +231,7 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
           {steps > 1 && seen && (
             <section aria-labelledby="element-where-h" className="space-y-2" data-testid="element-where">
               <h4 id="element-where-h" className="text-sm font-semibold text-ink">Where to change it</h4>
+              {!where && <p className="text-xs text-muted">Choose one. Other steps use this too.</p>}
               {choice('everywhere', <>Everywhere<span className="text-muted"> · {usedIn({ steps, tests: tests.length })}</span></>)}
               {sites.length > 1 && choice('site', <>Only on {sites.length === 2 || !!step ? site : (
                 <select value={site} onChange={e => { setOnSite(e.target.value); setWhere('site'); }} aria-label="Website" className="border border-line rounded bg-card px-1 py-0.5 text-sm text-ink">{sites.map(s => <option key={s} value={s}>{s}</option>)}</select>
@@ -248,15 +255,32 @@ export function ElementDialog({ element, step, startWith, paste = false, onClose
                 </details>
               )}
               {element.alike.length > 0 && where === 'everywhere' && <p className="text-xs text-warning-fg">Not changed: “{element.alike[0].name}” {whereText(element.alike[0])}, which looks the same. To change both at once, close this and answer Yes to “Is it the same?” first.</p>}
-              {where !== 'everywhere' && <p className="text-xs text-muted">The other {where === 'step' ? 'steps' : where === 'site' ? 'websites' : 'tests'} keep the old selectors. From then on these are two separate elements.</p>}
+              {where && where !== 'everywhere' && <p className="text-xs text-muted">The other {where === 'step' ? 'steps' : where === 'site' ? 'websites' : 'tests'} keep the old selectors. From then on these are two separate elements.</p>}
             </section>
+          )}
+          {changed && joins && (
+            <Callout tone="info">These selectors already belong to “{joins.name}”, used in {usedIn(joins)}. {where === 'step' ? 'This step' : 'The steps you change'} will use that element and say its name.</Callout>
+          )}
+          {changed && !joins && (
+            <fieldset className="space-y-2" data-testid="element-name">
+              <legend className="text-sm font-semibold text-ink">What do the new selectors find?</legend>
+              <label className="flex items-start gap-2 text-sm text-ink cursor-pointer">
+                <input type="radio" name="element-is" checked={is === 'same'} onChange={() => setIs('same')} className="mt-1" />
+                <span className="min-w-0 break-words">Still “{element.name}”<span className="text-muted"> · the name stays</span></span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-ink cursor-pointer">
+                <input type="radio" name="element-is" checked={is === 'other'} onChange={() => { setIs('other'); if (!name) setName(rename); }} className="mt-1" />
+                <span>Something else<span className="text-muted"> · the steps you change say its new name</span></span>
+              </label>
+              {is === 'other' && <Input value={name} maxLength={120} onChange={e => setName(e.target.value)} aria-label="Its name" placeholder="Its name, such as Remove button" className="!w-80 max-w-full ml-6" />}
+            </fieldset>
           )}
         </div>
 
         <div className="px-6 py-4 border-t border-line flex flex-wrap items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={!changed || !seen || saving || count === 0}>
-            {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{steps <= 1 ? 'Save' : where === 'step' ? 'Change this step' : `Change in ${testsWord(count)}`}
+          <Button onClick={save} disabled={!changed || !seen || saving || count === 0 || unsaid}>
+            {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{steps <= 1 ? 'Save' : !where ? 'Choose where to change it' : where === 'step' ? 'Change this step' : `Change in ${testsWord(count)}`}
           </Button>
         </div>
       </div>

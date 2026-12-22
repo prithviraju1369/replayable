@@ -229,6 +229,66 @@ test('undo of "only in this test": the steps are back in the element they came f
   assert.deepEqual((await el.list(w.org)).map((x) => x.steps), [2]);
 });
 
+// A click said “Add to cart” and looked at “Remove”.
+test('changed into another thing: the steps say its new name, the others keep theirs, and undo brings the old one back', async () => {
+  const w = await workspace(), p = await w.project('P');
+  const BUY = { l: ["//button[normalize-space(.)='Add to cart']"] };
+  const has = JSON.stringify({ target: 'button “Add to cart”', rules: [{ kind: 'class', name: 'on', present: true }] });
+  const a = await w.testOf(p, 'A', [BUY, { ...BUY, type: 'assert-element-has', value: has }, { ...BUY, type: 'fill', value: 'x' }, { ...BUY, type: 'assert-element-visible', value: 'Add to cart' }]);
+  await query('UPDATE actions SET visual_check_data = $2 WHERE id = $1', [a.steps[0], JSON.stringify({ label: 'Add to cart', within: 'Backpack', kept: 1 })]);
+  const all = async () => (await query('SELECT * FROM actions WHERE session_id = $1 ORDER BY sequence', [a.id])).rows;
+  const before = await all(), nameNow = async (id) => (await query('SELECT name FROM page_elements WHERE id = $1', [id])).rows[0].name;
+  let [e] = await el.list(w.org); const was = e.name;
+  // Only the check: the click keeps its words and its element its name.
+  const one = await el.change(w.org, e.id, { locators: ['#remove'], scope: 'step', actionId: a.steps[1], name: 'Remove button' });
+  assert.equal(one.element.name, 'Remove button');
+  assert.deepEqual(JSON.parse((await all())[1].value), { target: '“Remove”', rules: JSON.parse(has).rules });
+  assert.deepEqual((await all())[0].visual_check_data, before[0].visual_check_data);
+  assert.equal(await nameNow(e.id), was);
+  await el.restore(w.org, one.element.id, one.before, { version: one.element.version });
+  assert.deepEqual((await all()).map(({ element_id, value, ...r }) => ({ ...r, value: r.action_type === 'assert-element-has' ? JSON.parse(value) : value })), before.map(({ element_id, value, ...r }) => ({ ...r, value: r.action_type === 'assert-element-has' ? JSON.parse(value) : value })));
+  // Everywhere: all of them, and the element itself. A selector whose tag is known: “Remove”, not “Remove button”.
+  [e] = await el.list(w.org);
+  const out = await el.change(w.org, e.id, { locators: ['button#remove'], name: 'Remove' });
+  assert.deepEqual((await all())[0].visual_check_data, { label: 'Remove', kept: 1 });
+  assert.equal((await all())[2].value, 'x', 'what is typed is no name');
+  assert.equal((await all())[3].value, 'Remove');
+  assert.equal(await nameNow(e.id), 'Remove');
+  const back = await el.restore(w.org, e.id, out.before, { version: out.element.version });
+  assert.equal(await nameNow(e.id), was);
+  assert.deepEqual((await all())[0].visual_check_data, before[0].visual_check_data);
+  // And forward again from the undo.
+  await el.restore(w.org, e.id, back.before, { version: back.element.version });
+  assert.equal(await nameNow(e.id), 'Remove'); assert.equal((await all())[0].visual_check_data.label, 'Remove');
+  // Without a name nothing is renamed: a repaired selector.
+  const [now] = await el.list(w.org);
+  await el.change(w.org, now.id, { locators: ['#repaired'] });
+  assert.equal((await all())[0].visual_check_data.label, 'Remove');
+});
+
+test('changed on its own into an element that is there already: said beforehand, the step says its name, and undo moves only that step back', async () => {
+  const w = await workspace(), p = await w.project('P');
+  const a = await w.testOf(p, 'A', [SIGN, SIGN, { l: ['#out'] }]);
+  await query('UPDATE actions SET visual_check_data = $2 WHERE id = $1', [a.steps[1], JSON.stringify({ label: 'Sign in', within: 'Header' })]);
+  const list = await el.list(w.org), e = list.find((x) => x.locators[0] === SIGN.l[0]), out = list.find((x) => x.locators[0] === '#out');
+  await el.rename(w.org, out.id, 'Sign out');
+  const pre = await el.preview(w.org, { pageElementId: e.id, locators: ['#out'] });
+  assert.deepEqual(pre.already, { id: out.id, name: 'Sign out', steps: 1, tests: 1 });
+  assert.equal((await el.preview(w.org, { pageElementId: e.id, locators: e.locators })).already, null, 'not itself');
+  const rows = async () => (await query('SELECT * FROM actions WHERE session_id = $1 ORDER BY sequence', [a.id])).rows, before = await rows();
+  const r = await el.change(w.org, e.id, { locators: ['#out'], scope: 'step', actionId: a.steps[1], name: 'Sign out' });
+  assert.equal(r.element.id, out.id); assert.equal(r.element.steps, 2); assert.ok(r.before);
+  assert.deepEqual((await rows())[1].visual_check_data, { label: 'Sign out' });
+  assert.equal((await el.get(w.org, out.id)).earlier.length, 0, 'the element itself was never anything else');
+  const back = await el.restore(w.org, out.id, r.before, { version: r.element.version });
+  assert.equal(back.element.id, e.id);
+  assert.deepEqual(await rows(), before);
+  // The step was changed again since: nothing to take back.
+  const again = await el.change(w.org, e.id, { locators: ['#out'], scope: 'step', actionId: a.steps[1] });
+  await updateAction(a.steps[1], { locator_value_1: '#else' });
+  await assert.rejects(el.restore(w.org, out.id, again.before, { version: again.element.version }), (err) => err.code === 'ELEMENT_CHANGED');
+});
+
 test('undo gives a step back as it was: the gap between its selectors, their kind, and how its code finds it', async () => {
   const w = await workspace(), p = await w.project('P');
   const a = await w.testOf(p, 'A', [{ l: ['Sign in', null, '#signin'] }, { l: ['Sign in', '#signin'], code: { key: 'k', locator: { by: 'x' }, always: true } }]);

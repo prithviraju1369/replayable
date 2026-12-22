@@ -34,7 +34,7 @@ import { LOCATOR_FIELDS, type LocatorField } from '../lib/selectorVariables';
 import { StepLocators } from '../components/StepLocators';
 import { wrongInStep } from '../lib/selectorVariables';
 import { AddStepDialog } from '../components/AddStepDialog';
-import { elementOfStep } from '../lib/classAttributeRules';
+import { elementOfStep, keepsItsWords } from '../lib/classAttributeRules';
 import { SessionLiveIndicator } from '../components/SessionLiveIndicator';
 import { SplitSessionDrawer } from '../components/SplitSessionDrawer';
 import { LineagePanel } from '../components/LineagePanel';
@@ -1293,7 +1293,8 @@ export function SessionDetail() {
     const element = elements[step.id];
     const next = LOCATOR_FIELDS.map(f => (f === field ? value : step[f]) || '').map(v => v.trim()).filter(Boolean);
     if (!element || !next.length) { await handleUpdateAction(step.id, field, value); return; }
-    if (element.steps > 1) { setChangingElement({ element, actionId: step.id, startWith: next }); return; }
+    // Used elsewhere too, or the step keeps the words of what it used: the dialog asks where, and for its name.
+    if (element.steps > 1 || keepsItsWords(step)) { setChangingElement({ element, actionId: step.id, startWith: next }); return; }
     try { sayChanged(await changeElement(element.id, { locators: next, scope: 'step', actionId: step.id, version: element.version }), reloadSteps); reloadSteps(); }
     catch (err: any) { toast.error(err?.message || 'The change could not be saved. Try again.'); }
   }

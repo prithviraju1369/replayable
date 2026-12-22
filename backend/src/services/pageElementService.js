@@ -10,7 +10,7 @@
 // Everything that writes takes one lock per workspace, so two requests never make the same element twice.
 import crypto from 'node:crypto';
 import { query, withTransaction } from '../db/connection.js';
-import { LOCATOR_COLUMNS, MOST_LOCATORS, SHARED_SQL, siteOf, pageOf, locatorsOf, fingerprintOf, sameFrame, cleanLocators, cleanName, nameFor, looksAlike } from '../lib/pageElements.js';
+import { LOCATOR_COLUMNS, MOST_LOCATORS, SHARED_SQL, siteOf, pageOf, locatorsOf, fingerprintOf, sameFrame, cleanLocators, cleanName, nameFor, looksAlike, saidOf, sayIn, wordsFor } from '../lib/pageElements.js';
 import { sanitizeFrameChain } from '../lib/frameChain.js';
 import { kindOfSelector } from '../lib/codeImport/stepCode.js';
 import { selectorNames } from '../lib/selectorVariables.js';
@@ -198,7 +198,7 @@ export async function get(orgId, id) {
   if (!e) throw refuse(404, 'NOT_FOUND', 'That element is no longer here');
   const { rows: before } = await query(
     `SELECT v.id, v.locators, v.frame_chain, v.replaced_at, COALESCE(NULLIF(u.name, ''), u.email) AS by FROM page_element_versions v LEFT JOIN users u ON u.id = v.replaced_by
-      WHERE v.element_id = $1 ORDER BY v.replaced_at DESC, v.id LIMIT 20`, [id]);
+      WHERE v.element_id = $1 AND NOT COALESCE(v.steps->0 ? 'movedFrom', false) ORDER BY v.replaced_at DESC, v.id LIMIT 20`, [id]);
   return {
     ...shape(e), alike: (await nearTo(orgId, [e])).get(id) || [], uses: await usesOf({ query }, e),
     earlier: before.map((v) => ({ id: v.id, locators: v.locators, frameChain: v.frame_chain, replacedAt: v.replaced_at, replacedBy: v.by })),
@@ -256,27 +256,40 @@ async function withoutValue(orgId, locators, sessionIds) {
 }
 
 /** Before a change is saved: where the element is used, and the tests a variable in it has no value in. */
-export async function preview(orgId, { pageElementId, locators }) {
+export async function preview(orgId, { pageElementId, locators, frameChain }) {
   await linkForReading(orgId, null);
   const e = await own({ query }, orgId, pageElementId);
   const uses = await usesOf({ query }, e);
   const list = locators ? cleanLocators(locators) : e.locators;
   // What it would be called today, to offer when the button now says something else.
   const called = list.length ? nameFor({ action_type: uses[0]?.actionType, ...Object.fromEntries(list.map((l, i) => [LOCATOR_COLUMNS[i], l])) }) : null;
-  return { version: e.version, uses, called, withoutValue: await withoutValue(orgId, list, [...new Set(uses.map((u) => u.sessionId))]) };
+  // An element that has these selectors already: steps that are changed on their own will use that one.
+  const frame = frameChain === undefined ? e.frame_chain : frameChain === null ? null : sanitizeFrameChain(frameChain);
+  const { rows: [has] } = list.length ? await query(`${ELEMENT} WHERE e.org_id = $1 AND e.fingerprint = $2 AND e.id <> $3 ORDER BY e.created_at LIMIT 1`, [orgId, fingerprintOf(list, frame), e.id]) : { rows: [] };
+  const already = has ? { id: has.id, name: has.name, steps: has.steps, tests: has.tests } : null;
+  return { version: e.version, uses, called, already, withoutValue: await withoutValue(orgId, list, [...new Set(uses.map((u) => u.sessionId))]) };
 }
 
 // An element's steps, held until the change is saved. One whose selectors were edited on their own a moment
 // ago is not among them: it is another element's now, and gets its own the next time elements are read.
 async function stepsOf(db, e) {
   const { rows } = await db.query(
-    `SELECT a.id, a.session_id, a.url, a.locator_type, a.code, a.frame_chain, ${LOCATOR_COLUMNS.map((c) => `a.${c}`).join(', ')} FROM actions a
+    `SELECT a.id, a.session_id, a.action_type, a.input_type, a.value, a.visual_check_data, a.url, a.locator_type, a.code, a.frame_chain, ${LOCATOR_COLUMNS.map((c) => `a.${c}`).join(', ')} FROM actions a
       WHERE a.element_id = $1 ORDER BY a.session_id, a.sequence, a.id FOR NO KEY UPDATE OF a`, [e.id]);
   return rows.filter((r) => JSON.stringify(locatorsOf(r)) === JSON.stringify(e.locators) && sameFrame(r.frame_chain, e.frame_chain));
 }
 // Some steps exactly as they were: the places of their selectors, the kind of the first, and what their
-// code said (unless the code was imported anew since).
-const asStored = (rows) => rows.map((r) => ({ id: r.id, locators: LOCATOR_COLUMNS.map((c) => r[c] ?? null), type: r.locator_type ?? null, code: r.code ?? null }));
+// code said (unless the code was imported anew since). `named`: the change gave the element another name
+// ({ from, to }), so what each step called it is kept too.
+const asStored = (rows, named = null, movedFrom = null) => rows.map((r) => ({ id: r.id, locators: LOCATOR_COLUMNS.map((c) => r[c] ?? null), type: r.locator_type ?? null, code: r.code ?? null, ...(named ? { said: saidOf(r), named } : {}), ...(movedFrom ? { movedFrom } : {}) }));
+// Steps say other words for their element: `wordsOf(step)` gives them, null leaves the step as it is.
+async function say(db, rows, wordsOf) {
+  for (const r of rows) {
+    const now = sayIn(r, wordsOf(r));
+    if (now?.value !== undefined) await db.query('UPDATE actions SET value = $2 WHERE id = $1', [r.id, now.value]);
+    if (now?.visual_check_data) await db.query('UPDATE actions SET visual_check_data = $2 WHERE id = $1', [r.id, JSON.stringify(now.visual_check_data)]);
+  }
+}
 const putBack = (db, ids, steps) => db.query(
   `UPDATE actions a SET ${LOCATOR_COLUMNS.map((c, i) => `${c} = x.locators->>${i}`).join(', ')}, locator_type = x.type,
           code = CASE WHEN a.code - 'learned' - 'always' = x.code - 'learned' - 'always' THEN x.code ELSE a.code END
@@ -290,17 +303,19 @@ const putBack = (db, ids, steps) => db.query(
  *   step        in the step `actionId`
  * Chosen steps get an element of their own (or the one that already has these selectors), unless they are
  * all there is: then it is the element itself that changes. `version`: the one the person was looking at.
+ * `name`: what it is called from now on, when the person says it is another thing; the changed steps say it too.
  */
-export async function change(orgId, id, { locators, frameChain, scope = 'everywhere', sessionIds = [], actionId = null, site = null, version = null } = {}, { userId = null } = {}) {
+export async function change(orgId, id, { locators, frameChain, scope = 'everywhere', sessionIds = [], actionId = null, site = null, version = null, name = null } = {}, { userId = null } = {}) {
   const next = cleanLocators(locators);
+  const called = name == null ? null : cleanName(name);
   const frame = frameChain === undefined ? undefined : frameChain === null ? null : sanitizeFrameChain(frameChain);
   if (frameChain && !frame) throw refuse(400, 'BAD_INPUT', 'The frame this element is in could not be read. Copy the element again.');
   if (!['everywhere', 'tests', 'site', 'step'].includes(scope)) throw refuse(400, 'BAD_INPUT', 'scope is everywhere, tests, site or step');
   if (scope === 'tests' && !Array.isArray(sessionIds)) throw refuse(400, 'BAD_INPUT', 'sessionIds is a list of tests');
-  return apply(orgId, id, { next, frame, scope, sessionIds, actionId, site, version, userId });
+  return apply(orgId, id, { next, frame, scope, sessionIds, actionId, site, version, userId, called });
 }
 // `back`: the earlier version being gone back to, taken as it was.
-async function apply(orgId, id, { next, frame, scope, sessionIds, actionId, site, version, userId, back = null }) {
+async function apply(orgId, id, { next, frame, scope, sessionIds, actionId, site, version, userId, back = null, called = null }) {
   await linkSteps(orgId);
   return writing(async (db) => {
     await lock(db, orgId);
@@ -318,11 +333,18 @@ async function apply(orgId, id, { next, frame, scope, sessionIds, actionId, site
     const tests = new Set(chosen.map((a) => a.session_id)).size;
     if (JSON.stringify(next) === JSON.stringify(e.locators) && sameFrame(chain, e.frame_chain)) return { element: await shaped(db, id), changedSteps: 0, changedTests: 0, before: null, separate: false };
     const print = fingerprintOf(next, chain);
+    // Another name, or (going back) the one it had before such a change, unless it was renamed again since.
+    const undone = back?.steps?.[0]?.named || null;
+    const name = called && called !== e.name ? called : undone && undone.to === e.name ? undone.from : null;
+    const named = name ? { from: e.name, to: name } : null;
     if (chosen.length === all.length) {
-      const v = await keepVersion(db, id, e, userId, all);
+      const v = await keepVersion(db, id, e, userId, all, named);
       await db.query('UPDATE page_elements SET locators = $2, frame_chain = $3, fingerprint = $4, version = version + 1, kept = true, changed_by = $5, changed_at = NOW() WHERE id = $1', [id, next, chain ? JSON.stringify(chain) : null, print, userId]);
       await writeSteps(db, all.map((a) => a.id), next, chain);
       if (back?.steps?.length) await putBack(db, all.map((a) => a.id), back.steps);
+      if (name) await db.query('UPDATE page_elements SET name = $2 WHERE id = $1', [id, name]);
+      if (undone) { const said = new Map(back.steps.map((s) => [s.id, s.said])); await say(db, all, (a) => said.get(a.id)); }
+      else if (name) await say(db, all, (a) => wordsFor(a, name));
       const twin = back ? await twinOf(db, orgId, id, print) : null;
       if (twin) {
         // "Only in this test" taken back: the steps are again where they came from.
@@ -335,14 +357,19 @@ async function apply(orgId, id, { next, frame, scope, sessionIds, actionId, site
       return { element: await shaped(db, id), changedSteps: all.length, changedTests: tests, before: v.id, separate: false };
     }
     const ids = chosen.map((a) => a.id);
-    const { rows: [has] } = await db.query('SELECT id FROM page_elements WHERE org_id = $1 AND fingerprint = $2 ORDER BY created_at LIMIT 1', [orgId, print]);
+    const { rows: [has] } = await db.query('SELECT id, name FROM page_elements WHERE org_id = $1 AND fingerprint = $2 ORDER BY created_at LIMIT 1', [orgId, print]);
     const target = has?.id || (await db.query(
       `INSERT INTO page_elements (org_id, site, page, name, locators, frame_chain, fingerprint, kept, changed_by, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, NOW()) RETURNING id`,
-      [orgId, scope === 'site' ? site : e.site, e.page, e.name, next, chain ? JSON.stringify(chain) : null, print, userId])).rows[0].id;
-    // Made of this one: what these steps had, and what it was before that, stay to go back to.
+      [orgId, scope === 'site' ? site : e.site, e.page, name || e.name, next, chain ? JSON.stringify(chain) : null, print, userId])).rows[0].id;
+    // The steps of an element that was there already say that one's name, as its other steps do.
+    const says = has && called && !/^Unnamed /.test(has.name) ? has.name : name;
+    // Made of this one: what these steps had, and what it was before that, stay to go back to. Moved to one
+    // that was there: only what these steps had, for Undo, since that one itself did not change.
     let before = null;
-    if (!has) { await copyVersions(db, id, target); before = (await keepVersion(db, target, e, userId, chosen)).id; }
+    if (has) before = (await keepVersion(db, target, e, userId, chosen, says ? { from: e.name, to: says } : null, id)).id;
+    else { await copyVersions(db, id, target); before = (await keepVersion(db, target, e, userId, chosen, named)).id; }
     await writeSteps(db, ids, next, chain);
+    if (says) await say(db, chosen, (a) => wordsFor(a, says));
     await db.query('UPDATE actions SET element_id = $1 WHERE id = ANY($2::uuid[])', [target, ids]);
     // The two are apart because a person said so: not asked again whether they are the same.
     await different(db, id, target);
@@ -350,9 +377,9 @@ async function apply(orgId, id, { next, frame, scope, sessionIds, actionId, site
   });
 }
 // Every version is kept; the page shows the last twenty.
-const keepVersion = async (db, id, e, userId, steps = []) => (await db.query(
+const keepVersion = async (db, id, e, userId, steps = [], named = null, movedFrom = null) => (await db.query(
   'INSERT INTO page_element_versions (element_id, locators, frame_chain, steps, replaced_by, replaced_at) VALUES ($1, $2, $3, $4, $5, clock_timestamp()) RETURNING id',
-  [id, e.locators, e.frame_chain ? JSON.stringify(e.frame_chain) : null, JSON.stringify(asStored(steps)), userId])).rows[0];
+  [id, e.locators, e.frame_chain ? JSON.stringify(e.frame_chain) : null, JSON.stringify(asStored(steps, named, movedFrom)), userId])).rows[0];
 const copyVersions = (db, from, to) => db.query('INSERT INTO page_element_versions (element_id, locators, frame_chain, steps, replaced_by, replaced_at) SELECT $2, locators, frame_chain, steps, replaced_by, replaced_at FROM page_element_versions WHERE element_id = $1', [from, to]);
 // The element this one was split from (kept apart from it by a person), when both are the same again.
 const twinOf = async (db, orgId, id, print) => (await db.query(
@@ -368,8 +395,28 @@ export async function restore(orgId, id, versionId, { userId = null, version = n
   if (version == null || !Number.isInteger(Number(version))) throw refuse(400, 'BAD_INPUT', 'version is the version of the element you are looking at');
   const { rows: [v] } = IS_ID.test(String(versionId || '')) ? await query('SELECT * FROM page_element_versions WHERE id = $1 AND element_id = $2', [versionId, id]) : { rows: [] };
   if (!v) throw refuse(404, 'NOT_FOUND', 'That earlier version is no longer here');
+  if (v.steps?.[0]?.movedFrom) return moveBack(orgId, id, v, version);
   return apply(orgId, e.id, { next: v.locators, frame: v.frame_chain, scope: 'everywhere', version, userId, back: v });
 }
+
+// Undo of steps that went to an element that was there already: they alone go back, its other steps stay.
+const moveBack = (orgId, id, v, version) => writing(async (db) => {
+  await lock(db, orgId);
+  await linkNow(db, orgId);
+  const e = await own(db, orgId, id, true);
+  if (Number(version) !== e.version) throw refuse(409, 'ELEMENT_CHANGED', 'Someone has changed this element since. Nothing was changed back. Open it to see how it is now.');
+  const was = new Map(v.steps.map((s) => [s.id, s]));
+  const rows = (await stepsOf(db, e)).filter((r) => was.has(r.id)), ids = rows.map((r) => r.id);
+  if (!rows.length) throw refuse(409, 'ELEMENT_CHANGED', 'These steps were changed since. Nothing was changed back.');
+  await writeSteps(db, ids, v.locators, v.frame_chain);
+  await putBack(db, ids, v.steps);
+  await say(db, rows, (a) => was.get(a.id).said);
+  const { rows: [from] } = await db.query('SELECT id FROM page_elements WHERE id = $1 AND org_id = $2 AND fingerprint = $3', [v.steps[0].movedFrom, orgId, fingerprintOf(v.locators, v.frame_chain)]);
+  await db.query('UPDATE actions SET element_id = $1 WHERE id = ANY($2::uuid[])', [from?.id ?? null, ids]);
+  await linkNow(db, orgId); // the one they came from is gone or was changed: one with their selectors
+  const { rows: [now] } = await db.query('SELECT element_id FROM actions WHERE id = $1', [ids[0]]);
+  return { element: await shaped(db, now.element_id), changedSteps: ids.length, changedTests: new Set(rows.map((r) => r.session_id)).size, before: null, separate: false };
+});
 
 /** "The same element": the steps of both get the selectors of both (this one's first, at most seven), and
  *  `otherId` is gone. What each was stays to go back to. */

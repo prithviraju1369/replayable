@@ -108,6 +108,47 @@ export function cleanName(name) {
   return n;
 }
 
+// ── What a step calls its element ──
+// A step keeps the words its element had when it was recorded or checked: what a click says ({ label,
+// within } in visual_check_data), what a check says it looks at (`target` in its value). A repaired
+// selector still finds the same thing, so they stay; when a person gives the element another name while
+// changing it, the steps say that name, or a step would say “Add to cart” and look at “Remove”
+//.
+const SAYS_LABEL = new Set(['click', 'dblclick', 'rightclick', 'hover']);
+const SAYS_TARGET = new Set(['assert-element-has', 'remember', 'assert-accessible', 'assert-looks-same']);
+// "It is shown": the text is its name and is not compared, unless it checks that too (`validate`).
+const saysText = (a) => (a.action_type === 'assert-element-visible' || a.action_type === 'assert-element-not-visible') && a.input_type !== 'validate';
+const dataOf = (v) => { if (v && typeof v === 'object') return v; try { return JSON.parse(v); } catch { return null; } };
+const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** The words it keeps: { label, within } | { target } | { text } | null when it is named from its selectors alone. */
+export function saidOf(action) {
+  if (SAYS_LABEL.has(action.action_type)) {
+    const d = dataOf(action.visual_check_data);
+    return isPlain(d) && typeof d.label === 'string' && d.label.trim() ? { label: d.label, within: typeof d.within === 'string' ? d.within : null } : null;
+  }
+  if (saysText(action)) return typeof action.value === 'string' && action.value.trim() ? { text: action.value } : null;
+  if (!SAYS_TARGET.has(action.action_type)) return null;
+  const v = dataOf(action.value);
+  return isPlain(v) && typeof v.target === 'string' && v.target.trim() ? { target: v.target } : null;
+}
+/** The step with other words (`said`, as saidOf gives them): the one column that changes, or null. */
+export function sayIn(action, said) {
+  if (!said || !saidOf(action)) return null;
+  if ('label' in said && SAYS_LABEL.has(action.action_type)) {
+    const { within: _was, ...rest } = dataOf(action.visual_check_data);
+    return { visual_check_data: { ...rest, label: said.label, ...(said.within ? { within: said.within } : {}) } };
+  }
+  if ('text' in said && saysText(action)) return { value: said.text };
+  if ('target' in said && SAYS_TARGET.has(action.action_type)) return { value: JSON.stringify({ ...dataOf(action.value), target: said.target }) };
+  return null;
+}
+/** What a step says for an element of this name: "Remove button" is said “Remove”, as a click on one is. */
+export function wordsFor(action, name) {
+  const noun = nounOf(action), n = cleanName(name);
+  const bare = noun && n.toLowerCase().endsWith(` ${noun}`) ? n.slice(0, -noun.length - 1).trim() : n;
+  return SAYS_LABEL.has(action.action_type) ? { label: bare } : saysText(action) ? { text: bare } : { target: `“${bare}”` };
+}
+
 // ── Alike ──
 // A selector that only says a place in the page ("/html/body/div[3]", "(…)[2]") tells nothing apart.
 const placeOnly = (s) => /^\/html\b/.test(s) || /^(html|body)\b/.test(s) || /\)\[\d+\]$/.test(s) || (/:nth-(child|of-type)\(/.test(s) && !/[#[]/.test(s));
