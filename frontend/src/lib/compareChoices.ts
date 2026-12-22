@@ -33,6 +33,12 @@ export const PAGE_CHOICES: { op: string; label: string }[] = [
   { op: 'notEmpty', label: 'is not empty' },
   { op: 'empty', label: 'is empty' },
 ];
+/** What a check of the page's text may ask: a pattern, or whether a plain text is there at all, shown or hidden. */
+export const TEXT_CHOICES: { op: string; label: string }[] = [
+  { op: 'present', label: 'is on the page (shown or hidden)' },
+  { op: 'absent', label: 'is not on the page at all' },
+  ...PAGE_CHOICES.filter(c => /atches$/.test(c.op)),
+];
 /** The parts of an address a check may be about (runner valueCompare.js PAGE_PARTS). */
 export const PART_CHOICES: { part: string; label: string }[] = [
   { part: '', label: 'whole address' }, { part: 'path', label: 'path' }, { part: 'host', label: 'site (host)' }, { part: 'search', label: 'part after ?' }, { part: 'hash', label: 'part after #' }, { part: 'origin', label: 'origin' }, { part: 'hostname', label: 'site without port' }, { part: 'port', label: 'port' }, { part: 'protocol', label: 'protocol' },

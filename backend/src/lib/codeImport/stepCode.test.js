@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, RECORDER_8, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
+import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, RECORDER_8, RECORDER_9, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
 import { compileSteps, habitsOf } from './compile.js';
 import { sanitizeFrameChain } from '../frameChain.js';
 import { neededApp } from '../stepVersions.js';
@@ -226,3 +226,10 @@ test('a run in the person\'s own browser: the window size is done from recorder 
     assert.equal(browserRefusal([{ action_type: 'browser', value, sequence: 1 }], { recorder: '1.0.40' })?.code, 'CODE_STEPS', value);
 });
 
+
+test('a run in the person\'s own browser: "is it on the page at all" from recorder 1.0.44', () => {
+  const gone = { action_type: 'assert-element-has', locator_value_1: '#a', value: JSON.stringify({ rules: [{ kind: 'state', name: 'absent' }] }) };
+  assert.equal(recorderNeeds(gone), RECORDER_9);
+  assert.equal(browserRefusal([gone], { recorder: '1.0.44' }), null);
+  assert.ok(browserRefusal([gone], { recorder: '1.0.43' }));
+});

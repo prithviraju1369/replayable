@@ -39,10 +39,10 @@ const unreadable = 'what it holds cannot be read (it is not valid JSON)';
 // kind → (action, spec) → what is wrong with it, or null. `spec` is the step's value as an
 // object, undefined when it has none, null when it cannot be read.
 const SPEC_RULES = {
-  'assert-element-has': (_a, s) => (!Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : null),
+  'assert-element-has': (_a, s) => (Array.isArray(s?.rules) && s.rules.length > 1 && s.rules.some(r => r?.kind === 'state' && r.name === 'absent') ? 'a check that something is not on the page at all cannot check anything else about it' : !Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : null),
   'assert-list': (_a, s) => (Array.isArray(s?.rules) && s.rules.some(r => !KNOWN_LIST_RULES.has(r?.kind)) ? 'it has a rule this version does not know'
     : Array.isArray(s?.each) && s.each.length ? null : !filled(s?.items?.selector) && !s?.items?.code ? 'it does not say which items to look at' : null),
-  'assert-page': (_a, s) => (!['address', 'title', 'text'].includes(s?.what) || !PAGE_OPS.has(s?.op) || (!filled(s?.value) && !/mpty$/.test(s?.op)) ? 'it does not say what the page\'s address or title should be' : null),
+  'assert-page': (_a, s) => (!['address', 'title', 'text'].includes(s?.what) || !(PAGE_OPS.has(s?.op) || ((s?.op === 'present' || s?.op === 'absent') && s.what === 'text')) || (!filled(s?.value) && !/mpty$/.test(s?.op)) ? 'it does not say what the page\'s address or title should be' : null),
   'assert-page-health': (_a, s) => (!Array.isArray(s?.rules) || !s.rules.length || s.rules.some(r => !HEALTH_RULES.has(r?.kind)) ? 'it has no rule this version knows' : null),
   'assert-compare': (_a, s) => (!s?.left || !Array.isArray(s?.right) || !s.right.length ? 'it does not say which values to compare' : null),
   'assert-network-request': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),

@@ -4,7 +4,7 @@
 import { locatorProblems, locatorCode, locatorWords } from './format.js';
 import { fingerprint } from './compile.js';
 import { written } from './written.js';
-import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff } from '../stepVersions.js';
+import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere } from '../stepVersions.js';
 import { placeNames } from '../selectorVariables.js';
 import { rememberedByStep } from '../variables.js';
 
@@ -168,11 +168,14 @@ export const RECORDER_7 = '1.0.34';
 // its own Figma file and several parts of the page (`parts`): an older replay refuses the first
 // and compares one part with a file the project no longer has.
 export const RECORDER_8 = '1.0.40';
+// On the page at all, shown or hidden, or not (stepVersions.js checksThere): an older replay does not know the words.
+export const RECORDER_9 = '1.0.44';
 const laterInPlace = (a, remembered) => [...placeNames(a)].some(n => remembered.has(n));
 export function recorderNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The newest first: the sentence names the recorder that can do the whole step.
   if (turnedOff(action)) return RECORDER_6;
+  if (checksThere(action)) return RECORDER_9;
   if (type === 'browser' && isWindowSize(action)) return RECORDER_8;
   if (type === 'visual-check' && Array.isArray((action?.visual_check_data ?? action?.visualCheckData)?.parts)) return RECORDER_8;
   // Form fields sent as a form (apiCallSpec.js `bodyAs`).

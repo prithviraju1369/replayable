@@ -8,8 +8,8 @@ import { evaluate } from './networkAssertEvaluator.js';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseA11ySpec, axeOptions, summarizeAxe, judgeA11y, a11yFailureMessage, a11yWarningMessage, framesPassedBy } from './a11yCheck.js';
-import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
-import { parsePageSpec, judgePage, pageFailureMessage } from './valueCompare.js';
+import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, absentCheck, absentResult, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
+import { parsePageSpec, judgePage, textInPage, textThere, pageFailureMessage } from './valueCompare.js';
 import './safePattern.js';   // patterns written into checks get a time limit in this process
 import { readPageHealth, parseHealthSpec, healthReadOptions, needsErrors, needsLoad, evaluateHealthRules, healthFailureMessage, healthWarningMessage, HEALTH_LOAD_WAIT_MS } from './pageHealth.js';
 import { readListItems, parseListSpec, listReadOptions, listPageLimit, sameItems, evaluateListRules, listFailureMessage, listSummary, LIST_TIMEOUT_MS, LIST_PAGE_WAIT_MS, LIST_MAX_ITEMS, listIsEach, eachLabel } from './listCheck.js';
@@ -106,8 +106,40 @@ async function assertCounts(page, action, spec) {
     await page.waitForTimeout(ELEMENT_POLL_MS);
   }
 }
+// "Is not on the page at all" (elementFacts.js `absent`): no way of finding it finds anything, shown or
+// hidden, for as long as "is not shown" asks it (waitStableAbsence). A way that matches something hidden
+// is what this check is about, so any match of any of them counts.
+async function assertAbsent(page, action, spec) {
+  const startedAt = Date.now(), byCode = usesCode(action), rule = spec.rules[0];
+  // Never less than the moment it has to be gone for: a shorter wait could only fail.
+  const timeoutMs = Math.max(2 * ABSENCE_STABLE_MS, checkWaitOf(action, Number.isFinite(Number(spec.timeoutMs)) ? Number(spec.timeoutMs) : NEG_ASSERT_TIMEOUT_MS));
+  const locators = byCode ? [action.code.shown || 'the code\'s own locator'] : [1, 2, 3, 4, 5, 6, 7].map(i => action[`locator_value_${i}`]).filter(Boolean);
+  if (!locators.length) throw new Error('This step does not say what to look for on the page. Record the step again.');
+  let outcomes = [], shown = false;
+  const log = () => buildLocatorLog(locators, -1, outcomes, startedAt);
+  const probe = async () => {
+    if (byCode) {
+      const r = await anyShown(page, action.code.locator, action).catch((err) => { if (err?.badLocator) err.fatal = true; throw err; });
+      shown = r.shown;
+      outcomes = [{ outcome: r.matches ? (r.shown ? 'mismatch' : 'hidden') : 'not-found', matches: r.matches }];
+      return r.matches > 0;
+    }
+    const r = await page.evaluate(resolveChainInPage, { selectors: locators });
+    // Ways that cannot be read prove nothing: that is not "not there".
+    if (r.valid === 0) throw Object.assign(new Error('The test\'s ways to find this cannot be read, so it could not be checked that it is not there. Record the step again.'), { fatal: true, locatorLog: buildLocatorLog(locators, -1, locators.map(() => ({ outcome: 'invalid' })), startedAt) });
+    shown = r.found === true;
+    outcomes = r.outcomes.map(o => (['used', 'agree'].includes(o.outcome) ? { ...o, outcome: 'mismatch' } : o));
+    return r.outcomes.some(o => o.matches > 0);
+  };
+  const gone = await waitStableAbsence(probe, { timeoutMs });
+  const results = [absentResult(rule, { there: !gone, shown })];
+  const visualComparison = { kind: 'element', target: spec.target || null, results };
+  if (!gone) throw Object.assign(new Error(elementFailureMessage(spec.target, results)), { locatorLog: log(), details: visualComparison });
+  return { selectorUsed: null, locatorLog: log(), visualComparison };
+}
 export async function assertElementHas(page, action) {
   const spec = parseElementSpec(action.value);
+  if (absentCheck(spec.rules)) return assertAbsent(page, action, spec);
   // Only counted, and by what the code names: about no element of its own (a page made of
   // frames has not even a body to stand on).
   if (!action.code?.locator && spec.rules.every(r => r && r.kind === 'count' && r.code)) return assertCounts(page, action, spec);
@@ -394,6 +426,19 @@ export async function handleRemember(page, action) {
 // both can still be changing when the check starts (a redirect, a title set by a script).
 export async function assertPage(page, action, { timeoutMs = ASSERT_TIMEOUT_MS } = {}) {
   const spec = parsePageSpec(action.value);
+  // A text that is not on the page at all: looked for in what is hidden too, and gone for a moment.
+  // `present` is waited for like any text.
+  if (textThere(spec)) {
+    const look = () => page.evaluate(textInPage, { text: spec.value });
+    let there = false;
+    if (spec.op === 'absent') there = !await waitStableAbsence(look, { timeoutMs: checkWaitOf(action, NEG_ASSERT_TIMEOUT_MS) });
+    else for (const until = Date.now() + checkWaitOf(action, timeoutMs); !(there = await look().catch(() => false)) && Date.now() < until;) await new Promise(r => setTimeout(r, TEXT_POLL_MS));
+    const shown = there && await page.evaluate(findVisibleTextInPage, spec.value).catch(() => false);
+    const judged = judgePage(spec, { there, shown });
+    const details = { kind: 'page', what: spec.what, op: spec.op, expected: spec.value, actual: judged.actual };
+    if (!judged.passed) throw Object.assign(new Error(pageFailureMessage(spec, judged)), { details });
+    return { selectorUsed: null, visualComparison: details };
+  }
   const deadline = Date.now() + checkWaitOf(action, timeoutMs);
   for (;;) {
     const now = { url: page.url(), title: spec.what === 'title' ? await page.title().catch(() => '') : '' };

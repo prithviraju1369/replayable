@@ -22,7 +22,8 @@ import { SaveStep } from './SaveStep';
 const STATES: { value: string; label: string }[] = [
   { value: 'enabled', label: 'can be clicked' }, { value: 'disabled', label: 'cannot be clicked' },
   { value: 'checked', label: 'is ticked' }, { value: 'unchecked', label: 'is not ticked' },
-  { value: 'visible', label: 'is shown' }, { value: 'hidden', label: 'is hidden' },
+  { value: 'visible', label: 'is shown' }, { value: 'hidden', label: 'is on the page but not shown' },
+  { value: 'present', label: 'is on the page (shown or hidden)' }, { value: 'absent', label: 'is not on the page at all' },
   { value: 'focused', label: 'has keyboard focus' }, { value: 'notFocused', label: 'does not have keyboard focus' },
   { value: 'inView', label: 'can be seen without scrolling' }, { value: 'notInView', label: 'cannot be seen without scrolling' },
 ];
@@ -76,6 +77,8 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
     if (at == null) return;
     change(at, { value: `${String(rules[at].value ?? '')}{{${name}}}` });
   };
+  // Nothing can be said of something that is not there.
+  const goneWithMore = rules.length > 1 && rules.some(r => r.kind === 'state' && r.name === 'absent');
   const save = () => {
     // Names written here are put as the page has them; one that was there before stays as it was.
     const next: Spec = { ...parsed, rules: withCleanNames(rules, Array.isArray(parsed.rules) ? parsed.rules : []) };
@@ -200,6 +203,8 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
           </li>
         ))}
       </ul>
+      {rules.some(r => r.kind === 'state' && r.name === 'hidden') && <p className="text-muted" data-testid="hidden-note">It must be on the page, only not shown. If the page should not have it at all, choose “is not on the page at all”.</p>}
+      {goneWithMore && <p className="text-danger-fg" data-testid="gone-with-more">Nothing else can be checked of something that is not on the page. Take the other checks out.</p>}
       <label className="flex flex-wrap items-center gap-1.5 text-muted">
         Also check
         <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: { kind: 'size', name: 'width', op: 'gt', value: '0' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
@@ -217,10 +222,10 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <label className="flex items-center gap-1.5 text-muted whitespace-nowrap">
           Wait up to
-          <Input type="number" min={0.5} step={0.5} value={waitSeconds} placeholder="5" onChange={e => { setWaitSeconds(e.target.value); setDirty(true); }} aria-label="Seconds to wait for the rules" className="!w-16 text-xs" />
+          <Input type="number" min={0.5} step={0.5} value={waitSeconds} placeholder={rules.some(r => r.kind === 'state' && r.name === 'absent') ? '3' : '5'} onChange={e => { setWaitSeconds(e.target.value); setDirty(true); }} aria-label="Seconds to wait for the rules" className="!w-16 text-xs" />
           s for the rules to hold
         </label>
-        <SaveStep dirty={dirty} onSave={save} disabled={rules.length === 0 || named.some(Boolean) || rules.some(r => (r.kind === 'style' && (!r.name || String(r.value ?? '').trim() === '')) || (r.kind === 'property' && !r.name))} />
+        <SaveStep dirty={dirty} onSave={save} disabled={rules.length === 0 || goneWithMore || named.some(Boolean) || rules.some(r => (r.kind === 'style' && (!r.name || String(r.value ?? '').trim() === '')) || (r.kind === 'property' && !r.name))} />
       </div>
     </div>
   );

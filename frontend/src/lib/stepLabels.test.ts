@@ -106,3 +106,9 @@ test('plain names: every rule of a page-health check, no standard on an accessib
   assert.equal(spacingSentence({ element1Selector: '[data-testid="total"]', element2Selector: '#pay' }), 'Check the space between “total” and “pay”');
   assert.equal(spacingSentence(null), 'Check the space between two parts of the page');
 });
+
+test('is it on the page at all, of a text and of a thing', () => {
+  assert.equal(plainStep(step('assert-page', { value: JSON.stringify({ what: 'text', op: 'absent', value: 'Settings' }) })), 'Check that “Settings” is not on the page at all');
+  assert.equal(plainStep(step('assert-page', { value: JSON.stringify({ what: 'text', op: 'present', value: 'Settings' }) })), 'Check that “Settings” is on the page (shown or hidden)');
+  assert.equal(plainStep(step('assert-element-has', { locator_value_1: 'div.t', value: JSON.stringify({ target: 'the text “Settings”', rules: [{ kind: 'state', name: 'absent' }] }) })), 'Check that the text “Settings” is not on the page at all');
+});

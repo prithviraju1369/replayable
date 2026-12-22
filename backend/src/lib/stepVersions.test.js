@@ -193,3 +193,19 @@ test('a JavaScript value of the page needs the app that can look at it (1.1.50),
   assert.equal(problemOfStep(js), null);
   assert.match(problemOfStep(look({ what: 'js', name: '' })) || '', /what of the browser/);
 });
+
+test('is it on the page at all, shown or hidden, or not: only the desktop app 1.1.51 knows the words', async () => {
+  const { THERE_APP } = await import('./stepVersions.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const thing = (name) => ({ action_type: 'assert-element-has', locator_value_1: '#a', value: JSON.stringify({ rules: [{ kind: 'state', name }] }) });
+  const text = (op) => ({ action_type: 'assert-page', value: JSON.stringify({ what: 'text', op, value: 'Settings' }) });
+  for (const a of [thing('absent'), thing('present'), text('absent'), text('present')]) {
+    assert.equal(neededApp([a]), THERE_APP);
+    assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [a] }) }]), THERE_APP);
+    assert.equal(neededApp([{ ...a, turned_off: true }]), '1.1.41');
+    assert.equal(problemOfStep(a), null);
+  }
+  assert.equal(neededApp([thing('hidden')]), null);
+  assert.ok(problemOfStep({ action_type: 'assert-page', value: JSON.stringify({ what: 'title', op: 'absent', value: 'x' }) }));
+  assert.match(problemOfStep({ ...thing('absent'), value: JSON.stringify({ rules: [{ kind: 'state', name: 'absent' }, { kind: 'text', op: 'equals', value: 'x' }] }) }), /cannot check anything else/);
+});

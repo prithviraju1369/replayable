@@ -170,3 +170,13 @@ test('a step that found nothing names the thing it looked for, and says what to 
   assert.equal(humanizeStepError(gone)?.summary, 'Could not find it on the page after 15 s');
   assert.equal(humanizeStepError(gone, { action_type: 'click', locator_value_1: 'div.x9 > span:nth-child(2)' })?.summary, 'Could not find it on the page after 15 s');
 });
+
+test('an "is hidden" check of something the page does not have: says which check to choose', () => {
+  const check = (name: string) => ({ action_type: 'assert-element-has', locator_value_1: 'div.t', value: JSON.stringify({ target: 'the text “Settings”', rules: [{ kind: 'state', name }] }) });
+  const gone = 'Not found on the page after 10 s (looked for in 4 ways)';
+  assert.match(humanizeStepError(gone, check('hidden'))?.next || '', /“is not on the page at all”/);
+  assert.doesNotMatch(humanizeStepError(gone, check('visible'))?.next || '', /at all/);
+  assert.equal(humanizeStepError('The text “Settings”: it should not be on the page at all (it is there, but hidden)', check('absent'))?.summary, 'The text “Settings”: it should not be on the page at all (it is there, but hidden)');
+  assert.match(humanizeStepError('“Settings” should not be on the page at all (it is there, but hidden)')?.next || '', /the screenshot does not show it/);
+  assert.equal(humanizeStepError('“Settings” should not be on the page at all (it is there, but hidden)')?.summary, '“Settings” should not be on the page at all (it is there, but hidden)');
+});

@@ -12,7 +12,7 @@ export function xpathLiteral(text: string): string {
 }
 
 /** What is found: something to click, a field to type into, a list to choose from. */
-export type WordsKind = 'control' | 'field' | 'list' | 'anything';
+export type WordsKind = 'control' | 'field' | 'list' | 'anything' | 'there';
 
 /** The selector chain for an element named by its words, the likeliest first.
  *  A list with no label of its own is found by the option to choose (`option`). */
@@ -33,6 +33,14 @@ export function wordsLocators(kind: WordsKind, words: string, option = ''): stri
     `//*[starts-with(normalize-space(.), ${w}) and not(.//*[starts-with(normalize-space(.), ${w})])]`,
     `//*[contains(normalize-space(.), ${w}) and not(.//*[contains(normalize-space(.), ${w})])]`,
   ];
+  // The same, for "it is on the page, shown or hidden" and "it is not on the page at all": what is hidden counts there, so the words of the page's
+  // scripts, styles and head must not (a site keeps whole pages of text in them).
+  if (kind === 'there') { const seen = '//body//*[not(self::script or self::style or self::noscript or self::template)]'; return [
+    `${seen}[normalize-space(.)=${w}]`,
+    `${seen}[self::input or self::textarea or self::select][@placeholder=${w} or @aria-label=${w} or @name=${w} or @id=//label[normalize-space(.)=${w}]/@for]`,
+    `${seen}[@aria-label=${w} or @title=${w} or @alt=${w}]`,
+    `${seen}[text()[contains(normalize-space(.), ${w})] or starts-with(normalize-space(.), ${w})]`,
+  ]; }
   if (kind === 'list') return words.trim()
     ? [`//select[@aria-label=${w} or @name=${w}]`, `//label[normalize-space(.)=${w}]//select`, `//select[@id=//label[normalize-space(.)=${w}]/@for]`]
     : [`//select[option[normalize-space(.)=${xpathLiteral(option.trim())}]]`];

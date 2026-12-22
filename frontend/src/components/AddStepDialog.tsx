@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { withState } from '../lib/stateRule';
 import { wordsLocators, type WordsKind } from '../lib/wordsLocators';
 import { Select, useDialog } from '../ui';
 import { stepLabel, plainStep, scrollValue } from '../lib/stepLabels';
@@ -71,15 +72,17 @@ const exampleOf = (t: ActionType) => ACTION_TYPES.find(x => x.value === t)?.exam
 
 // "Check something on the page": what must be true, in the words of the recorder's check card. Each
 // becomes a step the recorder itself saves (lib/stepWords.js says how it reads), never a kind of its own.
-type CheckKind = 'says' | 'notSays' | 'address' | 'title' | 'thing';
+type CheckKind = 'says' | 'notSays' | 'textThere' | 'textGone' | 'address' | 'title' | 'thing';
 const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder: string; missing: string }[] = [
   { value: 'says', label: 'The page says…', field: 'The words the page should show', placeholder: 'Thank you for your order!', missing: 'Write the words the page should show' },
   { value: 'notSays', label: 'The page does not say…', field: 'The words the page should not show', placeholder: 'Something went wrong', missing: 'Write the words the page should not show' },
+  { value: 'textThere', label: 'A text is on the page, shown or hidden…', field: 'The words the page should have', placeholder: 'Settings', missing: 'Write the words the page should have' },
+  { value: 'textGone', label: 'A text is not on the page at all…', field: 'The words the page should not have', placeholder: 'Settings', missing: 'Write the words the page should not have' },
   { value: 'address', label: 'The page address contains…', field: 'A part of the page address', placeholder: '/cart', missing: 'Write a part of the page address, such as /cart' },
   { value: 'title', label: 'The page title is…', field: 'The page title (the name on the browser tab)', placeholder: 'Your cart', missing: 'Write the page title, as the browser tab shows it' },
   { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
 ];
-type ThingRule = 'shown' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute';
+type ThingRule = 'shown' | 'notShown' | 'hidden' | 'present' | 'absent' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute';
 // How the thing is found: by its words, as an element a step of this test already finds, or by a locator.
 type ThingBy = LocatorType | 'step';
 
@@ -192,21 +195,26 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       if (thingBy !== 'step' && !words) return { problem: thingBy === 'words' ? 'Write the words on it, as the page shows them' : 'Write the locator' };
       let rule: ElementRule;
       if (thingRule === 'class' || thingRule === 'noClass') rule = { kind: 'class', name: cleanClassName(className), present: thingRule === 'class' };
+      else if (thingRule === 'present' || thingRule === 'absent') rule = { kind: 'state', name: thingRule };
+      else if (thingRule === 'hidden') rule = withState({ kind: 'state' }, 'hidden');
       else if (thingRule === 'attribute') rule = savedAttributeRule(attrName, attrOp, attrValue);
       else {
-        if (thingRule !== 'shown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
+        if (thingRule !== 'shown' && thingRule !== 'notShown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
         rule = thingRule === 'shown' ? { kind: 'state', name: 'visible' } : { kind: 'text', op: thingRule === 'says' ? 'equals' : 'contains', value };
       }
       const unnamed = classAttributeProblem(rule);
       if (unnamed) return { problem: unnamed };
       const { target, ...found } = known
-        ?? { target: `“${words}”`, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators('anything', words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
+        ?? { target: `“${words}”`, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators(['hidden', 'present', 'absent'].includes(thingRule) ? 'there' : 'anything', words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
+      // Not shown: hidden, or not there. The step's value is the thing's name, when it has one.
+      if (thingRule === 'notShown') return { action: { actionType: 'assert-element-not-visible', ...found, value: thingBy === 'words' ? words : target.match(/^“([^“”]+)”$/)?.[1] ?? '' } };
       return { action: { actionType: 'assert-element-has', ...found, value: JSON.stringify({ target, rules: [rule] }) } };
     }
     const text = checkText.replace(/\s+/g, ' ').trim();
     if (!text) return { problem: CHECK_KINDS.find(k => k.value === checkKind)!.missing };
     if (checkKind === 'says') return { action: { actionType: 'assert-text-visible', value: text } };
     if (checkKind === 'notSays') return { action: { actionType: 'assert-text-not-visible', value: text } };
+    if (checkKind === 'textThere' || checkKind === 'textGone') return { action: { actionType: 'assert-page', value: JSON.stringify({ what: 'text', op: checkKind === 'textThere' ? 'present' : 'absent', value: text }) } };
     if (checkKind === 'address') return { action: { actionType: 'assert-url-contains', value: text } };
     return { action: { actionType: 'assert-page', value: JSON.stringify({ what: 'title', op: 'equals', value: text }) } };
   }
@@ -428,6 +436,9 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                   <input value={checkText} placeholder={k.placeholder} aria-label={k.field} onChange={e => setCheckText(e.target.value)}
                     className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
                   {(checkKind === 'says' || checkKind === 'notSays') && <p className="mt-1 text-xs text-subtle">Write them exactly as the page shows them, capital letters included.</p>}
+                  {checkKind === 'notSays' && <p className="mt-1 text-xs text-subtle" data-testid="not-says-note">Words that are on the page but hidden pass this check. To make sure they are not there at all, choose “A text is not on the page at all”.</p>}
+                  {checkKind === 'textGone' && <p className="mt-1 text-xs text-subtle">Fails when the words are anywhere on the page, also in a part that is hidden, such as a closed menu.</p>}
+                  {checkKind === 'textThere' && <p className="mt-1 text-xs text-subtle">Passes when the words are anywhere on the page, also in a part that is hidden, such as a closed menu.</p>}
                 </div>
               ); })()}
               {checkKind === 'thing' && (
@@ -455,11 +466,15 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                     {thingBy === 'step' && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it. Then use the words on the new thing, or a locator.</p>}
                     {thingBy === 'words' && (thingRule === 'class' || thingRule === 'noClass' || thingRule === 'attribute') && <p className="mt-1 text-xs text-subtle" data-testid="innermost-note">This looks at the smallest thing with these words. If the class or attribute is on a box around them, use a locator.</p>}
                   </div>
-                  <div className={thingRule === 'attribute' ? 'space-y-3' : 'grid grid-cols-2 gap-3'}>
+                  <div className={['says', 'contains', 'class', 'noClass'].includes(thingRule) ? 'grid grid-cols-2 gap-3' : 'space-y-3'}>
                     <div>
                       <label className="block text-xs font-medium text-muted mb-1">What should be true of it</label>
                       <Select value={thingRule} aria-label="What should be true of it" onChange={e => setThingRule(e.target.value as ThingRule)} className="w-full text-sm">
                         <option value="shown">It is shown</option>
+                        <option value="notShown">It is not shown (hidden, or not there)</option>
+                        <option value="hidden">It is on the page but not shown</option>
+                        <option value="present">It is on the page (shown or hidden)</option>
+                        <option value="absent">It is not on the page at all</option>
                         <option value="says">It says…</option>
                         <option value="contains">It contains…</option>
                         <option value="class">It has the class…</option>

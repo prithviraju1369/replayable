@@ -6,7 +6,7 @@
 import { RuleVariables } from './RuleVariables';
 import { useState } from 'react';
 import { Button, Input, Select } from '../ui';
-import { PAGE_CHOICES, PART_CHOICES, OPS_WITHOUT_EXPECTED } from '../lib/compareChoices';
+import { PAGE_CHOICES, TEXT_CHOICES, PART_CHOICES, OPS_WITHOUT_EXPECTED } from '../lib/compareChoices';
 import { isGeneratedName } from '../lib/generatedValues';
 import type { PageSpec, RememberSpec } from '../lib/stepWords.js';
 import { SaveStep } from './SaveStep';
@@ -23,7 +23,9 @@ export function PageCheckEditor({ value, onSave, variables = [] }: { value: stri
   const [part, setPart] = useState(parsed.part || '');
   const bare = OPS_WITHOUT_EXPECTED.has(op);
   // The page's text takes a pattern only: a plain text is the "Text is on the page" step.
-  const setWhat = (w: What) => { setWhatRaw(w); if (w === 'text') setOp('matches'); if (w !== 'address') setPart(''); };
+  const setWhat = (w: What) => { setWhatRaw(w); if (w === 'text') setOp('matches'); else if (there) setOp('contains'); if (w !== 'address') setPart(''); };
+  // Is a plain text there at all, shown or hidden: not a pattern.
+  const there = what === 'text' && (op === 'present' || op === 'absent');
   const dirty = what !== whatOf(parsed.what) || op !== (parsed.op || 'contains') || text !== (parsed.value || '') || part !== (parsed.part || '');
   // A check that came from code compares capital and small letters too: kept as it is.
   const cased = parsed.matchCase === true && what === 'title';
@@ -39,19 +41,20 @@ export function PageCheckEditor({ value, onSave, variables = [] }: { value: stri
         </Select>
         {what === 'address' && <Select value={part} onChange={e => setPart(e.target.value)} aria-label="Which part of the address" className="!w-auto text-xs">{PART_CHOICES.map(p => <option key={p.part} value={p.part}>{p.label}</option>)}</Select>}
         <Select value={op} onChange={e => setOp(e.target.value)} aria-label="How it should compare" className="!w-auto text-xs">
-          {PAGE_CHOICES.filter(c => what !== 'text' || /atches$/.test(c.op)).map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
+          {(what === 'text' ? TEXT_CHOICES : PAGE_CHOICES).map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
         </Select>
-        <Input value={text} onChange={e => setText(e.target.value)} placeholder={what === 'text' ? 'Order A-\\d{4} confirmed' : op === 'matches' ? '^/orders/\\d+$' : what === 'title' ? 'Order confirmed' : '/checkout/success'} aria-label="What you expect" className={`!w-64 max-w-full text-xs ${what === 'address' || what === 'text' ? 'font-mono' : ''}`} />
+        <Input value={text} onChange={e => setText(e.target.value)} placeholder={there ? 'Settings' : what === 'text' ? 'Order A-\\d{4} confirmed' : op === 'matches' ? '^/orders/\\d+$' : what === 'title' ? 'Order confirmed' : '/checkout/success'} aria-label="What you expect" className={`!w-64 max-w-full text-xs ${what === 'address' || what === 'text' ? 'font-mono' : ''}`} />
         <SaveStep dirty={dirty} onSave={save} disabled={!text.trim() && !(bare && what !== 'text')} />
       </div>
       <p className="text-muted">
         {what === 'address'
           ? 'The address is compared as written: capital and small letters count, a closing slash does not.'
+          : there ? 'The whole page is looked through, also what is hidden. Capital and small letters do not count.'
           : what === 'text'
             ? 'Passes when some text the page shows looks like the pattern (a regular expression, for people who know them; write /…/i to ignore capital and small letters). For a plain text use a "Text is on the page" step.'
             : cased ? 'The title is compared as written: capital and small letters count.'
             : 'A title that "contains" ignores capital and small letters; "is exactly" does not.'}
-        {' '}The check waits up to 10 s for it.
+        {' '}{op === 'absent' ? 'It has 3 s to go away.' : 'The check waits up to 10 s for it.'}
       </p>
       <RuleVariables names={variables} onPick={name => setText(t => `${t}{{${name}}}`)} />
     </div>

@@ -39,6 +39,11 @@ export function missingName(step) {
 }
 /** What to do about something that was not on the page. A check is changed; an action may need recording again. */
 export const NOT_THERE_NEXT = 'What to do: look at the screenshot. If the page has changed, press “Change this step”. If the way through the site has changed, record this part again (on the test’s page: the step’s menu, “Record steps after this”).';
+/** A check that something is hidden, of something the page does not have at all (a menu's words before it opens). */
+export const HIDDEN_NOT_THERE_NEXT = 'What to do: “is on the page but not shown” needs the page to have it. If the page should not have it at all, press “Change this step” and choose “is not on the page at all”.';
+/** "Not on the page at all" failed on something hidden. */
+export const THERE_BUT_HIDDEN_NEXT = 'What to do: it is in a hidden part of the page, so the screenshot does not show it. If it is enough that nobody can see it, delete this step and add a check that it “is not shown” (for a text: “The page does not say…”).';
+const onlyHidden = (step) => { try { const rules = JSON.parse(String(step.value)).rules; return rules.length === 1 && rules[0].kind === 'state' && rules[0].name === 'hidden'; } catch { return false; } };
 export const TEXT_NOT_THERE_NEXT = 'What to do: look at the screenshot to see what the page said. If the wording has changed, press “Change this step” and write the new words.';
 const waited = (ms) => (ms ? ` (waited ${Math.round(Number(ms) / 1000)} s)` : '');
 
@@ -279,6 +284,8 @@ export function humanizeStepError(raw, of) {
   if (own) return { summary: ownLocator(own[1], own[2].split('\n')[0]), detail: text };
   const seen = text.match(SEEN_BY_CODE);
   if (seen) return { summary: seenByCode(seen), detail: text };
+  // There, but hidden: a screenshot cannot show it.
+  if (/ should not be on the page at all \(it is there, but hidden\)$/.test(text)) return { summary: text, detail: text, next: THERE_BUT_HIDDEN_NEXT };
   for (const [re, fn] of OLDER) { const m = text.match(re); if (m) return { summary: fn(m), detail: text }; }
   // How a part of a spacing check is found is for "Technical details" (`detail`), not for the sentence.
   if (OWN_WORDS.some(re => re.test(text))) return { summary: ourScreenshot(text.split('\n')[0].slice(0, 400)).replace(/^(The (?:first|second) part of the spacing check [^(\n]*?) \((?:\/|#|\.|\[|\(|xpath=|css=|text=)[^\n]*$/, '$1'), detail: text };
@@ -293,7 +300,7 @@ export function humanizeStepError(raw, of) {
   const gone = goneNow ? [goneNow[0], goneNow[1] ? String(Number(goneNow[1]) * 1000) : undefined] : text.match(/^Element not found(?: within (\d+)\s*ms)?/i);
   if (gone && !/^Element not found within \d+ms with the code's own locator \([\s\S]*?\): /.test(text)) {
     const name = missingName(of);
-    if (name) return { summary: `${name} was not on the page${waited(gone[1])}`, detail: text, next: /^The text /.test(name) ? TEXT_NOT_THERE_NEXT : NOT_THERE_NEXT };
+    if (name) return { summary: `${name} was not on the page${waited(gone[1])}`, detail: text, next: onlyHidden(of) ? HIDDEN_NOT_THERE_NEXT : /^The text /.test(name) ? TEXT_NOT_THERE_NEXT : NOT_THERE_NEXT };
   }
   const wordsNow = text.match(/^The text “([\s\S]+?)” was not on the page(?: \(waited ([\d.]+) s\))?$/);
   if (wordsNow) return { summary: `The text “${cut(wordsNow[1])}” was not on the page${waited(wordsNow[2] ? String(Number(wordsNow[2]) * 1000) : undefined)}`, detail: text, next: TEXT_NOT_THERE_NEXT };
