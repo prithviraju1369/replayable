@@ -13,6 +13,7 @@
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
 import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
+import { isSensitiveField, redactBodyText, redactKnownValues } from './bodyRedaction.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
 import { notOpenable } from './openableAddress.js';
@@ -325,14 +326,17 @@ export function pageValueParts(name) {
   return parts[0] === ANY_ENTRY ? null : parts;
 }
 // Runs in the page. → { found: [{ text, none }], lost: how many parts were there before one was not }.
+// `kept`: it holds a cookie or a stored value (also through window.self, a frame, or inside an object): compared, never said.
 // `none`: null, an empty text, an empty list or object. `near`: a name the page does have that looks like the first one not there.
 function readPageValue(parts) {
   const MOST = 2000, LONG = 20000;
+  const kind = (v) => Object.prototype.toString.call(v), stored = (v) => kind(v) === '[object Storage]' || kind(v) === '[object CookieStore]';
+  let kept = false;
   const say = (v) => {
     if (v === null) return { text: 'null', none: true };
     if (typeof v === 'function') return { text: '[function]', none: false };
     if (typeof v !== 'object') return { text: String(v).slice(0, LONG), none: v === '' };
-    let t; try { t = JSON.stringify(v); } catch { /* it holds itself, or an element of the page */ }
+    let t; try { t = JSON.stringify(v, function (k, x) { if (x !== null && typeof x === 'object' && stored(x)) kept = true; return x; }); } catch { /* it holds itself, or an element of the page */ }
     if (typeof t !== 'string') t = Object.prototype.toString.call(v);
     return { text: t.slice(0, LONG), none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
   };
@@ -354,6 +358,8 @@ function readPageValue(parts) {
         if (typeof v === 'object' && typeof v.length === 'number') { list = true; for (let k = Math.max(0, v.length - MOST); k < v.length && next.length < MOST; k++) next.push(v[k]); }
         continue;
       }
+      // __netCapture: the runner's own list of what servers answered (networkCapture.js).
+      if (stored(v) || parts[i] === '__netCapture' || (parts[i] === 'cookie' && /Document\]$/.test(kind(v)))) kept = true;
       let got; try { got = v[parts[i]]; } catch { got = undefined; }
       // window.basket is also the element with id="basket": that is no value of the page's scripts.
       if (i === 0 && (got instanceof Element || got instanceof HTMLCollection) && !Object.prototype.hasOwnProperty.call(window, parts[0])) got = undefined;
@@ -365,7 +371,8 @@ function readPageValue(parts) {
     }
     now = next;
   }
-  return { found: now.filter(v => v !== undefined).map(say), lost, near };
+  const found = now.filter(v => v !== undefined).map(say);
+  return { found, lost, near, kept };
 }
 const writtenAs = (parts) => parts.map((p, i) => (p === ANY_ENTRY ? '[*]' : /^\d+$/.test(p) ? `[${p}]` : /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(p) ? `${i ? '.' : ''}${p}` : `["${p}"]`)).join('');
 const IS_NOT = new Set(['notEquals', 'notContains', 'notMatches', 'notExists']);
@@ -377,7 +384,11 @@ function judgePageValue(parts, { found, lost }, spec) {
   // Nothing there. A list without an entry that has it says "none is so".
   return op === 'notExists' || op === 'empty' || (not && any && lost === parts.length);
 }
-async function assertPageValue(page, spec, deadline) {
+// What a run may say of a value: nothing of a cookie, a stored value or one named like a password or a
+// token; in an object those fields are taken out, and the run's own secrets are, before it is cut short.
+const NOT_SAID = 'a value that is not shown: it may be a sign-in';
+const sayable = (text, parts, kept, secrets) => (kept || parts.some(p => typeof p === 'string' && isSensitiveField(p)) ? null : clipText(redactKnownValues(redactBodyText(text), secrets), 120));
+async function assertPageValue(page, spec, deadline, secrets = []) {
   const parts = pageValueParts(spec.name);
   if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);
   const op = spec.op || 'exists', any = parts.includes(ANY_ENTRY), about = `“${text(spec.name, 80).trim()}” in the page’s JavaScript`;
@@ -388,12 +399,12 @@ async function assertPageValue(page, spec, deadline) {
   for (;;) {
     const got = await page.evaluate(readPageValue, sent).catch(() => null);
     if (got) last = got;
-    const shown = last.found.slice(0, 5).map(f => clipText(f.text, 120));
+    const all = last.found.slice(0, 5).map(f => sayable(f.text, parts, last.kept, secrets)), shown = all.filter(s => s !== null);
     if (got && judgePageValue(parts, got, spec)) return { selectorUsed: null, visualComparison: { ...details, actual: shown[0] ?? null, passed: true } };
     if (Date.now() >= deadline) {
       const more = last.found.length > shown.length ? ` and ${last.found.length - shown.length} more` : '';
       const meant = last.near ? `, did you mean “${writtenAs([last.near])}”?` : '';
-      const is = last.found.length ? (op === 'notExists' ? 'it is there' : `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}`)
+      const is = last.found.length ? (op === 'notExists' ? 'it is there' : shown.length ? `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}` : `the page has ${NOT_SAID}`)
         : parts[last.lost] === ANY_ENTRY ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it is not a list`
         : last.lost > 0 && last.lost < parts.length ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it has no “${writtenAs(parts.slice(last.lost, last.lost + 1))}”${meant}`
         : last.lost === parts.length && any ? 'no entry of the list has it' : last.lost === 0 ? `the page has no “${writtenAs(parts.slice(0, 1))}”${meant || ': is the name written right?'}` : 'it is not there';
@@ -407,11 +418,11 @@ async function assertPageValue(page, spec, deadline) {
 // ── Checks about the browser ─────────────────────────────────────────────────
 const SUBJECT = { cookie: (n) => `the cookie “${n}”`, localStorage: (n) => `“${n}” in the local storage`, sessionStorage: (n) => `“${n}” in the session storage`, tabs: () => 'how many tabs are open', js: (n) => `“${n}” in the page’s JavaScript` };
 export function browserSubject(spec) { return (SUBJECT[spec?.what] || (() => 'the browser'))(text(spec?.name, 60)); }
-export async function assertBrowser(page, action, { context, tabs } = {}) {
+export async function assertBrowser(page, action, { context, tabs, networkLog } = {}) {
   const spec = specOf(action);
   if (!BROWSER_WHATS.includes(spec.what)) throw new Error('This check does not say what of the browser it is about');
   const op = spec.op || 'exists', deadline = Date.now() + checkWaitOf(action, CHECK_MS);
-  if (spec.what === 'js') return assertPageValue(page, spec, deadline);
+  if (spec.what === 'js') return assertPageValue(page, spec, deadline, networkLog?.secrets);
   const read = async () => {
     if (spec.what === 'cookie') { const url = /^https?:/i.test(page.url()) ? page.url() : null; const all = url ? await context.cookies(url) : await context.cookies(); return all.find(c => c.name === spec.name)?.value ?? null; }
     if (spec.what === 'tabs') return String((Array.isArray(tabs) ? tabs : context.pages()).filter(p => !p.isClosed()).length);

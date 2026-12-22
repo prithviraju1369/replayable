@@ -327,18 +327,20 @@ test('opened again in a group of tests: what the test before kept for a tab does
 const SCRIPTS = `<!doctype html><title>Shop</title><div id="basket">x</div><button id="buy" onclick="setTimeout(()=>dataLayer.push({event:'purchase',value:49.9}),300)">Buy</button><script>
 window.digitalData={page:{name:'home',tags:['a','b'],none:null,blank:'',list:[]},user:{loggedIn:true}};window["my-app"]={version:'2.4.1'};
 window.dataLayer=[{event:'page_view'},{event:'click',id:7}];(function(){dataLayer.push(arguments)})('event','add_to_cart');
-window.ring={};ring.self=ring;Object.defineProperty(window,'cross',{get(){throw new Error('no')}});window.track=function(){};window.ran=0;</script>`;
+window.ring={};ring.self=ring;Object.defineProperty(window,'cross',{get(){throw new Error('no')}});window.track=function(){};window.ran=0;localStorage.setItem('session','S3SSION-abc');document.cookie='sid=C00KIE-xyz';window.app={store:localStorage,user:{name:'Ada',authToken:'T0KEN-123'}};</script>`;
 test('a JavaScript value of the page: there or not, what it holds, any entry of a list', async () => {
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(SCRIPTS); }); await new Promise(r => srv.listen(0, r));
   const at = go(`http://localhost:${srv.address().port}/`), js = (name, op, value) => holds('js', name, op, value);
   try {
     const yes = await run([at, js('digitalData', 'exists'), js('window.digitalData.page.name', 'equals', 'home'), js('digitalData["page"].tags[1]', 'equals', 'b'), js('digitalData.page.tags.0', 'equals', 'a'), js(' digitalData.user.loggedIn ', 'equals', 'true'), js('window["my-app"].version', 'matches', '^2\\.'),
       js('dataLayer.length', 'gte', '3'), js('digitalData.page', 'contains', '"name":"home"'), js('digitalData.page.none', 'exists'), js('digitalData.page.none', 'empty'), js('digitalData.page.blank', 'empty'), js('digitalData.page.list', 'empty'), js('digitalData.page.tags', 'notEmpty'), js('track', 'exists'), js('ring', 'exists'),
-      js('nothing', 'notExists'), js('digitalData.cart.total', 'notExists'), js('basket', 'notExists'), js('cross', 'notExists'),
+      js('localStorage.session', 'equals', 'S3SSION-abc'), js('document.cookie', 'contains', 'sid='), js('nothing', 'notExists'), js('digitalData.cart.total', 'notExists'), js('basket', 'notExists'), js('cross', 'notExists'),
       js('dataLayer[*].event', 'equals', 'click'), js('dataLayer[*].event', 'notEquals', 'purchase'), js('dataLayer[*][1]', 'equals', 'add_to_cart'), js('dataLayer[*].nope', 'notExists'), js('dataLayer[*].nope', 'notEquals', 'x'), js('digitalData.page.list[*].x', 'notEquals', 'x'),
       step('click', '#buy'), js('dataLayer[*].event', 'equals', 'purchase'), js('dataLayer[*].value', 'numEquals', '49.90')]);
     assert.deepEqual(yes.failed, []);
-    const no = async (s, said) => { const r = await run([at, { ...s, code: { waitMs: 300 } }]); assert.equal(r.failed.length, 1, s.value); assert.match(r.failed[0], said); };
+    const private_ = /S3SSION|C00KIE|T0KEN/, told = (r) => JSON.stringify(r.results.map(x => ({ ...x, visualComparison: { ...x.visualComparison, expected: null } })));
+    assert.doesNotMatch(told(yes), private_);
+    const no = async (s, said) => { const r = await run([at, { ...s, code: { waitMs: 300 } }]); assert.equal(r.failed.length, 1, s.value); assert.match(r.failed[0], said); assert.doesNotMatch(told(r), private_); };
     await Promise.all([
       no(js('digitalData.page.name', 'equals', 'cart'), /“digitalData\.page\.name” in the page’s JavaScript should be “cart” \(the page has “home”\)/),
       no(js('digitalData.page.nme', 'exists'), /should be there \(“digitalData\.page” is there, it has no “nme”, did you mean “name”\?\)/),
@@ -347,6 +349,9 @@ test('a JavaScript value of the page: there or not, what it holds, any entry of 
       no(js('dataLayer[*].event', 'equals', 'purchase'), /One of “dataLayer\[\*\]\.event” .* \(the page has “page_view”, “click”\)/),
       no(js('dataLayer[*].event', 'notEquals', 'click'), /should not be “click”/), no(js('dataLayer[*].nope', 'exists'), /no entry of the list has it/), no(js('digitalData[*].x', 'exists'), /it is not a list/),
       no(js('digitalData', 'notExists'), /it is there/),
+      no(js('app.user', 'contains', 'Bob'), /the page has “\{"name":"Ada","authToken":"«redacted»"\}”/),
+      // A cookie, a stored value, a token: compared, never said, whichever way it is reached.
+      ...['localStorage.session', 'window.self.localStorage.session', 'frames.localStorage', 'app.store.session', 'app', 'document.cookie', 'window.self.document.cookie', 'app.user.authToken', 'window.self.__netCapture'].map(n => no(js(n, 'equals', 'x'), /\(the page has a value that is not shown: it may be a sign-in\)$/)),
       ...['ran=1', 'track()', 'a b', '.x', '[0]', 'x..y', 'x[y]', '`x`', 'a;b', ''].map(n => no(js(n, 'exists'), /is not the name of a JavaScript value/)),
     ]);
   } finally { srv.close(); }
