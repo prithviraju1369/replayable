@@ -335,7 +335,8 @@ function readPageValue(parts) {
   const say = (v) => {
     if (v === null) return { text: 'null', none: true };
     if (typeof v === 'function') return { text: '[function]', none: false };
-    if (typeof v !== 'object') return { text: String(v).slice(0, LONG), none: v === '' };
+    // A long text that is an object written as text is cut like one.
+    if (typeof v !== 'object') { const s = String(v); return { text: s.slice(0, LONG), cut: s.length > LONG && /^\s*[[{]/.test(s), none: v === '' }; }
     let t; try { t = JSON.stringify(v, function (k, x) { if (x !== null && typeof x === 'object' && stored(x)) kept = true; return x; }); } catch { /* it holds itself, or an element of the page */ }
     if (typeof t !== 'string') t = Object.prototype.toString.call(v);
     return { text: t.slice(0, LONG), cut: t.length > LONG, none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
@@ -389,13 +390,16 @@ function judgePageValue(parts, { found, lost }, spec) {
 // An object too long to read whole is not said either: what a field in it belongs to is not known.
 const NOT_SAID = 'a value that is not shown: it may be a sign-in';
 const nameOf = (raw) => { try { return decodeURIComponent(raw); } catch { return raw; } };
+// Named like a password or a token, or a session's own name. `code` counts in an address only (a sign-in's
+// answer): elsewhere it is a product's or an error's.
+const privateName = (n) => isSensitiveField(n) || /^(sig|signature|session_?(id|key)|sid)$/i.test(n);
 // A text inside it may be an address with a token in it, or an object written as text.
 const cleanText = (t, deep = 0) => {
   if (deep < 4 && /^\s*[[{]/.test(t)) { try { return JSON.stringify(cleanAll(JSON.parse(redactBodyText(t)), deep + 1)); } catch { /* it only looks like one */ } }
-  return redactBodyText(t).replace(/([?&#;])([^=&#;?\s"]{1,200})=([^&#;\s"]+)/g, (m, sep, name) => (isSensitiveField(nameOf(name)) || /^(code|sig|signature|session_?id|sid)$/i.test(name) ? `${sep}${name}=${REDACTED_VALUE}` : m));
+  return redactBodyText(t).replace(/(^|[?&#;]\s*)([^=&#;?\s"]{1,200})=([^&#;\s"]+)/g, (m, sep, name) => (privateName(nameOf(name)) || (sep && /^code$/i.test(name)) ? `${sep}${name}=${REDACTED_VALUE}` : m));
 };
-const cleanAll = (v, deep) => (typeof v === 'string' ? cleanText(v, deep) : Array.isArray(v) ? v.map(x => cleanAll(x, deep)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanAll(x, deep)])) : v);
-const sayable = ({ text: t, cut }, parts, kept, secrets) => (kept || cut || parts.some(p => typeof p === 'string' && isSensitiveField(p)) ? null : clipText(redactKnownValues(cleanText(t), secrets), 120));
+const cleanAll = (v, deep) => (typeof v === 'string' ? cleanText(v, deep) : Array.isArray(v) ? v.map(x => cleanAll(x, deep)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, privateName(k) && x !== null && x !== '' && typeof x !== 'boolean' ? REDACTED_VALUE : cleanAll(x, deep)])) : v);
+const sayable = ({ text: t, cut }, parts, kept, secrets) => (kept || cut || parts.some(p => typeof p === 'string' && privateName(p)) ? null : clipText(redactKnownValues(cleanText(t), secrets), 120));
 async function assertPageValue(page, spec, deadline, secrets = []) {
   const parts = pageValueParts(spec.name);
   if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);

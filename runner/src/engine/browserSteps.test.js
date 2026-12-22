@@ -327,7 +327,7 @@ test('opened again in a group of tests: what the test before kept for a tab does
 const SCRIPTS = `<!doctype html><title>Shop</title><div id="basket">x</div><button id="buy" onclick="setTimeout(()=>dataLayer.push({event:'purchase',value:49.9}),300)">Buy</button><script>
 window.digitalData={page:{name:'home',tags:['a','b'],none:null,blank:'',list:[]},user:{loggedIn:true}};window["my-app"]={version:'2.4.1'};
 window.dataLayer=[{event:'page_view'},{event:'click',id:7}];(function(){dataLayer.push(arguments)})('event','add_to_cart');
-window.ring={};ring.self=ring;Object.defineProperty(window,'cross',{get(){throw new Error('no')}});window.track=function(){};window.ran=0;localStorage.setItem('session','S3SSION-abc');document.cookie='sid=C00KIE-xyz';window.visit={back:'https://x.test/b#code=T0KEN-789',url:'https://x.test/a?page=2&access_token=T0KEN-456#code=T0KEN-789',raw:'{"n":1,"password":"T0KEN-321"}'};window.long={auth:{tokens:{a:'T0KEN-654'}},fill:'x'.repeat(30000)};window.app={store:localStorage,user:{name:'Ada',authToken:'T0KEN-123'}};</script>`;
+window.ring={};ring.self=ring;Object.defineProperty(window,'cross',{get(){throw new Error('no')}});window.track=function(){};window.ran=0;localStorage.setItem('session','S3SSION-abc');document.cookie='sid=C00KIE-xyz';window.visit={back:'https://x.test/b#code=T0KEN-789',url:'https://x.test/a?page=2&access_token=T0KEN-456#code=T0KEN-789',raw:'{"n":1,"password":"T0KEN-321"}'};window.kept={sessionId:'T0KEN-111',code:'SKU-7',jar:'sid=T0KEN-222; theme=dark'};window.longText=JSON.stringify({auth:{tokens:{a:'T0KEN-333'}},fill:'x'.repeat(30000)});window.long={auth:{tokens:{a:'T0KEN-654'}},fill:'x'.repeat(30000)};window.app={store:localStorage,user:{name:'Ada',authToken:'T0KEN-123'}};</script>`;
 test('a JavaScript value of the page: there or not, what it holds, any entry of a list', async () => {
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(SCRIPTS); }); await new Promise(r => srv.listen(0, r));
   const at = go(`http://localhost:${srv.address().port}/`), js = (name, op, value) => holds('js', name, op, value);
@@ -352,8 +352,9 @@ test('a JavaScript value of the page: there or not, what it holds, any entry of 
       no(js('app.user', 'contains', 'Bob'), /the page has “\{"name":"Ada","authToken":"«redacted»"\}”/),
       no(js('visit.url', 'equals', 'x'), /\(the page has “https:\/\/x\.test\/a\?page=2&access_token=«redacted»”\)/), no(js('visit.back', 'equals', 'x'), /“https:\/\/x\.test\/b#code=«redacted»”/),
       no(js('visit', 'equals', 'x'), /page=2&access_token=«redacted»/), no(js('visit.raw', 'equals', 'x'), /“\{"n":1,"password":"«redacted»"\}”/), no(js('long', 'equals', 'x'), /a value too long to show/),
+      no(js('kept', 'equals', 'x'), /“\{"sessionId":"«redacted»","code":"SKU-7","jar":"sid=«redacted»; theme=dark"\}”/), no(js('kept.code', 'equals', 'x'), /“SKU-7”/), no(js('longText', 'equals', 'x'), /a value too long to show/),
       // A cookie, a stored value, a token: compared, never said, whichever way it is reached.
-      ...['localStorage.session', 'window.self.localStorage.session', 'frames.localStorage', 'app.store.session', 'app', 'document.cookie', 'window.self.document.cookie', 'app.user.authToken', 'window.self.__netCapture'].map(n => no(js(n, 'equals', 'x'), /\(the page has a value that is not shown: it may be a sign-in\)$/)),
+      ...['localStorage.session', 'window.self.localStorage.session', 'frames.localStorage', 'app.store.session', 'app', 'document.cookie', 'window.self.document.cookie', 'app.user.authToken', 'kept.sessionId', 'window.self.__netCapture'].map(n => no(js(n, 'equals', 'x'), /\(the page has a value that is not shown: it may be a sign-in\)$/)),
       ...['ran=1', 'track()', 'a b', '.x', '[0]', 'x..y', 'x[y]', '`x`', 'a;b', ''].map(n => no(js(n, 'exists'), /is not the name of a JavaScript value/)),
     ]);
   } finally { srv.close(); }
