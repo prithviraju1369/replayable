@@ -350,9 +350,9 @@ test('a JavaScript value of the page: there or not, what it holds, any entry of 
       no(js('dataLayer[*].event', 'notEquals', 'click'), /should not be “click”/), no(js('dataLayer[*].nope', 'exists'), /no entry of the list has it/), no(js('digitalData[*].x', 'exists'), /it is not a list/),
       no(js('digitalData', 'notExists'), /it is there/),
       no(js('app.user', 'contains', 'Bob'), /the page has “\{"name":"Ada","authToken":"«redacted»"\}”/),
-      no(js('visit.url', 'equals', 'x'), /\(the page has “https:\/\/x\.test\/a\?page=2&access_token=«redacted»”\)/), no(js('visit.back', 'equals', 'x'), /“https:\/\/x\.test\/b#code=«redacted»”/),
-      no(js('visit', 'equals', 'x'), /page=2&access_token=«redacted»/), no(js('visit.raw', 'equals', 'x'), /“\{"n":1,"password":"«redacted»"\}”/), no(js('long', 'equals', 'x'), /a value too long to show/),
-      no(js('kept', 'equals', 'x'), /“\{"sessionId":"«redacted»","code":"SKU-7","jar":"sid=«redacted»; theme=dark"\}”/), no(js('kept.code', 'equals', 'x'), /“SKU-7”/), no(js('longText', 'equals', 'x'), /a value too long to show/),
+      no(js('visit.url', 'equals', 'x'), /\(the page has “«redacted»”\)/), no(js('visit.back', 'equals', 'x'), /“«redacted»”/),
+      no(js('visit', 'equals', 'x'), /"url":"«redacted»"/), no(js('visit.raw', 'equals', 'x'), /“\{"n":1,"password":"«redacted»"\}”/), no(js('long', 'equals', 'x'), /a value too long to show/),
+      no(js('kept', 'equals', 'x'), /“\{"sessionId":"«redacted»","code":"SKU-7","jar":"«redacted»"\}”/), no(js('kept.code', 'equals', 'x'), /“SKU-7”/), no(js('longText', 'equals', 'x'), /a value too long to show/),
       ...Array.from({ length: 13 }, (_, i) => no(js(`addr[${i}]`, 'equals', 'x'), /«redacted»/)), no(js('addr[13]', 'equals', 'x'), /“https:\/\/x\.test\/shoes\?size=42&color=red”/), ...[14, 15].map(i => no(js(`addr[${i}]`, 'equals', 'x'), /the page has “\?a=/)), no(js('addr', 'equals', 'x'), /the page has/),
       // A cookie, a stored value, a token: compared, never said, whichever way it is reached.
       ...['localStorage.session', 'window.self.localStorage.session', 'frames.localStorage', 'app.store.session', 'app', 'document.cookie', 'window.self.document.cookie', 'app.user.authToken', 'kept.sessionId', 'window.self.__netCapture'].map(n => no(js(n, 'equals', 'x'), /\(the page has a value that is not shown: it may be a sign-in\)$/)),

@@ -13,7 +13,7 @@
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
 import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
-import { isSensitiveField, redactBodyText, redactKnownValues, REDACTED_VALUE } from './bodyRedaction.js';
+import { isSensitiveField, redactKnownValues, REDACTED_VALUE } from './bodyRedaction.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
 import { notOpenable } from './openableAddress.js';
@@ -393,25 +393,23 @@ const nameOf = (raw) => { try { return decodeURIComponent(raw); } catch { return
 // Named like a password or a token, or a session's own name. `code` counts in an address only (a sign-in's
 // answer): elsewhere it is a product's or an error's.
 const privateName = (n) => isSensitiveField(n) || /^(sig|signature|session_?(id|key)|sid)$/i.test(n);
-// A private name with = or : after it, wherever it stands: in an address, in an address inside an address, in a
-// cookie's text, in a sentence. What follows it goes. `code` counts in an address only. A text with an equals
-// sign written as %3D (once or more often encoded) is not looked into, it is left out whole.
-function cleanPairs(t) {
-  if (/%(?:25)*3d/i.test(t)) return REDACTED_VALUE;
-  const pair = /([?&#]?)([\w.%[\]-]{1,200})["']?\s*[=:]\s*["']?/g, value = /[^&#;,\s"']*/y;
-  let out = '', from = 0;
-  for (let m; (m = pair.exec(t));) {
-    const last = nameOf(m[2]).replace(/\]$/, '').split(/[.[]/).pop();
-    if (!privateName(last) && !(m[1] && /^code$/i.test(last))) continue;   // the next name may stand in its value
-    const at = value.lastIndex = pair.lastIndex, v = value.exec(t)[0];
-    if (v) { out += t.slice(from, at) + REDACTED_VALUE; from = pair.lastIndex = at + v.length; }
+// Does a text hold what may be a sign-in: a private name and a = or : somewhere after it (an address, a cookie's
+// text, a sentence), `code` in an address, a parameter written with %3D, a token by its look? Then the
+// WHOLE text is left out. Nothing is cut out of it: where a secret ends cannot be known.
+const holdsPrivate = (t) => {
+  if (/%(?:25)*3d/i.test(t) || /[?&#]code=/i.test(t) || /\beyJ[\w-]{8}/.test(t) || /\b(?:Bearer|Basic|Digest)\s+\S/i.test(t)) return true;
+  const end = Math.max(t.lastIndexOf('='), t.lastIndexOf(':'));
+  for (const { 0: name, index } of t.matchAll(/[\w.%[\]-]{1,400}/g)) {
+    if (index > end) return false;
+    const n = nameOf(name);
+    if (privateName(n) || n.split(/[^\w-]+/).some(part => part && privateName(part))) return true;
   }
-  return out + t.slice(from);
-}
-// A text inside it may be an address with a token in it, or an object written as text.
+  return false;
+};
+// A text may be an object written as text: then each text in it is looked at by itself.
 const cleanText = (t, deep = 0) => {
-  if (deep < 4 && /^\s*[[{]/.test(t)) { try { return JSON.stringify(cleanAll(JSON.parse(redactBodyText(t)), deep + 1)); } catch { /* it only looks like one */ } }
-  return cleanPairs(redactBodyText(t)).replace(/\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g, REDACTED_VALUE).replace(/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, `$1 ${REDACTED_VALUE}`);
+  if (deep < 4 && /^\s*[[{]/.test(t)) { try { return JSON.stringify(cleanAll(JSON.parse(t), deep + 1)); } catch { /* it only looks like one */ } }
+  return holdsPrivate(t) ? REDACTED_VALUE : t;
 };
 const cleanAll = (v, deep) => (typeof v === 'string' ? cleanText(v, deep) : Array.isArray(v) ? v.map(x => cleanAll(x, deep)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, privateName(k) && x !== null && x !== '' && typeof x !== 'boolean' ? REDACTED_VALUE : cleanAll(x, deep)])) : v);
 const sayable = ({ text: t, cut }, parts, kept, secrets) => (kept || cut || parts.some(p => typeof p === 'string' && privateName(p)) ? null : clipText(redactKnownValues(cleanText(t), secrets), 120));
