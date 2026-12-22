@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, RECORDER_8, RECORDER_9, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
+import { sanitizeCode, codeForReader, usesCode, browserNeeds, browserRefusal, recorderNeeds, recorderOf, RECORDER_5, RECORDER_8, RECORDER_9, RECORDER_10, cleanLearned, kindOfSelector, withWhich } from './stepCode.js';
 import { compileSteps, habitsOf } from './compile.js';
 import { sanitizeFrameChain } from '../frameChain.js';
 import { neededApp } from '../stepVersions.js';
@@ -232,4 +232,14 @@ test('a run in the person\'s own browser: "is it on the page at all" from record
   assert.equal(recorderNeeds(gone), RECORDER_9);
   assert.equal(browserRefusal([gone], { recorder: '1.0.44' }), null);
   assert.ok(browserRefusal([gone], { recorder: '1.0.43' }));
+});
+
+test('a run in the person\'s own browser: a tag in the page\'s code from recorder 1.0.47, whatever the match', () => {
+  for (const op of ['contains', 'notEquals', 'notMatches', 'absent']) {
+    const tag = { action_type: 'assert-page', value: JSON.stringify({ what: 'tag', tag: 'script', read: 'src', op, value: 'a.js' }) };
+    assert.equal(browserNeeds(tag), null, op);
+    assert.equal(recorderNeeds(tag), RECORDER_10);
+    assert.equal(browserRefusal([tag], { recorder: '1.0.47' }), null);
+    assert.equal(browserRefusal([tag], { recorder: '1.0.46' })?.needs, '1.0.47');
+  }
 });

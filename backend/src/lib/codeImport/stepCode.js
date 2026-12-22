@@ -4,7 +4,7 @@
 import { locatorProblems, locatorCode, locatorWords } from './format.js';
 import { fingerprint } from './compile.js';
 import { written } from './written.js';
-import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere } from '../stepVersions.js';
+import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere, checksTag } from '../stepVersions.js';
 import { placeNames } from '../selectorVariables.js';
 import { rememberedByStep } from '../variables.js';
 
@@ -121,7 +121,7 @@ const PAGE_OPS_NEVER = ['notEquals', 'notMatches', 'empty', 'notEmpty'];
 function pageRuleNever(type, action) {
   if (type !== 'assert-page') return false;
   const spec = parsed(action?.value);
-  return isObject(spec) && (!!spec.part || PAGE_OPS_NEVER.includes(spec.op));
+  return isObject(spec) && spec.what !== 'tag' && (!!spec.part || PAGE_OPS_NEVER.includes(spec.op));
 }
 const isWindowSize = (action) => /"windowSize"/.test(String(action?.value)) && parsed(action.value)?.do === 'windowSize';
 export function browserNeeds(action) {
@@ -170,11 +170,14 @@ export const RECORDER_7 = '1.0.34';
 export const RECORDER_8 = '1.0.40';
 // On the page at all, shown or hidden, or not (stepVersions.js checksThere): an older replay does not know the words.
 export const RECORDER_9 = '1.0.44';
+// A tag in the page's code (stepVersions.js checksTag).
+export const RECORDER_10 = '1.0.47';
 const laterInPlace = (a, remembered) => [...placeNames(a)].some(n => remembered.has(n));
 export function recorderNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The newest first: the sentence names the recorder that can do the whole step.
   if (turnedOff(action)) return RECORDER_6;
+  if (checksTag(action)) return RECORDER_10;
   if (checksThere(action)) return RECORDER_9;
   if (type === 'browser' && isWindowSize(action)) return RECORDER_8;
   if (type === 'visual-check' && Array.isArray((action?.visual_check_data ?? action?.visualCheckData)?.parts)) return RECORDER_8;
@@ -222,11 +225,13 @@ function neverSays(action) {
   // A rule a person chose on the test page.
   if (type === 'assert-page') {
     const spec = parsed(action.value) || {}, what = PAGE_PART[spec.what] || 'address';
-    if (spec.part) return 'checks one part of the page’s address';
-    if (spec.op === 'notEquals') return `checks that the page’s ${what} is not a given one`;
-    if (spec.op === 'notMatches') return `checks that the page’s ${what} does not match a pattern`;
-    if (spec.op === 'empty') return `checks that the page’s ${what} is empty`;
-    if (spec.op === 'notEmpty') return `checks that the page’s ${what} is not empty`;
+    if (spec.what !== 'tag') {
+      if (spec.part) return 'checks one part of the page’s address';
+      if (spec.op === 'notEquals') return `checks that the page’s ${what} is not a given one`;
+      if (spec.op === 'notMatches') return `checks that the page’s ${what} does not match a pattern`;
+      if (spec.op === 'empty') return `checks that the page’s ${what} is empty`;
+      if (spec.op === 'notEmpty') return `checks that the page’s ${what} is not empty`;
+    }
   }
   if (type === 'api-call' || type === 'assert-network-request') return 'checks that something in an answer is there, also when it holds nothing';
   // What is left without `code` on the step is a check whose own rules say "the code's way" (counted

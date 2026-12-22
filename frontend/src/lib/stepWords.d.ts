@@ -37,8 +37,9 @@ export function saidRule<T extends ElementRule>(rule: T, says: string): T & { sa
 export function compareWords(op: string | null | undefined, expected?: unknown): string;
 export function valueConditionWords(spec?: { left?: string; op?: string; value?: string; name?: string } | null): string;
 export function colourWords(value: unknown): string;
-export interface PageSpec { what?: 'address' | 'title' | 'text'; part?: string; op?: string; value?: string; matchCase?: boolean; like?: string }
-export function pageSentence(spec?: PageSpec | null): string;
+export interface PageSpec { what?: 'address' | 'title' | 'text' | 'tag'; tag?: string; which?: string; read?: string; part?: string; op?: string; value?: string; matchCase?: boolean; like?: string }
+export function pageSentence(spec?: PageSpec | null, options?: { the?: boolean }): string;
+export function tagSentence(spec?: PageSpec | null): string;
 export interface ListRule { kind: 'sorted' | 'every' | 'none' | 'some' | 'unique' | 'count' | 'row' | 'sequence' | 'exact' | 'same' | 'sum' | 'total' | 'pair'; by?: 'text' | 'number' | 'date' | 'code'; direction?: 'asc' | 'desc'; op?: string; value?: string | number; dateOrder?: 'mdy' | 'dmy'; where?: { selector?: string; label?: string; op?: string; value?: string }; step?: number; values?: string[]; which?: 'first' | 'last' | number; a?: number; b?: number; like?: string; matchCase?: boolean }
 export interface ListSpec { target?: string; each?: { label?: string; locators?: string[]; from?: 'text' | 'value' }[]; sample?: string[]; items?: { selector: string; code?: unknown }; read?: { attribute?: string; resolved?: boolean; content?: boolean } | null; part?: { selector: string; label?: string } | null; rules?: ListRule[]; pages?: { next: string[]; max?: number } | null; timeoutMs?: number }
 export function listRuleWords(rule?: ListRule, partLabel?: string | null, each?: { label?: string }[] | null): string;

@@ -2,6 +2,7 @@
 // the model is shown, what is kept of its answer). services/runAiService.js does the rest.
 import crypto from 'node:crypto';
 import { partyOf, testedSites, siteOf, couldAffectPage } from './requestParty.js';
+import { pageSentence } from './runPage/stepWords.js';
 
 export const AI_DEFAULTS = ['off', 'failures', 'all'];
 export const SESSION_SETTINGS = ['on', 'off'];
@@ -46,7 +47,7 @@ export const targetOf = (r) => {
   // "Element has…": the element and its rules, the way the dashboard words them.
   if (t === 'assert-element-has') { try { const spec = typeof r.value === 'string' ? JSON.parse(r.value) : r.value; return oneLine(`${spec?.target || 'element'}: ${(spec?.rules || []).map(x => x.kind === 'class' ? `${x.present === false ? 'no ' : ''}class ${x.name}` : x.kind === 'attribute' ? `${x.name} ${x.op}${x.value != null ? ` ${x.value}` : ''}` : x.kind === 'count' ? `${x.op} ${x.value} of ${x.selector}` : x.kind === 'text' || x.kind === 'value' ? `${x.kind === 'text' ? 'text' : 'current value'} ${x.op}${x.value != null ? ` ${x.value}` : ''}` : x.kind === 'style' ? `${x.name} is ${x.value}` : x.name).join(', ')}`, 160); } catch { return oneLine(r.value, 100); } }
   // "Page address or title" and "Remember a value": what was compared, what was kept.
-  if (t === 'assert-page') { try { const spec = typeof r.value === 'string' ? JSON.parse(r.value) : r.value; return oneLine(`${spec?.what === 'text' ? 'a text on the page' : `page ${spec?.what === 'title' ? 'title' : 'address'}`} ${spec?.op || ''} "${spec?.value ?? ''}"`, 160); } catch { return oneLine(r.value, 100); } }
+  if (t === 'assert-page') { try { const spec = typeof r.value === 'string' ? JSON.parse(r.value) : r.value; if (spec?.what === 'tag') return oneLine(pageSentence(spec), 200); return oneLine(`${spec?.what === 'text' ? 'a text on the page' : `page ${spec?.what === 'title' ? 'title' : 'address'}`} ${spec?.op || ''} "${spec?.value ?? ''}"`, 160); } catch { return oneLine(r.value, 100); } }
   // "List or table…": which list, and its rules in short.
   if (t === 'assert-list') { try { const spec = typeof r.value === 'string' ? JSON.parse(r.value) : r.value; return oneLine(`${spec?.target || 'list'}: ${(spec?.rules || []).map(x => x.kind === 'sorted' ? `sorted ${x.direction === 'desc' ? 'descending' : 'ascending'} as ${x.by || 'text'}` : x.kind === 'unique' ? 'no duplicates' : x.kind === 'count' ? `count ${x.op} ${x.value}` : x.kind === 'row' ? `row where ${x.where?.label || 'a column'} ${x.where?.op || 'equals'} ${x.where?.value ?? ''}: ${x.op}${x.value != null ? ` ${x.value}` : ''}` : `${x.kind} item ${x.op}${x.value != null ? ` ${x.value}` : ''}`).join(', ')}${spec?.pages?.next?.length ? ' (every page)' : ''}`, 200); } catch { return oneLine(r.value, 100); } }
   if (t === 'api-call') { try { const spec = typeof r.value === 'string' ? JSON.parse(r.value) : r.value; return oneLine(`the test calls ${spec?.method || 'GET'} ${spec?.url || ''}${(spec?.checks || []).length ? ` and checks ${(spec.checks).map(c => `${c.field}${c.path ? ` ${c.path}` : c.name ? ` ${c.name}` : ''} ${c.op} ${c.value ?? ''}`).join(', ')}` : ''}${(spec?.remember || []).length ? `; remembers ${(spec.remember).map(x => x.name).join(', ')}` : ''}`, 240); } catch { return 'the test calls an API'; } }

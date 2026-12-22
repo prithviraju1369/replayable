@@ -1,5 +1,5 @@
 // Editors on the test page for two steps whose value is a small JSON spec:
-//   PageCheckEditor   "Page address or title" (`assert-page`): { what, op, value }
+//   PageCheckEditor   "Page address or title" (`assert-page`): { what, op, value }, or a tag of the page (TagCheckFields)
 //   RememberEditor    "Remember a value" (`remember`): { name, from, attribute?, pattern?, target?, timeoutMs? }
 // Both are added in the recorder, where the page is on screen; here they can be changed.
 // The engines read them in runner/src/engine/valueCompare.js and elementFacts.js.
@@ -10,10 +10,16 @@ import { PAGE_CHOICES, TEXT_CHOICES, PART_CHOICES, OPS_WITHOUT_EXPECTED } from '
 import { isGeneratedName } from '../lib/generatedValues';
 import type { PageSpec, RememberSpec } from '../lib/stepWords.js';
 import { SaveStep } from './SaveStep';
+import { TagCheckEditor } from './TagCheckFields';
+import type { TagSpec } from '../lib/tagCheck';
 
 const parse = <T,>(value: string | null): T => { try { return (JSON.parse(value || '{}') || {}) as T; } catch { return {} as T; } };
 
-export function PageCheckEditor({ value, onSave, variables = [] }: { value: string | null; onSave: (value: string) => void; variables?: string[] }) {
+export function PageCheckEditor(props: { value: string | null; onSave: (value: string) => void; variables?: string[] }) {
+  const spec = parse<PageSpec>(props.value);
+  return spec.what === 'tag' ? <TagCheckEditor {...props} value={spec as TagSpec} /> : <AddressOrTextEditor {...props} />;
+}
+function AddressOrTextEditor({ value, onSave, variables = [] }: { value: string | null; onSave: (value: string) => void; variables?: string[] }) {
   const parsed = parse<PageSpec>(value);
   type What = 'address' | 'title' | 'text';
   const whatOf = (w: unknown): What => (w === 'title' || w === 'text' ? w : 'address');

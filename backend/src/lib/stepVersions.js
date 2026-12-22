@@ -304,6 +304,17 @@ export function checksThere(a) {
   return type === 'assert-page' ? s?.what === 'text' && THERE.has(s.op) : Array.isArray(s?.rules) && s.rules.some(r => r?.kind === 'state' && THERE.has(r.name));
 }
 
+// 1.1.53: a tag in the page's code (`assert-page` { what: 'tag' }, runner valueCompare.js), also as one check of
+// an "Either … or …". 1.1.52 says it does not know what the check is about, and fails the step.
+export const TAG_APP = '1.1.53';
+export function checksTag(a) {
+  const type = a?.action_type ?? a?.actionType;
+  if (type !== 'assert-page' && type !== 'assert-any') return false;
+  let s;
+  try { s = typeof a.value === 'string' ? JSON.parse(a.value) : a.value; } catch { return false; }
+  return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(checksTag) : s?.what === 'tag';
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -340,6 +351,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (!turnedOff(a) && reopensBrowser(a)) take(REOPEN_APP);
     if (!turnedOff(a) && looksAtPageValue(a)) take(PAGE_VALUE_APP);
     if (!turnedOff(a) && checksThere(a)) take(THERE_APP);
+    if (!turnedOff(a) && checksTag(a)) take(TAG_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

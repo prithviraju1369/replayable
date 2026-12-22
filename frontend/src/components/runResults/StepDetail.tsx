@@ -119,7 +119,7 @@ export function StepDetail({
   const refusedKeys = useMemo(() => new Set(refusedHere.map(c => `${c.method} ${c.address}`)), [refusedHere]);
   const isNetworkCheck = r.visual_comparison?.kind === 'network';
   // What the page had: the text of a "validate" check, the address or title of a page check.
-  const actual = r.visual_comparison?.actualText ?? (r.visual_comparison?.kind === 'page' && !['present', 'absent'].includes(String(r.visual_comparison.op)) ? r.visual_comparison.actual : undefined);
+  const actual = r.visual_comparison?.actualText ?? (r.visual_comparison?.kind === 'page' && !['present', 'absent'].includes(String(r.visual_comparison.op)) && !(r.visual_comparison.what === 'tag' && !r.visual_comparison.actual) ? r.visual_comparison.actual : undefined);
   // A step that failed on another page than it was recorded on: the likeliest reason, said in words.
   const elsewhere = !wentWrong && onAnotherPage(r);
   const blockedHere = blocked && blocked.atStep === r.sequence ? blocked : null;

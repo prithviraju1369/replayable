@@ -14,6 +14,8 @@ import { ValueTerms } from './ValueTerms';
 import { COMPARE_IT_OPS, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
 import { BrowserStepFields, browserStepProblem, startSpec, type Spec as BrowserSpec } from './BrowserStepEditor';
 import { RequestPicker } from './RequestPicker';
+import { TagCheckFields } from './TagCheckFields';
+import { TAG_KINDS, savedTag, startTag, tagProblem, type TagSpec } from '../lib/tagCheck';
 import { beforeFirstPage } from '../lib/firstPage';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
@@ -72,7 +74,7 @@ const exampleOf = (t: ActionType) => ACTION_TYPES.find(x => x.value === t)?.exam
 
 // "Check something on the page": what must be true, in the words of the recorder's check card. Each
 // becomes a step the recorder itself saves (lib/stepWords.js says how it reads), never a kind of its own.
-type CheckKind = 'says' | 'notSays' | 'textThere' | 'textGone' | 'address' | 'title' | 'thing';
+type CheckKind = 'says' | 'notSays' | 'textThere' | 'textGone' | 'address' | 'title' | 'thing' | 'tag';
 const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder: string; missing: string }[] = [
   { value: 'says', label: 'The page says…', field: 'The words the page should show', placeholder: 'Thank you for your order!', missing: 'Write the words the page should show' },
   { value: 'notSays', label: 'The page does not say…', field: 'The words the page should not show', placeholder: 'Something went wrong', missing: 'Write the words the page should not show' },
@@ -81,6 +83,7 @@ const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder
   { value: 'address', label: 'The page address contains…', field: 'A part of the page address', placeholder: '/cart', missing: 'Write a part of the page address, such as /cart' },
   { value: 'title', label: 'The page title is…', field: 'The page title (the name on the browser tab)', placeholder: 'Your cart', missing: 'Write the page title, as the browser tab shows it' },
   { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
+  { value: 'tag', label: 'A tag in the page’s code (script, meta…)', field: '', placeholder: '', missing: '' },
 ];
 type ThingRule = 'shown' | 'notShown' | 'hidden' | 'present' | 'absent' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute';
 // How the thing is found: by its words, as an element a step of this test already finds, or by a locator.
@@ -110,6 +113,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   // "Check something on the page"
   const [checkKind, setCheckKind] = useState<CheckKind>(checkOf ? 'thing' : 'says');
   const [checkText, setCheckText] = useState('');
+  const [tagSpec, setTagSpec] = useState<TagSpec>(() => startTag(TAG_KINDS[0]));
   const [thingWords, setThingWords] = useState('');
   const [thingRule, setThingRule] = useState<ThingRule>(checkOf ? 'class' : 'shown');
   const [thingValue, setThingValue] = useState('');
@@ -187,6 +191,10 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
 
   // The check as the step it becomes; `problem` when a field is still empty.
   function checkStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
+    if (checkKind === 'tag') {
+      const problem = tagProblem(tagSpec);
+      return problem ? { problem } : { action: { actionType: 'assert-page', value: JSON.stringify(savedTag(tagSpec)) } };
+    }
     if (checkKind === 'thing') {
       const words = thingWords.replace(/\s+/g, ' ').trim(), value = thingValue.trim();
       const step = thingBy === 'step' ? actions.find(a => a.id === thingStep) : null;
@@ -430,7 +438,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                   {CHECK_KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
                 </Select>
               </div>
-              {checkKind !== 'thing' && (() => { const k = CHECK_KINDS.find(x => x.value === checkKind)!; return (
+              {checkKind === 'tag' && <TagCheckFields spec={tagSpec} onChange={setTagSpec} />}
+              {checkKind !== 'thing' && checkKind !== 'tag' && (() => { const k = CHECK_KINDS.find(x => x.value === checkKind)!; return (
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">{k.field}</label>
                   <input value={checkText} placeholder={k.placeholder} aria-label={k.field} onChange={e => setCheckText(e.target.value)}
@@ -522,7 +531,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 </>
               )}
               {checkMade && <p className="text-xs text-muted" data-testid="check-reads">The step reads: <span className="text-ink">{plainStep({ action_type: checkMade.actionType, value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
-              <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>
+              {checkKind !== 'tag' && <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>}
             </div>
           )}
 

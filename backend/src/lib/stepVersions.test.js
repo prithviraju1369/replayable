@@ -209,3 +209,13 @@ test('is it on the page at all, shown or hidden, or not: only the desktop app 1.
   assert.ok(problemOfStep({ action_type: 'assert-page', value: JSON.stringify({ what: 'title', op: 'absent', value: 'x' }) }));
   assert.match(problemOfStep({ ...thing('absent'), value: JSON.stringify({ rules: [{ kind: 'state', name: 'absent' }, { kind: 'text', op: 'equals', value: 'x' }] }) }), /cannot check anything else/);
 });
+
+test('a tag in the page’s code: only the desktop app 1.1.53 knows it', async () => {
+  const { neededApp, TAG_APP, checksTag } = await import('./stepVersions.js');
+  const tag = (s) => ({ action_type: 'assert-page', value: JSON.stringify({ what: 'tag', tag: 'script', read: 'src', op: 'contains', value: 'a.js', ...s }) });
+  assert.equal(TAG_APP, '1.1.53');
+  assert.equal(neededApp([tag()]), '1.1.53'); assert.equal(neededApp([tag({ op: 'notEquals' })]), '1.1.53');
+  assert.equal(neededApp([{ ...tag(), turned_off: true }]), '1.1.41');
+  assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [tag(), { action_type: 'assert-text-visible', value: 'x' }] }) }]), '1.1.53');
+  assert.equal(checksTag({ action_type: 'assert-page', value: '{"what":"title","op":"equals","value":"tag"}' }), false);
+});

@@ -41,6 +41,7 @@ node reopen-browser.mjs       # "Close the browser and open it again" added on t
 node page-value.mjs           # "Check analytics data (dataLayer) or another JavaScript value" added on the test's page: digitalData, an entry that comes into dataLayer, a wrong value and a wrong name (own page on :8986)
 node there.mjs                # a text or an element is on the page (shown or hidden), or not at all: a check changed on the test's page and Add step, then a page that only hides it (own page on :8992)
 node browser-data.mjs         # a run in this browser with the environment and row of data chosen, in the run window and the recorder's popup; a step turned off asks for no data. Needs QA_EXTENSION_DIST: a build with QA_BACKEND_URL=http://localhost:5001 (own pages on :8994 and :8995)
+node tags.mjs                # a tag in the page's code: scripts, meta, link, iframe, language, added and changed in the dashboard; true and false pages; hosted and in this browser. QA_EXTENSION_DIST as above (own page on :8973)
 node record-echo.mjs         # a page and a chat frame that log an error for every message they hear, in a new tab: recording, going back and forth and a run in this browser stay quick, nothing is lost. QA_EXTENSION_DIST as above (own page on :8971)
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942

@@ -88,7 +88,7 @@ export function stepExpectation(r) {
     }
     case 'assert-element-has': { try { const s = elementHasSentence(JSON.parse(r.value || '{}'), { all: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'What is checked is true'; } }
     case 'assert-url-contains': return `The page address contains "${r.value || ''}"`;
-    case 'assert-page': { try { const spec = JSON.parse(r.value || '{}'); const s = pageSentence(spec); return spec.what === 'text' ? s.charAt(0).toUpperCase() + s.slice(1) : `The ${s}`; } catch { return 'The page is as expected'; } }
+    case 'assert-page': { try { const spec = JSON.parse(r.value || '{}'); const s = pageSentence(spec, { the: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The page is as expected'; } }
     case 'assert-page-health': { try { const s = healthSentence(JSON.parse(r.value || '{}'), { all: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The page is healthy'; } }
     case 'assert-compare': { try { const s = compareSentence(JSON.parse(r.value || '{}')); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The values compare as expected'; } }
     case 'assert-looks-same': { try { const s = looksSentence(JSON.parse(r.value || '{}'), r.selector_used ? 'this part' : ''); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'It looks the same as last time'; } }

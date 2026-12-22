@@ -179,6 +179,9 @@ const OWN_WORDS = [
   /^It is shown, but it reads “/,
   /^The text “[\s\S]*” is still on the page$/,
   /^The page address does not contain “/,
+  // A page check says at its end what the page had: never cut off (first-time review, 2026-12-22).
+  /^(?:The page (?:address|title)|The [a-z]+ of the page address|A text on the page) should /,
+  /^(?:An?|The|No) [a-z][a-z0-9-]* tag (?:“[^”]*” )?should /,
   /^The (?:first|second) part of the spacing check /,
   /^The design check found something other than what was recorded/,
   /^This (?:step|check|drag) (?:does not say|has no|names no|would close|closed) /,

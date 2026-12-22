@@ -38,11 +38,17 @@ function specOf(a) {
 const unreadable = 'what it holds cannot be read (it is not valid JSON)';
 // kind → (action, spec) → what is wrong with it, or null. `spec` is the step's value as an
 // object, undefined when it has none, null when it cannot be read.
+// A tag in the page's code (runner valueCompare.js parseTagSpec).
+const TAG_BARE = new Set(['present', 'absent', 'exists', 'notExists']), TAG_OPS = new Set([...TAG_BARE, 'equals', 'notEquals', 'contains', 'notContains', 'matches', 'notMatches']);
+const tagProblem = (s) => (!/^[a-z][a-z0-9-]{0,60}$/i.test(String(s.tag || '')) || !TAG_OPS.has(s.op) ? 'it does not say which tag of the page to look at'
+  : s.op !== 'present' && s.op !== 'absent' && !/^(?::text|:data|[a-z_@:][a-z0-9_.:@-]{0,80})$/i.test(String(s.read || '')) ? 'it does not say what of the tag to look at'
+    : !TAG_BARE.has(s.op) && !filled(s.value) ? 'it does not say what the tag should have'
+      : filled(s.which) && !/^(?:meta|link)$/i.test(s.tag) ? 'it names one of several tags in a way only a meta or a link tag has' : null);
 const SPEC_RULES = {
   'assert-element-has': (_a, s) => (Array.isArray(s?.rules) && s.rules.length > 1 && s.rules.some(r => r?.kind === 'state' && r.name === 'absent') ? 'a check that something is not on the page at all cannot check anything else about it' : !Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : null),
   'assert-list': (_a, s) => (Array.isArray(s?.rules) && s.rules.some(r => !KNOWN_LIST_RULES.has(r?.kind)) ? 'it has a rule this version does not know'
     : Array.isArray(s?.each) && s.each.length ? null : !filled(s?.items?.selector) && !s?.items?.code ? 'it does not say which items to look at' : null),
-  'assert-page': (_a, s) => (!['address', 'title', 'text'].includes(s?.what) || !(PAGE_OPS.has(s?.op) || ((s?.op === 'present' || s?.op === 'absent') && s.what === 'text')) || (!filled(s?.value) && !/mpty$/.test(s?.op)) ? 'it does not say what the page\'s address or title should be' : null),
+  'assert-page': (_a, s) => (s?.what === 'tag' ? tagProblem(s) : !['address', 'title', 'text'].includes(s?.what) || !(PAGE_OPS.has(s?.op) || ((s?.op === 'present' || s?.op === 'absent') && s.what === 'text')) || (!filled(s?.value) && !/mpty$/.test(s?.op)) ? 'it does not say what the page\'s address or title should be' : null),
   'assert-page-health': (_a, s) => (!Array.isArray(s?.rules) || !s.rules.length || s.rules.some(r => !HEALTH_RULES.has(r?.kind)) ? 'it has no rule this version knows' : null),
   'assert-compare': (_a, s) => (!s?.left || !Array.isArray(s?.right) || !s.right.length ? 'it does not say which values to compare' : null),
   'assert-network-request': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),

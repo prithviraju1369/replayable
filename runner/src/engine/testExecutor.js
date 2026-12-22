@@ -198,7 +198,7 @@ const ACTION_HANDLERS = {
 };
 
 // Handlers that need access to the network log + step timeline via a context arg.
-const CONTEXT_AWARE = new Set(['assert-network-request', 'assert-network-not-called', 'assert-cookie', 'switch-tab', 'close-tab', 'dialog', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'condition', 'assert-looks-same', 'email', 'browser', 'assert-browser', 'assert-any']);
+const CONTEXT_AWARE = new Set(['assert-page', 'assert-network-request', 'assert-network-not-called', 'assert-cookie', 'switch-tab', 'close-tab', 'dialog', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'condition', 'assert-looks-same', 'email', 'browser', 'assert-browser', 'assert-any']);
 
 // Post-step settling for steps that can load a page.
 //  'full':  a navigation may start only after an API round trip (async form submit), so

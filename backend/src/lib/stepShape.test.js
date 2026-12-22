@@ -81,3 +81,10 @@ test('blocks are judged by counting, and say what a run would refuse with', () =
   const worst = [rep(50), rep(50), rep(50), ...Array(2900).fill(c), end, end, end];
   const t = Date.now(); for (let i = 0; i < 200; i++) problemOfBlocks(worst); assert.ok(Date.now() - t < 2000);
 });
+
+test('a check of a tag in the page\'s code: what it must say', () => {
+  const of = (s) => problemOfStep({ action_type: 'assert-page', value: JSON.stringify({ what: 'tag', ...s }) });
+  for (const good of [{ tag: 'script', read: 'src', op: 'notContains', value: 'gtm.js' }, { tag: 'meta', which: 'robots', op: 'absent' }, { tag: 'script', read: ':text', op: 'contains', value: 'Hotel' }, { tag: 'script', read: 'async', op: 'exists' }]) assert.equal(of(good), null, JSON.stringify(good));
+  assert.match(of({ op: 'present' }), /which tag/); assert.match(of({ tag: 'script', op: 'contains', value: 'x' }), /what of the tag/);
+  assert.match(of({ tag: 'script', read: 'src', op: 'contains' }), /what the tag should have/); assert.match(of({ tag: 'script', which: 'x', op: 'present' }), /only a meta or a link/);
+});

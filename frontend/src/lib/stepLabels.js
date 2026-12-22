@@ -292,7 +292,7 @@ export function plainStep(step, options) {
     case 'assert-text-not-visible': return `Check that the page does not say ${quoted(short(value, 60))}`;
     case 'assert-url-contains': return `Check that the address contains ${value}`;
     case 'browser': case 'element': case 'assert-browser': case 'assert-any': return stepSentence(step, options);
-    case 'assert-page': { const spec = parse(value); return spec ? `Check that ${spec.what === 'text' ? '' : 'the '}${pageSentence(spec)}` : 'Check the page'; }
+    case 'assert-page': { const spec = parse(value); return spec ? `Check that ${pageSentence(spec, { the: true })}` : 'Check the page'; }
     case 'remember': { const spec = parse(value); return spec ? `Remember ${rememberSentence(spec)}` : 'Remember a value'; }
     case 'assert-list': { const spec = parse(value); return spec ? `Check ${listSentence(spec)}` : 'Check a list'; }
     // Every rule is said ("no errors on the page and every image loaded"): "and 1 more" hid what the step checks (review 2026-12-07).

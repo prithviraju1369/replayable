@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseA11ySpec, axeOptions, summarizeAxe, judgeA11y, a11yFailureMessage, a11yWarningMessage, framesPassedBy } from './a11yCheck.js';
 import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, absentCheck, absentResult, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
-import { parsePageSpec, judgePage, textInPage, textThere, pageFailureMessage } from './valueCompare.js';
+import { parsePageSpec, judgePage, textInPage, textThere, aboutTag, tagNever, tagsInPage, askTags, tagClock, pageFailureMessage } from './valueCompare.js';
 import './safePattern.js';   // patterns written into checks get a time limit in this process
 import { readPageHealth, parseHealthSpec, healthReadOptions, needsErrors, needsLoad, evaluateHealthRules, healthFailureMessage, healthWarningMessage, HEALTH_LOAD_WAIT_MS } from './pageHealth.js';
 import { readListItems, parseListSpec, listReadOptions, listPageLimit, sameItems, evaluateListRules, listFailureMessage, listSummary, LIST_TIMEOUT_MS, LIST_PAGE_WAIT_MS, LIST_MAX_ITEMS, listIsEach, eachLabel } from './listCheck.js';
@@ -424,8 +424,20 @@ export async function handleRemember(page, action) {
 
 // "Page address or title" (`assert-page`): polled like the address check it widens, since
 // both can still be changing when the check starts (a redirect, a title set by a script).
-export async function assertPage(page, action, { timeoutMs = ASSERT_TIMEOUT_MS } = {}) {
+export async function assertPage(page, action, { timeoutMs = ASSERT_TIMEOUT_MS, networkLog } = {}) {
   const spec = parsePageSpec(action.value);
+  // A tag in the page's code: every such tag is read, and one that must not be there is gone for a moment.
+  if (aboutTag(spec)) {
+    const never = tagNever(spec), clock = tagClock(), secrets = networkLog?.secrets || [];
+    let judged = { passed: false, actual: '', note: '' };
+    const look = async () => { if (!judged.over) judged = judgePage(spec, { tags: await page.evaluate(tagsInPage, askTags(spec)), clock, secrets }); return judged.passed; };
+    let ok = false;
+    if (never) ok = await waitStableAbsence(async () => !await look(), { timeoutMs: checkWaitOf(action, NEG_ASSERT_TIMEOUT_MS) });
+    else for (const until = Date.now() + checkWaitOf(action, timeoutMs); !(ok = await look().catch(() => false)) && !judged.over && Date.now() < until;) await new Promise(r => setTimeout(r, TEXT_POLL_MS));
+    const details = { kind: 'page', what: spec.what, op: spec.op, expected: spec.value ?? null, actual: judged.actual };
+    if (!ok) throw Object.assign(new Error(pageFailureMessage(spec, judged.passed ? { note: 'the page kept changing' } : judged)), { details });
+    return { selectorUsed: null, visualComparison: details };
+  }
   // A text that is not on the page at all: looked for in what is hidden too, and gone for a moment.
   // `present` is waited for like any text.
   if (textThere(spec)) {
