@@ -304,9 +304,22 @@ export async function handleSelect(page, action) {
 
 // value: a key in Playwright form (`Enter`, `Escape`, `ArrowDown`, `Control+a`, `Meta+k`).
 // With locators the key goes to that element (focused first); without, to the page.
+// A shortcut is pressed with the key of the computer the browser is on: Cmd on a Mac, Ctrl on Windows
+// and Linux (the cloud). `ControlOrMeta+k` says that; `Meta+k` alone was recorded on a Mac (before
+// recorder 1.0.42) and means the same anywhere else. A step from code presses what the code says.
+export function keyHere(key, mac) {
+  const parts = key.split('+'), mods = parts.slice(0, -1);
+  const either = (m) => /^(?:ControlOrMeta|Ctrl|Cmd|Command)$/i.test(m) || (m === 'Meta' && !mac && !mods.includes('Control'));
+  return [...mods.map(m => (either(m) ? (mac ? 'Meta' : 'Control') : m)), parts.at(-1)].join('+');
+}
+async function onMac(page) {
+  const at = await page.evaluate(() => navigator.platform).catch(() => null);
+  return typeof at === 'string' && !/iPhone|iPad/.test(at) ? /Mac/.test(at) : process.platform === 'darwin';
+}
 export async function handlePress(page, action) {
-  const key = String(action.value || '').trim();
+  let key = String(action.value || '').trim();
   if (!key) throw new Error('This step does not say which key to press');
+  if (!action.code && /^(?:.+\+)?(?:ControlOrMeta|Ctrl|Cmd|Command|Meta)\+/i.test(key)) key = keyHere(key, await onMac(page));
   if (!namesElement(action)) {
     await page.keyboard.press(key);
     return { selectorUsed: null };

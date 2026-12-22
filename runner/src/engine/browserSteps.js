@@ -5,14 +5,14 @@
 //                   the page's clock, where the browser says it is, a new tab, the browser
 //                   closed and opened again
 //   element         { do: focus | blur | submit | scrollTo | setValue, value? }
-//   assert-browser  { what: cookie | localStorage | sessionStorage | tabs, name?, op, value? }
+//   assert-browser  { what: cookie | localStorage | sessionStorage | tabs | js, name?, op, value? }
 //   assert-any      { checks: [step…] }: passes when one of them does
 //
 // and `code.how` of a click, a tick or a typed text: { force, at, keys, all }; of a typed text also
 // { existing }, of a drag { at, moves } (actionHandlers.js).
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
-import { compareValue, opWords, opShould } from './valueCompare.js';
+import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
 import { notOpenable } from './openableAddress.js';
@@ -21,7 +21,7 @@ import { forgetSessionStorage } from './groupSession.js';
 const ACTION_TIMEOUT_MS = 10000, CHECK_MS = 5000, POLL_MS = 150;
 export const ELEMENT_DOES = ['click', 'focus', 'blur', 'submit', 'scrollTo', 'setValue'];
 export const BROWSER_DOES = ['setCookie', 'deleteCookies', 'setStorage', 'clearStorage', 'windowSize', 'clock', 'clockForward', 'location', 'newTab', 'reopen'];
-export const BROWSER_WHATS = ['cookie', 'localStorage', 'sessionStorage', 'tabs'];
+export const BROWSER_WHATS = ['cookie', 'localStorage', 'sessionStorage', 'tabs', 'js'];
 const MAX_ALL = 100;
 
 function specOf(action) {
@@ -305,13 +305,113 @@ export async function handleBrowser(page, action, { context, tabs, onGrid = fals
   }
 }
 
+// ── A JavaScript value of the page ───────────────────────────────────────────
+// `digitalData.page.name`, `dataLayer[0].event`, `dataLayer[*].event` (any entry of a list),
+// `window["my-app"].version`. A name, never code: nothing written in a test is run in the page.
+const NAME_PART = /\.?([\p{L}_$][\p{L}\p{N}_$]*)|\.(\d+)|\[(?:(\d+)|(\*)|"([^"\\]*)"|'([^'\\]*)')\]/uy;
+export const ANY_ENTRY = { any: true };
+// → ['digitalData', 'page', 'name'] (ANY_ENTRY for [*]), or null when it is not such a name.
+export function pageValueParts(name) {
+  const s = String(name ?? '').trim();
+  if (!s || s.length > 300 || s[0] === '.') return null;
+  const parts = [];
+  for (let at = 0; at < s.length; at = NAME_PART.lastIndex) {
+    NAME_PART.lastIndex = at;
+    const m = NAME_PART.exec(s);
+    if (!m || (at === 0 ? !m[1] : m[1] != null && s[at] !== '.')) return null;
+    parts.push(m[4] ? ANY_ENTRY : m[1] ?? m[2] ?? m[3] ?? m[5] ?? m[6]);
+  }
+  if (parts[0] === 'window' && parts.length > 1) parts.shift();
+  return parts[0] === ANY_ENTRY ? null : parts;
+}
+// Runs in the page. → { found: [{ text, none }], lost: how many parts were there before one was not }.
+// `none`: null, an empty text, an empty list or object. `near`: a name the page does have that looks like the first one not there.
+function readPageValue(parts) {
+  const MOST = 2000, LONG = 20000;
+  const say = (v) => {
+    if (v === null) return { text: 'null', none: true };
+    if (typeof v === 'function') return { text: '[function]', none: false };
+    if (typeof v !== 'object') return { text: String(v).slice(0, LONG), none: v === '' };
+    let t; try { t = JSON.stringify(v); } catch { /* it holds itself, or an element of the page */ }
+    if (typeof t !== 'string') t = Object.prototype.toString.call(v);
+    return { text: t.slice(0, LONG), none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
+  };
+  // One letter wrong, missing, too many or two swapped, or only the capitals differ.
+  const alike = (a, b) => {
+    a = a.toLowerCase(); b = b.toLowerCase();
+    if (a === b) return true;
+    if (a.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    const x = a.slice(i), y = b.slice(i);
+    return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2);
+  };
+  let now = [window], lost = parts.length, list = false, near = null;
+  for (let i = 0; i < parts.length; i++) {
+    const next = [];
+    for (const v of now) {
+      if (v == null) continue;
+      if (typeof parts[i] !== 'string') {
+        if (typeof v === 'object' && typeof v.length === 'number') { list = true; for (let k = Math.max(0, v.length - MOST); k < v.length && next.length < MOST; k++) next.push(v[k]); }
+        continue;
+      }
+      let got; try { got = v[parts[i]]; } catch { got = undefined; }
+      // window.basket is also the element with id="basket": that is no value of the page's scripts.
+      if (i === 0 && (got instanceof Element || got instanceof HTMLCollection) && !Object.prototype.hasOwnProperty.call(window, parts[0])) got = undefined;
+      if (got !== undefined) next.push(got);
+    }
+    if (!next.length && lost === parts.length && !list) {
+      lost = i;
+      if (typeof parts[i] === 'string') for (const v of now) { try { if (v !== null && typeof v === 'object') near = near || Object.keys(v).find(k => alike(k, parts[i])) || null; } catch { /* it does not say its names */ } }
+    }
+    now = next;
+  }
+  return { found: now.filter(v => v !== undefined).map(say), lost, near };
+}
+const writtenAs = (parts) => parts.map((p, i) => (p === ANY_ENTRY ? '[*]' : /^\d+$/.test(p) ? `[${p}]` : /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(p) ? `${i ? '.' : ''}${p}` : `["${p}"]`)).join('');
+const IS_NOT = new Set(['notEquals', 'notContains', 'notMatches', 'notExists']);
+// With [*], one entry that fits is enough; for "is not" every entry has to be otherwise.
+function judgePageValue(parts, { found, lost }, spec) {
+  const op = spec.op || 'exists', any = parts.includes(ANY_ENTRY), not = IS_NOT.has(op);
+  const one = ({ text: t, none }) => (op === 'exists' ? true : op === 'notExists' ? false : op === 'empty' ? none : op === 'notEmpty' ? !none : compareValue(op, t, spec.value, { matchCase: spec.matchCase === true }).passed);
+  if (found.length) return not ? found.every(one) : found.some(one);
+  // Nothing there. A list without an entry that has it says "none is so".
+  return op === 'notExists' || op === 'empty' || (not && any && lost === parts.length);
+}
+async function assertPageValue(page, spec, deadline) {
+  const parts = pageValueParts(spec.name);
+  if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);
+  const op = spec.op || 'exists', any = parts.includes(ANY_ENTRY), about = `“${text(spec.name, 80).trim()}” in the page’s JavaScript`;
+  const details = { kind: 'browser', what: 'js', name: spec.name, op, expected: spec.value ?? null };
+  // A page that is just loading, or one that cannot be asked, has nothing yet.
+  let last = { found: [], lost: 0 };
+  const sent = parts.map(p => (p === ANY_ENTRY ? 0 : p));
+  for (;;) {
+    const got = await page.evaluate(readPageValue, sent).catch(() => null);
+    if (got) last = got;
+    const shown = last.found.slice(0, 5).map(f => clipText(f.text, 120));
+    if (got && judgePageValue(parts, got, spec)) return { selectorUsed: null, visualComparison: { ...details, actual: shown[0] ?? null, passed: true } };
+    if (Date.now() >= deadline) {
+      const more = last.found.length > shown.length ? ` and ${last.found.length - shown.length} more` : '';
+      const meant = last.near ? `, did you mean “${writtenAs([last.near])}”?` : '';
+      const is = last.found.length ? (op === 'notExists' ? 'it is there' : `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}`)
+        : parts[last.lost] === ANY_ENTRY ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it is not a list`
+        : last.lost > 0 && last.lost < parts.length ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it has no “${writtenAs(parts.slice(last.lost, last.lost + 1))}”${meant}`
+        : last.lost === parts.length && any ? 'no entry of the list has it' : last.lost === 0 ? `the page has no “${writtenAs(parts.slice(0, 1))}”${meant || ': is the name written right?'}` : 'it is not there';
+      const should = op === 'exists' ? 'should be there' : op === 'notExists' ? 'should not be there' : opShould(op, spec.value);
+      throw Object.assign(new Error(`${any && !IS_NOT.has(op) ? 'One of ' : ''}${about} ${should} (${is})`), { details: { ...details, actual: shown.join(', ') || null, passed: false } });
+    }
+    await new Promise(r => setTimeout(r, POLL_MS));
+  }
+}
+
 // ── Checks about the browser ─────────────────────────────────────────────────
-const SUBJECT = { cookie: (n) => `the cookie “${n}”`, localStorage: (n) => `“${n}” in the local storage`, sessionStorage: (n) => `“${n}” in the session storage`, tabs: () => 'how many tabs are open' };
+const SUBJECT = { cookie: (n) => `the cookie “${n}”`, localStorage: (n) => `“${n}” in the local storage`, sessionStorage: (n) => `“${n}” in the session storage`, tabs: () => 'how many tabs are open', js: (n) => `“${n}” in the page’s JavaScript` };
 export function browserSubject(spec) { return (SUBJECT[spec?.what] || (() => 'the browser'))(text(spec?.name, 60)); }
 export async function assertBrowser(page, action, { context, tabs } = {}) {
   const spec = specOf(action);
   if (!BROWSER_WHATS.includes(spec.what)) throw new Error('This check does not say what of the browser it is about');
   const op = spec.op || 'exists', deadline = Date.now() + checkWaitOf(action, CHECK_MS);
+  if (spec.what === 'js') return assertPageValue(page, spec, deadline);
   const read = async () => {
     if (spec.what === 'cookie') { const url = /^https?:/i.test(page.url()) ? page.url() : null; const all = url ? await context.cookies(url) : await context.cookies(); return all.find(c => c.name === spec.name)?.value ?? null; }
     if (spec.what === 'tabs') return String((Array.isArray(tabs) ? tabs : context.pages()).filter(p => !p.isClosed()).length);

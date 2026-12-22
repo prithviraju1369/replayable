@@ -18,7 +18,7 @@ import {
 } from './assertHandlers.js';
 import { captureScreenshot } from './screenshotCapture.js';
 import { reportStepResult, reportRunStatus, reportNetworkLog } from './resultReporter.js';
-import { probeBlockPage, blockedMessage, notAttemptedMessage } from './blockDetection.js';
+import { probeBlockPage, blockedMessage, notAttemptedMessage, signInMessage, signInNotAttempted } from './blockDetection.js';
 import { attachEgressGuard, egressGuardEnabled, EGRESS_BLOCK_HINT } from './egressGuard.js';
 import { attachNetworkCapture, secretValuesOf } from './networkCapture.js';
 import { redactKnownValues } from './bodyRedaction.js';
@@ -732,11 +732,12 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       }
 
       if (blocked) {
+        const asked = blocked.signIn ? { signInAsked: { atStep: blocked.atStep, skipped: true } } : null;
         if (!action.warn_only) hasFailure = true;
         stepResult = {
           actionId: action.id, sequence: action.sequence, status: action.warn_only ? 'warned' : 'failed',
-          screenshotPath: null, errorMessage: notAttemptedMessage(blocked, blocked.atStep), selectorUsed: null,
-          visualComparison: { blocked: { ...blocked, skipped: true } }, executionTimeMs: 0,
+          screenshotPath: null, errorMessage: asked ? signInNotAttempted(blocked.atStep) : notAttemptedMessage(blocked, blocked.atStep), selectorUsed: null,
+          visualComparison: asked || { blocked: { ...blocked, skipped: true } }, executionTimeMs: 0,
         };
         await report.stepResult(runId, stepResult);
         continue;
@@ -940,12 +941,21 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
         // reported as the block it is rather than as a missing element.
         if (!sessionEnded && (action.action_type === 'navigate' || stepResult.status === 'failed')) {
           const block = await probeBlockPage(page, { settle: action.action_type === 'navigate' });
-          if (block) {
+          // The browser's own sign-in box is no bot protection, whatever the page beside it says: the run
+          // stays on this computer (`visual_comparison.blocked` is what sends it to the cloud).
+          const asks = loads.asksSignIn(page);
+          const details = stepResult.visualComparison && typeof stepResult.visualComparison === 'object' ? stepResult.visualComparison : {};
+          if (asks && (block || stepResult.status === 'failed')) {
+            const sent = Object.keys(ownHeaders).some(n => /^authorization$/i.test(n));
+            if (block) { blocked = { signIn: true, atStep: action.sequence }; if (!action.warn_only) hasFailure = true; stepResult.status = action.warn_only ? 'warned' : 'failed'; }
+            stepResult.errorMessage = signInMessage({ sent }) + (stepResult.errorMessage ? ` (${stepResult.errorMessage})` : '');
+            stepResult.visualComparison = { ...details, signInAsked: { scheme: asks, sent, atStep: action.sequence } };
+          } else if (block) {
             blocked = { ...block, atStep: action.sequence };
             if (!action.warn_only) hasFailure = true;
             stepResult.status = action.warn_only ? 'warned' : 'failed';
             stepResult.errorMessage = blockedMessage(block, { atStep: action.sequence }) + (stepResult.errorMessage ? ` (${stepResult.errorMessage})` : '');
-            stepResult.visualComparison = { ...(stepResult.visualComparison && typeof stepResult.visualComparison === 'object' ? stepResult.visualComparison : {}), blocked };
+            stepResult.visualComparison = { ...details, blocked };
             console.log(`[run ${runId}] ${block.vendor} block page at step ${action.sequence}${block.reference ? ` (ref ${block.reference})` : ''}`);
           }
         }

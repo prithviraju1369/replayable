@@ -94,7 +94,9 @@ export function buildNetworkLog(log, { steps = [], hideHeaders = [], startedAt =
     };
     if (e.finalUrl) out.finalUrl = address(e.finalUrl);
     if (e.redirectedFrom) out.redirectedFrom = address(e.redirectedFrom);
-    if (e.error) out.error = String(e.error).slice(0, 300);
+    // A live connection that answered and was closed later, by the page or at the end of the run, did not fail.
+    const closed = e.status > 0 && /ERR_ABORTED|NS_BINDING_ABORTED|cancell?ed/i.test(e.error || '') && /event-stream/i.test(String(e.responseHeaders?.['content-type'] || ''));
+    if (e.error && !closed) out.error = String(e.error).slice(0, 300);
     if (e.direction) out.direction = e.direction;
     if (hasBody) {
       const req = cut(e.requestBody, budget);

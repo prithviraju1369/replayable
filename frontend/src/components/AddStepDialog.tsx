@@ -16,7 +16,7 @@ import { RequestPicker } from './RequestPicker';
 import { beforeFirstPage } from '../lib/firstPage';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
-type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
+type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'page-value' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
 type LocatorType = 'words' | 'css' | 'xpath';
 
 interface Props {
@@ -58,6 +58,7 @@ const ACTION_TYPES: { value: ActionType; label: string; /** under "Advanced": wh
   { value: 'set-offline', label: 'Go offline or back online' },
   { value: 'run-test', label: "Run another test's steps" },
   { value: 'element', label: 'Scroll to something, put the cursor in it, set its value…' },
+  { value: 'page-value', label: 'Check analytics data (dataLayer) or another JavaScript value', example: 'For example: check that dataLayer or digitalData holds what your analytics needs.' },
   { value: 'block', label: 'A block: repeat steps, or run them only if…', example: 'For example: close a pop-up only if it is shown, or add three items with the same steps.' },
   { value: 'force-response', label: 'Pretend the server answers something', example: 'For example: see what the page shows when the server answers with an error.' },
   { value: 'email', label: 'Wait for an email', example: 'For example: read the sign-up code your site sends, to type it in the next step.' },
@@ -160,7 +161,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const [blockTo, setBlockTo] = useState<string>(actions.length ? String(actions[actions.length - 1].sequence) : '');
   const tests = useProjectTests(actionType === 'run-test' ? projectId : null, sessionId);
   const [browserSpec, setBrowserSpec] = useState<BrowserSpec>({});
-  const browserKind = actionType === 'reopen' ? 'browser' : actionType === 'browser' || actionType === 'element' || actionType === 'assert-browser' ? actionType : null;
+  const browserKind = actionType === 'reopen' ? 'browser' : actionType === 'page-value' ? 'assert-browser' : actionType === 'browser' || actionType === 'element' || actionType === 'assert-browser' ? actionType : null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -251,7 +252,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
         return { actionType: 'wait-for-url', value: pattern };
       }
       case 'press': {
-        const k = key === '_custom' ? customKey.trim() : key;
+        // “Ctrl+K” or “Cmd+K”: the shortcut key of the computer the test runs on.
+        const k = key === '_custom' ? customKey.trim().replace(/^(?:ctrl|cmd|command)\s*\+\s*(.+)$/i, (_, rest: string) => `ControlOrMeta+${rest.length === 1 ? rest.toLowerCase() : rest}`) : key;
         if (!k) { setError('Key is required'); return null; }
         // With a selector the key goes to that element; without, to the page.
         return selector.trim()
@@ -267,6 +269,11 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
         const problem = browserStepProblem('browser', browserSpec);
         if (problem) { setError(problem); return null; }
         return { actionType: 'browser', value: JSON.stringify(browserSpec.url?.trim() ? { do: 'reopen', url: browserSpec.url.trim() } : { do: 'reopen' }) };
+      }
+      case 'page-value': {
+        const problem = browserStepProblem('assert-browser', browserSpec);
+        if (problem) { setError(problem); return null; }
+        return { actionType: 'assert-browser', value: JSON.stringify({ ...browserSpec, name: String(browserSpec.name).trim() }) };
       }
       case 'browser': case 'assert-browser': case 'element': {
         if (actionType === 'element' && !selector.trim()) { setError(missing); return null; }
@@ -351,7 +358,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const byWords = locatorType === 'words';
   const whereLabel = actionType === 'select' ? (byWords ? 'The list\'s label (only if several lists offer that option)' : 'Locator of the list')
     : actionType === 'fill' ? (byWords ? 'The field\'s label or placeholder' : 'Locator')
-      : actionType === 'press' ? (byWords ? 'The words on it (optional)' : 'Locator (optional)') : (byWords ? 'The words on it' : 'Locator');
+      : actionType === 'press' ? (byWords ? 'Which field or button gets the key: the words on it (optional)' : 'Which field or button gets the key: its locator (optional)') : (byWords ? 'The words on it' : 'Locator');
   const wherePlaceholder = byWords ? (actionType === 'fill' ? 'Username' : actionType === 'select' ? 'Sort by' : 'Add to cart') : locatorType === 'css' ? '#btn' : '';
 
   return (
@@ -398,7 +405,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <label className="block text-xs font-medium text-muted mb-1">What the step does</label>
             <Select
               value={actionType} aria-label="What the step does" data-testid="step-kind"
-              onChange={e => { const t = e.target.value as ActionType; setActionType(t); if (t === 'browser' || t === 'element' || t === 'assert-browser') setBrowserSpec(startSpec(t)); if (t === 'reopen') setBrowserSpec({ do: 'reopen' }); }} className="w-full text-sm">
+              onChange={e => { const t = e.target.value as ActionType; setActionType(t); if (t === 'browser' || t === 'element' || t === 'assert-browser') setBrowserSpec(startSpec(t)); if (t === 'reopen') setBrowserSpec({ do: 'reopen' }); if (t === 'page-value') setBrowserSpec({ what: 'js', op: 'exists' }); }} className="w-full text-sm">
               {ACTION_TYPES.filter(t => !t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               <optgroup label="Advanced">
                 {ACTION_TYPES.filter(t => t.example).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -526,7 +533,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             </div>
           )}
 
-          {browserKind && <BrowserStepFields kind={browserKind} only={actionType === 'reopen'} spec={browserSpec} onChange={setBrowserSpec} firstPage={beforeFirstPage(actions, (resolvedAfter ?? 0) + 1)} timeZone={timeZone} />}
+          {browserKind && <BrowserStepFields kind={browserKind} only={actionType === 'reopen' || actionType === 'page-value'} spec={browserSpec} onChange={setBrowserSpec} firstPage={beforeFirstPage(actions, (resolvedAfter ?? 0) + 1)} timeZone={timeZone} />}
 
           {needsLocator && (
             <>
@@ -598,7 +605,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               </Select>
               {key === '_custom' && (
                 <input
-                  value={customKey} placeholder="e.g. F5, PageDown, Control+a"
+                  value={customKey} placeholder="e.g. F5, PageDown, Ctrl+K (Cmd+K on a Mac)"
                   onChange={e => setCustomKey(e.target.value)}
                   className="mt-2 w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
                 />

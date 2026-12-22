@@ -57,6 +57,7 @@ export function questionMessage({ message, accepted }) {
 // A redirect is part of a load; the answer after it ends the load. (304 is an answer, not a redirect.)
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 const MOST_KEPT = 200;
+const signInScheme = (response) => { try { return /\b(basic|digest|ntlm|negotiate)\b/i.exec(response.headers()['www-authenticate'] || '')?.[1].toLowerCase() || null; } catch { return null; } };
 
 /** The answers that ended the loads of every window of a context, in order. */
 export function createPageLoads() {
@@ -74,7 +75,7 @@ export function createPageLoads() {
       const status = response.status();
       if (REDIRECT.has(status)) return;
       const page = frame.page();
-      const end = { n: ++count, page, status };
+      const end = { n: ++count, page, status, asks: status === 401 ? signInScheme(response) : null };
       lastOf.set(page, end);
       ends.push(end);
       if (ends.length > MOST_KEPT) ends.splice(0, ends.length - MOST_KEPT);
@@ -93,6 +94,8 @@ export function createPageLoads() {
     meant(mark) { for (const e of ends) if (e.n > mark) e.meant = true; },
     /** The answer that ended the last load of this page, or null (also for a load that was meant). */
     lastFor(page) { const end = page ? lastOf.get(page) : null; return end && !end.meant ? end.status : null; },
+    /** The last load of this page was answered with the browser's own sign-in box (401): how it asks ("basic"), or null. */
+    asksSignIn(page) { const end = page ? lastOf.get(page) : null; return end && !end.meant ? end.asks : null; },
     onResponse,
   };
 }

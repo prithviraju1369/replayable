@@ -10,7 +10,7 @@ const isCheck = (r) => /^assert-|^(visual-check|spacing-check|remember|email|dow
 // The step did its work and the page went wrong by itself, which the test's "Fail a step when the page…"
 // fails a step for (runner engine/pageWentWrong.js; failWhen.ts pageWentWrongOf knows the same beginnings).
 const wentWrong = (r) => /^\s*(?:The site showed an error page here \(it answered \d{3}\)|The page's scripts had (?:an error|\d+ errors) that nothing caught|The page asked (?:“|a question))/.test(String(r.error_message ?? ''));
-const notTried = (r) => r.visual_comparison?.blocked?.skipped === true || (r.visual_comparison?.kind === 'guard' && r.visual_comparison?.skipped === true);
+const notTried = (r) => r.visual_comparison?.blocked?.skipped === true || r.visual_comparison?.signInAsked?.skipped === true || (r.visual_comparison?.kind === 'guard' && r.visual_comparison?.skipped === true);
 const list = (n) => (n.length === 1 ? String(n[0]) : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
 const steps = (n) => `${n} ${n === 1 ? 'step' : 'steps'}`;
 

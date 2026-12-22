@@ -66,6 +66,18 @@ export async function attachNetworkCapture(page, { secrets = [] } = {}) {
   return log;
 }
 
+// Reading a paused answer holds it back until its last byte, and nothing can let it go in
+// between. A live connection (text/event-stream) has no last byte: the page got nothing at all,
+// not even the status (a chat stayed silent, 2026-12-22). So only an answer a page reads whole
+// is held: one that says its length, or JSON. The rest goes straight to the page; Playwright's
+// own read still has its body once it ends.
+export function arrivesInParts(headers) {
+  const get = (n) => (headers || []).find(h => String(h.name).toLowerCase() === n)?.value || '';
+  const type = get('content-type').split(';')[0].trim().toLowerCase();
+  if (/event-stream|ndjson|jsonl|json-seq|json-lines|stream\+json|x-mixed-replace|grpc|connect\+/.test(type)) return true;
+  return !get('content-length') && !/^application\/(?:[\w.-]+\+)?json$/.test(type);
+}
+
 async function attachPage(page, log) {
   const pending = new Map();   // Playwright request object → log entry (in flight)
   const otherPending = new Map(); // the same for requests that are not XHR/fetch (log.other)
@@ -88,6 +100,7 @@ async function attachPage(page, log) {
 
     client.on('Fetch.requestPaused', async (evt) => {
       const { requestId, request, responseStatusCode } = evt;
+      if (arrivesInParts(evt.responseHeaders)) { await client.send('Fetch.continueResponse', { requestId }).catch(() => {}); return; }
       try {
         const result = await client.send('Fetch.getResponseBody', { requestId });
         const text = result.base64Encoded
@@ -290,15 +303,17 @@ async function attachPage(page, log) {
 // the same endpoint cannot swap bodies.
 export function assignBodies(log, bodies, source = 'cdp-fetch') {
   const used = new Set();
-  const group = (keyOf) => {
+  const group = (keyOf, from = bodies) => {
     const m = new Map();
-    for (const b of bodies) { const k = keyOf(b); if (!m.has(k)) m.set(k, []); m.get(k).push(b); }
+    for (const b of from) { const k = keyOf(b); if (!m.has(k)) m.set(k, []); m.get(k).push(b); }
     for (const list of m.values()) list.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
     return m;
   };
   const exact = group(b => `${(b.method || '').toUpperCase()} ${b.url}`);
-  const anyMethod = group(b => b.url);
-  const loose = group(b => normalizeUrl(b.url));
+  // The browser's own question before a call to another site (OPTIONS) is no answer to that call.
+  const answers = bodies.filter(b => (b.method || '').toUpperCase() !== 'OPTIONS');
+  const anyMethod = group(b => b.url, answers);
+  const loose = group(b => normalizeUrl(b.url), answers);
   const pick = (list, entry) => {
     if (!list) return null;
     return list.find(b => !used.has(b) && (b.ts ?? 0) >= (entry.ts ?? 0)) || list.find(b => !used.has(b)) || null;

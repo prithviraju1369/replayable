@@ -279,6 +279,17 @@ export function reopensBrowser(a) {
   try { return (typeof a.value === 'string' ? JSON.parse(a.value) : a.value)?.do === 'reopen'; } catch { return false; }
 }
 
+// 1.1.50: a JavaScript value of the page (`what: 'js'`, runner engine/browserSteps.js assertPageValue), also
+// as one check of an "Either … or …". 1.1.49 says it does not know what to look at, and fails the step.
+export const PAGE_VALUE_APP = '1.1.50';
+export function looksAtPageValue(a) {
+  const type = a?.action_type ?? a?.actionType;
+  if (type !== 'assert-browser' && type !== 'assert-any') return false;
+  let s;
+  try { s = typeof a.value === 'string' ? JSON.parse(a.value) : a.value; } catch { return false; }
+  return type === 'assert-browser' ? s?.what === 'js' : Array.isArray(s?.checks) && s.checks.some(looksAtPageValue);
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -313,6 +324,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     else if (variableInPlace(a)) take(SELECTOR_VARIABLES_APP);
     if (!turnedOff(a) && designWithParts(a)) take(DESIGN_PARTS_APP);
     if (!turnedOff(a) && reopensBrowser(a)) take(REOPEN_APP);
+    if (!turnedOff(a) && looksAtPageValue(a)) take(PAGE_VALUE_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

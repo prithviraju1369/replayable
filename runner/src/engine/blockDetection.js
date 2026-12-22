@@ -119,6 +119,16 @@ export function blockedMessage(block, { atStep = null } = {}) {
     "the site's security team issues as a request header on the environment.";
 }
 
+// The browser's own sign-in box (HTTP 401). Akamai answers it with the same "Access Denied" page as a
+// refusal, so the page alone reads as bot protection (seen 2026-12-22 on a customer's test site).
+// `sent`: the run had a name and password for it, and the site did not take them.
+export function signInMessage({ sent = false } = {}) {
+  return sent
+    ? 'This site did not accept the name and password the test sent for its sign-in box (it answered 401). Check them: the Authorization header of the environment (Environments → the environment → Advanced → Request headers), or “A site behind a sign-in box” where the run was started.'
+    : 'This site asks for a name and password before it shows the page (it answered 401), and the test has none for it. For every run: Environments → the environment → Advanced → Request headers, a header named Authorization with the value “Basic ” and name:password in Base64. For one run: “A site behind a sign-in box” in “Configure and run…”.';
+}
+export const signInNotAttempted = (atStep) => `Not attempted: the site asked for a name and password at step ${atStep}.`;
+
 export function notAttemptedMessage(block, atStep) {
   return `Not attempted: the site blocked the automated browser at step ${atStep} (${block.vendor}).`;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressMatcher, assignBodies, globToRegex, redactHeaders, REDACTED, safeSlice } from './networkCapture.js';
+import { addressMatcher, arrivesInParts, assignBodies, attachNetworkCapture, globToRegex, redactHeaders, REDACTED, safeSlice } from './networkCapture.js';
 
 const entry = (ts, url, method = 'POST') => ({ ts, url, method, status: 200, responseBody: null, error: null });
 
@@ -102,4 +102,43 @@ test('safeSlice cuts without appending a marker and reports the cut as a flag', 
   assignBodies(log, [{ url: 'https://x/a', method: 'GET', body: big, ts: 2 }]);
   assert.equal(log[0].responseBodyTruncated, true);
   assert.ok(!log[0].responseBody.includes('truncated'));
+});
+
+test('an answer that comes in parts goes to the page as it comes; what a page reads whole is held to be kept', () => {
+  const h = (o) => Object.entries(o).map(([name, value]) => ({ name, value }));
+  for (const type of ['text/event-stream', 'text/event-stream; charset=utf-8', 'application/x-ndjson', 'application/stream+json', 'application/grpc-web+proto', 'text/plain', 'application/octet-stream', ''])
+    assert.equal(arrivesInParts(h(type ? { 'Content-Type': type } : {})), true, type);
+  assert.equal(arrivesInParts(h({ 'content-type': 'text/event-stream', 'content-length': '20' })), true);
+  for (const o of [{ 'content-type': 'application/json' }, { 'Content-Type': 'application/problem+json; charset=utf-8' }, { 'content-type': 'text/plain', 'Content-Length': '2' }]) assert.equal(arrivesInParts(h(o)), false, JSON.stringify(o));
+  assert.equal(arrivesInParts(undefined), true);
+});
+
+test('the answer to the question the browser asks first (OPTIONS) is never shown as the answer to the call', () => {
+  const log = [entry(10, 'https://x/v1/events', 'GET')];
+  assignBodies(log, [{ url: 'https://x/v1/events', method: 'OPTIONS', body: 'OK', ts: 12 }]);
+  assert.equal(log[0].responseBody, null);
+});
+
+test('a live connection reaches the page while it is open, and what is said on it is still listed', async () => {
+  const http = await import('node:http'); const { chromium } = await import('playwright');
+  const server = http.createServer((q, r) => {
+    if (q.url === '/') { r.setHeader('Content-Type', 'text/html'); return r.end('<title>Chat</title>'); }
+    if (q.url === '/json') { r.setHeader('Content-Type', 'application/json'); r.write('{"a":'); return setTimeout(() => r.end('1}'), 100); }
+    r.writeHead(200, { 'Content-Type': q.url === '/words' ? 'text/plain' : 'text/event-stream' }); r.write('data: hello\n\n');
+    if (q.url === '/words') setTimeout(() => r.end('data: bye\n\n'), 1500);
+  });
+  await new Promise(r => server.listen(0, r)); const b = await chromium.launch();
+  try {
+    const p = await b.newPage(); const log = await attachNetworkCapture(p);
+    await p.goto(`http://localhost:${server.address().port}/`);
+    const got = await p.evaluate(async () => {
+      const first = async (url) => { const c = new AbortController(), t = Date.now(); const stop = setTimeout(() => c.abort(), 4000); try { const r = await fetch(url, { signal: c.signal }); const x = await r.body.getReader().read(); clearTimeout(stop); if (url === '/events') c.abort(); return { status: r.status, says: new TextDecoder().decode(x.value).trim(), soon: Date.now() - t < 1000 }; } catch (e) { return e.name; } };
+      return [await first('/events'), await first('/words'), await (await fetch('/json')).json()];
+    });
+    assert.deepEqual(got, [{ status: 200, says: 'data: hello', soon: true }, { status: 200, says: 'data: hello', soon: true }, { a: 1 }]);
+    await p.waitForTimeout(1700); await log.drain();
+    const of = (path) => log.find(e => e.url.endsWith(path));
+    assert.equal(of('/events').status, 200); assert.equal(of('/events').responseHeaders['content-type'], 'text/event-stream');
+    assert.equal(of('/words').responseBody, 'data: hello\n\ndata: bye\n\n'); assert.equal(of('/json').responseBody, '{"a":1}');
+  } finally { await b.close(); server.closeAllConnections(); server.close(); }
 });

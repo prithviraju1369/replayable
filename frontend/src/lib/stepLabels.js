@@ -2,7 +2,7 @@
 // steps (session table, run results, cross-browser matrix, copy / split / merge, add step).
 // The recorder and both replay engines define the types; this file only names them.
 
-import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal } from './stepWords.js';
+import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal, keyWords } from './stepWords.js';
 
 /** Short sentence-case name of a step type (the badge text). */
 export const STEP_LABELS = {
@@ -96,7 +96,7 @@ function scrollSentence(value, the) {
 export function describeStep(step) {
   const value = step.value ?? null;
   switch (step.action_type) {
-    case 'press': return value ? `Press ${value}` : 'Press a key';
+    case 'press': return value ? `Press ${keyWords(value)}` : 'Press a key';
     case 'hover': return 'Hover';
     case 'dblclick': return 'Double-click';
     case 'rightclick': return 'Right-click';
@@ -250,7 +250,7 @@ export function plainStep(step, options) {
     // A list found by the option itself (a step added by hand) has no name of its own: not said twice.
     case 'select': return the && name !== short(value, 32) && name !== value ? `Choose ${quoted(short(value, 40))} in ${the}` : `Choose ${quoted(short(value, 40))} from a list`;
     case 'check': return `${value === 'false' ? 'Untick' : 'Tick'} ${the || 'a checkbox'}`;
-    case 'press': return value ? `Press ${value}` : 'Press a key';
+    case 'press': return value ? `Press ${keyWords(value)}` : 'Press a key';
     case 'scroll': return scrollSentence(value, the) || (the ? `Scroll to ${the}` : 'Scroll the page');
     case 'drag': case 'drag-offset': return the ? `Drag ${the}` : 'Drag something on the page';
     // "Wait 2 seconds": the same words as the step's value on the test page (lib/waitWords.ts says the same).

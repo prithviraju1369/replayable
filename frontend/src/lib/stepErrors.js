@@ -143,6 +143,8 @@ const PAGE_WENT_WRONG = [
 // “Total”: text should be the number 43.25 (it reads “$44.00”)"). It is shown as it is:
 // the rules below look for words (blocked, timeout…) that the PAGE's own text may hold.
 const OWN_WORDS = [
+  // The browser's own sign-in box (runner engine/blockDetection.js signInMessage).
+  /^This site (?:asks for|did not accept) (?:a|the) name and password/,
   /^Not run: step \d+ before it guards the rest of the test/,
   /^The page answered \d{3}\. In the code this fails the test/,
   // What the page did by itself, when the test fails a step for it ("Fail a step when the page…"),

@@ -59,7 +59,7 @@ const SPEC_RULES = {
   'close-tab': (_a, s) => (![s?.to_tab_index, s?.tab_index, s?.tab_ordinal].some(Number.isInteger) ? 'it does not say which tab' : null),
   'browser': (_a, s) => (!['setCookie', 'deleteCookies', 'setStorage', 'clearStorage', 'windowSize', 'clock', 'clockForward', 'location', 'newTab', 'reopen'].includes(s?.do) ? 'it does not say what to do with the browser' : (s.do === 'newTab' || s.do === 'reopen') && s.url != null && typeof s.url !== 'string' ? 'the address it opens is not a text' : null),
   'element': (_a, s) => (!['click', 'focus', 'blur', 'submit', 'scrollTo', 'setValue'].includes(s?.do) ? 'it does not say what to do with the element' : null),
-  'assert-browser': (_a, s) => (!['cookie', 'localStorage', 'sessionStorage', 'tabs'].includes(s?.what) || (s.what !== 'tabs' && !filled(s.name)) ? 'it does not say what of the browser to look at' : null),
+  'assert-browser': (_a, s) => (!['cookie', 'localStorage', 'sessionStorage', 'tabs', 'js'].includes(s?.what) || (s.what !== 'tabs' && !filled(s.name)) ? 'it does not say what of the browser to look at' : null),
   'assert-any': (_a, s) => (!Array.isArray(s?.checks) || s.checks.length < 2 || s.checks.length > 8 || s.checks.some(c => !ANY_KINDS.has(c?.action_type)) ? 'it does not hold two to eight checks it knows' : s.checks.map(problemOfStep).find(Boolean) || null),
   // May be empty: the whole page, any file, the page as it is.
   'assert-accessible': () => null, 'assert-looks-same': () => null, 'download': () => null,

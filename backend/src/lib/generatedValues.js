@@ -153,7 +153,7 @@ function whyHidden(step, out, guessed) {
     if (into === 'password') put(typed, 'password'); else for (const n of typed) guessed.add(n);
   }
   if (type === 'browser' && (!spec || /cookie|storage/i.test(String(spec.do ?? '')))) put(used, 'browser');
-  if (type === 'assert-browser' && spec?.what !== 'tabs') put(used, 'browserCheck');
+  if (type === 'assert-browser' && spec?.what !== 'tabs' && spec?.what !== 'js') put(used, 'browserCheck');
   const sent = new Set();
   if (spec) sentIn(spec, null, sent);
   sentInText(step.url, null, sent);

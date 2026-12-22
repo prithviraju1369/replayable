@@ -181,3 +181,15 @@ test('closing the browser and opening it again needs the app that can (1.1.49), 
   assert.equal(problemOfStep(reopen()), null);
   assert.match(problemOfStep(reopen({ url: ['x'] })) || '', /address it opens/);
 });
+
+test('a JavaScript value of the page needs the app that can look at it (1.1.50), also inside "either … or …"', async () => {
+  const { PAGE_VALUE_APP } = await import('./stepVersions.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const look = (v) => ({ action_type: 'assert-browser', value: JSON.stringify({ op: 'exists', ...v }) }), js = look({ what: 'js', name: 'digitalData.page.name' });
+  assert.equal(neededApp([js]), PAGE_VALUE_APP);
+  assert.equal(neededApp([look({ what: 'cookie', name: 'js' })]), '1.1.37');
+  assert.equal(neededApp([{ ...js, turned_off: true }]), '1.1.41');
+  for (const value of [js.value, JSON.parse(js.value)]) assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [look({ what: 'tabs' }), { ...js, value }] }) }]), PAGE_VALUE_APP);
+  assert.equal(problemOfStep(js), null);
+  assert.match(problemOfStep(look({ what: 'js', name: '' })) || '', /what of the browser/);
+});

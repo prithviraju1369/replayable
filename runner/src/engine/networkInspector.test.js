@@ -73,3 +73,9 @@ test('a websocket frame and a redirect keep their marks', () => {
   assert.deepEqual([ws.type, ws.direction, ws.responseBody], ['websocket', 'received', 'hello']);
   assert.equal(redirected.finalUrl, 'https://shop.test/api/v2/login');
 });
+
+test('a live connection that answered and was closed later is no failed request; one that never answered is', () => {
+  const live = (over) => call({ method: 'GET', error: 'net::ERR_ABORTED', responseBody: null, responseHeaders: { 'content-type': 'text/event-stream' }, ...over });
+  const out = buildNetworkLog(logOf([live({ ts: 100 }), live({ ts: 200, status: 0, responseHeaders: {} }), live({ ts: 300, responseHeaders: { 'content-type': 'application/json' } })]), { steps: [], startedAt: 90 });
+  assert.deepEqual(out.entries.map(e => [e.status, e.error]), [[200, undefined], [0, 'net::ERR_ABORTED'], [200, 'net::ERR_ABORTED']]);
+});

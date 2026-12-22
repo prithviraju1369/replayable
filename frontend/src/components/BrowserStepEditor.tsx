@@ -9,6 +9,7 @@ import { storeHint } from '../lib/firstPage';
 import { knownZone, ownZone, pickable, pickerValue, momentOf } from '../lib/zonedTime';
 import { momentWords } from '../lib/stepWords.js';
 import { CLOCK_DOES, browserChoiceOf, clockSpec } from '../lib/clockChoice';
+import { isPageValueName } from '../lib/pageValueName';
 import { SaveStep } from './SaveStep';
 
 export type Spec = Record<string, any>;
@@ -20,7 +21,7 @@ export const BROWSER_DOES: { value: string; label: string }[] = [
 export const ELEMENT_DOES: { value: string; label: string }[] = [
   { value: 'scrollTo', label: 'Scroll to it' }, { value: 'focus', label: 'Put the cursor in it' }, { value: 'blur', label: 'Leave it (the cursor goes)' }, { value: 'submit', label: 'Send the form it is in' }, { value: 'setValue', label: 'Set its value (a slider, a date)' }, { value: 'click', label: 'Click it with a key held' },
 ];
-const WHATS = [{ value: 'cookie', label: 'a cookie' }, { value: 'localStorage', label: 'a value in the local storage' }, { value: 'sessionStorage', label: 'a value in the session storage' }, { value: 'tabs', label: 'how many tabs are open' }];
+const WHATS = [{ value: 'cookie', label: 'a cookie' }, { value: 'localStorage', label: 'a value in the local storage' }, { value: 'sessionStorage', label: 'a value in the session storage' }, { value: 'tabs', label: 'how many tabs are open' }, { value: 'js', label: 'a JavaScript value of the page (window…)' }];
 const STORED = [{ op: 'exists', label: 'is there' }, { op: 'notExists', label: 'is not there' }, ...COMPARE_CHOICES.filter(c => !/^date/.test(c.op))];
 const TABS = COMPARE_CHOICES.filter(c => ['numEquals', 'gt', 'lt'].includes(c.op));
 
@@ -31,6 +32,7 @@ export const startSpec = (kind: string): Spec => fresh(kind, kind === 'browser' 
 /** What is missing, in words, or ''. */
 export function browserStepProblem(kind: string, s: Spec): string {
   const has = (k: string) => String(s[k] ?? '').trim() !== '';
+  if (kind === 'assert-browser' && s.what === 'js' && has('name') && !isPageValueName(String(s.name).trim())) return 'Write only the name of the value, such as digitalData.page.name or dataLayer[*].event: no brackets ( ), no = and no spaces';
   if (kind === 'assert-browser') return s.what !== 'tabs' && !has('name') ? 'Say its name' : !OPS_WITHOUT_EXPECTED.has(s.op) && !['exists', 'notExists'].includes(s.op) && !has('value') ? 'Say what you expect' : '';
   if (s.do === 'setCookie') return has('name') ? '' : 'Say the cookie’s name';
   if (s.do === 'setStorage') return has('key') ? '' : 'Say the key it is stored under';
@@ -96,7 +98,7 @@ export function BrowserStepFields({ kind, spec, onChange, firstPage = false, tim
         {kind === 'browser' && now === 'clockForward' && <label className="block text-xs text-muted">Seconds<Input type="number" value={spec.ms == null ? '' : spec.ms / 1000} onChange={e => set({ ms: e.target.value === '' ? undefined : Math.round(Number(e.target.value) * 1000) })} className="mt-1 w-32 text-sm" /></label>}
         {kind === 'element' && now === 'setValue' && field('Value', 'value', '25')}
         {kind === 'element' && now === 'click' && <label className="block text-xs text-muted">Key held<Select value={(spec.keys || [])[0] || 'ControlOrMeta'} onChange={e => set({ keys: [e.target.value] })} className="mt-1 text-sm"><option value="ControlOrMeta">Ctrl (Command on a Mac)</option><option value="Shift">Shift</option><option value="Alt">Alt</option></Select></label>}
-        {kind === 'assert-browser' && now !== 'tabs' && field('Its name', 'name', 'theme')}
+        {kind === 'assert-browser' && now !== 'tabs' && (now === 'js' ? field('Its name, as you would type it in the browser’s console', 'name', 'digitalData.page.name') : field('Its name', 'name', 'theme'))}
         {kind === 'assert-browser' && <label className="block text-xs text-muted basis-40">It<Select aria-label="How it should compare" value={spec.op} onChange={e => set({ op: e.target.value })} className="mt-1 w-full text-sm">{ops.map(c => <option key={c.op} value={c.op}>{c.label}</option>)}</Select></label>}
         {kind === 'assert-browser' && !OPS_WITHOUT_EXPECTED.has(spec.op) && !['exists', 'notExists'].includes(spec.op) && field('What you expect', 'value')}
       </div>
@@ -107,7 +109,13 @@ export function BrowserStepFields({ kind, spec, onChange, firstPage = false, tim
         </div>
       )}
       {kind === 'browser' && storeHint(now, firstPage) && <p className="text-xs text-subtle">{storeHint(now, firstPage)}</p>}
-      {kind === 'assert-browser' && now !== 'tabs' && <p className="text-xs text-subtle">What it holds is never shown on a run: it may be a sign-in.</p>}
+      {kind === 'assert-browser' && now === 'js' && (
+        <div className="text-xs text-muted space-y-1" data-testid="page-value-hint">
+          <p>For a list such as dataLayer, write <code>[*]</code> for any entry: <code>dataLayer[*].event</code> is exactly <code>purchase</code> passes when one entry has it. To count the entries, check <code>dataLayer.length</code>.</p>
+          <p>It is read on the page the test is on at this step, and waited for up to 5 seconds. When the check fails, the run shows what the page had.</p>
+        </div>
+      )}
+      {kind === 'assert-browser' && now !== 'tabs' && now !== 'js' && <p className="text-xs text-subtle">What it holds is never shown on a run: it may be a sign-in.</p>}
     </div>
   );
 }
