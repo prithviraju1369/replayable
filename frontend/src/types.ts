@@ -231,6 +231,8 @@ export interface Action {
   code?: import('./lib/stepWords.js').StepCode | null;
   /** A known fault: the run passes while this step fails, and turns red the day it passes (migration 128). */
   known_fault?: import('./lib/knownFault').KnownFault | null;
+  /** A network check without a time of its own whose request came late in the recording: how long a run waits (backend lib/recordedWait.js). */
+  recorded_wait_ms?: number;
   created_at: string;
 }
 

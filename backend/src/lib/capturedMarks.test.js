@@ -110,7 +110,7 @@ test('the column is in every list a step goes through: copies, the recorder\'s i
   assert.deepEqual([params[at], params[columns.length + at]], [true, false], 'a step copied keeps it; one without it is false, never null');
   const service = src('../services/sessionService.js');
   // getActionsBySession: what every run's job carries as its steps (includedTestsService.actionsForRun).
-  assert.match(service, /input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, click_point, code, known_fault, created_at\n\s+FROM actions\n\s+WHERE session_id = \$1/);
+  assert.match(service, /input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, click_point, code, known_fault, created_at, captured_at\n\s+FROM actions\n\s+WHERE session_id = \$1/);
   assert.match(src('../services/includedTestsService.js'), /sessionService\.getActionsBySession\(sessionId\)/);
   // The recorder's insert and the insert of pasted steps, each with a value for it.
   assert.match(service, /click_point, typed, typed_over\)/);

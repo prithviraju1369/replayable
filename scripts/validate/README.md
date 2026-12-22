@@ -44,7 +44,7 @@ node browser-data.mjs         # a run in this browser with the environment and r
 node tags.mjs                # a tag in the page's code: scripts, meta, link, iframe, language, added and changed in the dashboard; true and false pages; hosted and in this browser. QA_EXTENSION_DIST as above (own page on :8973)
 node record-echo.mjs         # a page and a chat frame that log an error for every message they hear, in a new tab: recording, going back and forth and a run in this browser stay quick, nothing is lost. QA_EXTENSION_DIST as above (own page on :8971)
 node record-order.mjs        # a check of a request stands after the click or key that sent it, also when the page is quicker than the recorder. QA_EXTENSION_DIST as above (own page on :8974)
-node record-late.mjs         # two messages to one address, the checked one 17 s after the click: the check waits long enough, and the other message is no warning. QA_EXTENSION_DIST as above (own page on :8975)
+node record-late.mjs         # two messages to one address, the checked one 17 s after the click: the check waits long enough, and the other message is no warning; OLD_RECORDER=1 with a build before 1.0.48. QA_EXTENSION_DIST as above (own page on :8975)
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above

@@ -1,4 +1,5 @@
 import { query, withTransaction } from '../db/connection.js';
+import { withRecordedWaits } from '../lib/recordedWait.js';
 import { withoutStepToken, stepsWithoutTokens } from '../lib/figma.js';
 import * as sessionSecrets from './sessionSecrets.js';
 import { orderActions } from './actionOrdering.js';
@@ -334,7 +335,7 @@ export async function getActionsBySession(sessionId) {
     `SELECT id, session_id, sequence, action_type, url, locator_type,
             locator_value_1, locator_value_2, locator_value_3, locator_value_4,
             locator_value_5, locator_value_6, locator_value_7,
-            input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, click_point, code, known_fault, created_at
+            input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, click_point, code, known_fault, created_at, captured_at
      FROM actions
      WHERE session_id = $1
      ORDER BY sequence ASC`,
@@ -342,7 +343,7 @@ export async function getActionsBySession(sessionId) {
   );
   // A design check once kept a Figma token in its own data. Migration 088 removed those;
   // this is the second line, so no answer and no job can carry one.
-  return stepsWithoutTokens(result.rows);
+  return withRecordedWaits(stepsWithoutTokens(result.rows));
 }
 
 export async function deleteSession(id) {

@@ -22,7 +22,9 @@ try {
   // The rule that tells the two messages apart, as the person writes it.
   await must('PUT', `/sessions/actions/${step.id}`, { value: JSON.stringify({ ...spec, checks: [{ field: 'requestBody', op: 'equals', path: '$.name', value: 'Results' }, { field: 'status', op: 'equals', value: '200' }] }) }, state().token);
   const out = await runBrowser(x, sessionId); console.log(summary(out));
-  say(spec.timeoutMs === 35000 || spec.timeoutMs === 40000, 'the check waits longer than usual', spec.timeoutMs);
-  say(out.results.every(r => r.status === 'passed'), 'the run finds the late message', out.results.map(r => r.error_message).filter(Boolean).join(' '));
+  // A recorder before 1.0.48 writes no time: the backend reads it from the recording (lib/recordedWait.js).
+  if (process.env.OLD_RECORDER) say(spec.timeoutMs == null && (await getSession(sessionId)).find(a => a.id === step.id).recorded_wait_ms >= 35000, 'the old check is given the longer wait');
+  else say(spec.timeoutMs === 35000 || spec.timeoutMs === 40000, 'the check waits longer than usual', spec.timeoutMs);
+  say(out.results.every(r => r.status === 'passed' || (process.env.OLD_RECORDER && r.status === 'warned')), 'the run finds the late message', out.results.map(r => r.error_message).filter(Boolean).join(' '));
 } catch (e) { bad++; console.log('FAIL ', String(e.message).slice(0, 700)); }
 await x.ctx.close(); srv.close(); console.log(bad ? `${bad} problem(s)` : 'all passed'); process.exit(bad ? 1 : 0);

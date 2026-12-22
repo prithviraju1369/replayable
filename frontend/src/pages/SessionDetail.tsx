@@ -928,7 +928,7 @@ function NetworkSpecEditor({ action, functionalActions, onSave, timeZone = null 
           <input
             type="number" min={0} step={0.5}
             value={waitSeconds}
-            placeholder={isNotCalled ? '1.5' : '10'}
+            placeholder={isNotCalled ? '1.5' : String((action.recorded_wait_ms ?? 10000) / 1000)}
             onChange={e => { setWaitSeconds(e.target.value); mark(); }}
             className="w-20 text-xs border border-brand-300 rounded px-1.5 py-1 bg-card outline-none focus:ring-1 focus:ring-brand-300"
             title={isNotCalled ? 'How long to watch before being sure it does not happen' : 'How long to wait before the test fails'}
@@ -981,6 +981,7 @@ function NetworkSpecEditor({ action, functionalActions, onSave, timeZone = null 
         {windowMode !== 'page-load' && !anchorStep && ' (the step before)'}
         {' · '}{occurrenceLabel[occurrence] ?? (/^\d+$/.test(occurrence) ? `the ${ordinal(Number(occurrence))} time` : `time ${occurrence}`)}
         {waitSeconds && ` · ${isNotCalled ? 'watches' : 'waits'} ${waitSeconds} s`}
+        {!waitSeconds && action.recorded_wait_ms && ` · waits ${action.recorded_wait_ms / 1000} s, because it came late when it was recorded`}
         {!isNotCalled && callsValue && ` · ${callsOp === 'gte' ? 'at least' : callsOp === 'lte' ? 'at most' : 'exactly'} ${callsValue} time(s)`}
       </div>
     </div>

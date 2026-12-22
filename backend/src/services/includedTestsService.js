@@ -7,6 +7,7 @@ import { stepHashes } from '../lib/stepHash.js';
 import * as sessionService from './sessionService.js';
 import { expandIncludedTests, usesOtherTests } from '../lib/includedTests.js';
 import { unrollBlocks } from '../lib/stepBlocks.js';
+import { useRecordedWaits } from '../lib/recordedWait.js';
 
 // → { actions, includedSessionIds }. Refuses (422, `code`) in words when a step names a
 // test that cannot be run in its place.
@@ -21,7 +22,7 @@ export async function actionsForRun(sessionId, { withoutStep = null, leaveOut = 
   const { rows: [of] } = await query('SELECT p.org_id FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id = $1', [sessionId]);
   const stepsHash = of ? (await stepHashes(query, of.org_id, [sessionId])).get(sessionId) : null;
   const withOthers = await withUsedTests(sessionId, withoutStep, leaveOut);
-  return { actions: unrollBlocks(withOthers.actions).actions, includedSessionIds: withOthers.includedSessionIds, stepsHash, leftOut: withOthers.leftOut };
+  return { actions: unrollBlocks(useRecordedWaits(withOthers.actions)).actions, includedSessionIds: withOthers.includedSessionIds, stepsHash, leftOut: withOthers.leftOut };
 }
 async function withUsedTests(sessionId, withoutStep = null, leaveOut = null) {
   const out = new Set(Array.isArray(leaveOut) ? leaveOut.map(String) : []);
