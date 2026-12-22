@@ -13,7 +13,7 @@
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
 import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
-import { isSensitiveField, redactBodyText, redactKnownValues } from './bodyRedaction.js';
+import { isSensitiveField, redactBodyText, redactKnownValues, REDACTED_VALUE } from './bodyRedaction.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
 import { notOpenable } from './openableAddress.js';
@@ -338,7 +338,7 @@ function readPageValue(parts) {
     if (typeof v !== 'object') return { text: String(v).slice(0, LONG), none: v === '' };
     let t; try { t = JSON.stringify(v, function (k, x) { if (x !== null && typeof x === 'object' && stored(x)) kept = true; return x; }); } catch { /* it holds itself, or an element of the page */ }
     if (typeof t !== 'string') t = Object.prototype.toString.call(v);
-    return { text: t.slice(0, LONG), none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
+    return { text: t.slice(0, LONG), cut: t.length > LONG, none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
   };
   // One letter wrong, missing, too many or two swapped, or only the capitals differ.
   const alike = (a, b) => {
@@ -386,8 +386,16 @@ function judgePageValue(parts, { found, lost }, spec) {
 }
 // What a run may say of a value: nothing of a cookie, a stored value or one named like a password or a
 // token; in an object those fields are taken out, and the run's own secrets are, before it is cut short.
+// An object too long to read whole is not said either: what a field in it belongs to is not known.
 const NOT_SAID = 'a value that is not shown: it may be a sign-in';
-const sayable = (text, parts, kept, secrets) => (kept || parts.some(p => typeof p === 'string' && isSensitiveField(p)) ? null : clipText(redactKnownValues(redactBodyText(text), secrets), 120));
+const nameOf = (raw) => { try { return decodeURIComponent(raw); } catch { return raw; } };
+// A text inside it may be an address with a token in it, or an object written as text.
+const cleanText = (t, deep = 0) => {
+  if (deep < 4 && /^\s*[[{]/.test(t)) { try { return JSON.stringify(cleanAll(JSON.parse(redactBodyText(t)), deep + 1)); } catch { /* it only looks like one */ } }
+  return redactBodyText(t).replace(/([?&#;])([^=&#;?\s"]{1,200})=([^&#;\s"]+)/g, (m, sep, name) => (isSensitiveField(nameOf(name)) || /^(code|sig|signature|session_?id|sid)$/i.test(name) ? `${sep}${name}=${REDACTED_VALUE}` : m));
+};
+const cleanAll = (v, deep) => (typeof v === 'string' ? cleanText(v, deep) : Array.isArray(v) ? v.map(x => cleanAll(x, deep)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanAll(x, deep)])) : v);
+const sayable = ({ text: t, cut }, parts, kept, secrets) => (kept || cut || parts.some(p => typeof p === 'string' && isSensitiveField(p)) ? null : clipText(redactKnownValues(cleanText(t), secrets), 120));
 async function assertPageValue(page, spec, deadline, secrets = []) {
   const parts = pageValueParts(spec.name);
   if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);
@@ -399,12 +407,12 @@ async function assertPageValue(page, spec, deadline, secrets = []) {
   for (;;) {
     const got = await page.evaluate(readPageValue, sent).catch(() => null);
     if (got) last = got;
-    const all = last.found.slice(0, 5).map(f => sayable(f.text, parts, last.kept, secrets)), shown = all.filter(s => s !== null);
+    const all = last.found.slice(0, 5).map(f => sayable(f, parts, last.kept, secrets)), shown = all.filter(s => s !== null);
     if (got && judgePageValue(parts, got, spec)) return { selectorUsed: null, visualComparison: { ...details, actual: shown[0] ?? null, passed: true } };
     if (Date.now() >= deadline) {
       const more = last.found.length > shown.length ? ` and ${last.found.length - shown.length} more` : '';
       const meant = last.near ? `, did you mean “${writtenAs([last.near])}”?` : '';
-      const is = last.found.length ? (op === 'notExists' ? 'it is there' : shown.length ? `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}` : `the page has ${NOT_SAID}`)
+      const is = last.found.length ? (op === 'notExists' ? 'it is there' : shown.length ? `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}` : `the page has ${last.found.some(f => f.cut) && !last.kept ? 'a value too long to show' : NOT_SAID}`)
         : parts[last.lost] === ANY_ENTRY ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it is not a list`
         : last.lost > 0 && last.lost < parts.length ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it has no “${writtenAs(parts.slice(last.lost, last.lost + 1))}”${meant}`
         : last.lost === parts.length && any ? 'no entry of the list has it' : last.lost === 0 ? `the page has no “${writtenAs(parts.slice(0, 1))}”${meant || ': is the name written right?'}` : 'it is not there';

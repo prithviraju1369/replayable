@@ -651,7 +651,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       await report.runStatus(runId, 'running', { grid: { networkChecks, browserVersion: browser.version?.(), ...(allowancesNote ? { note: allowancesNote } : {}) } });
     }
     started = true;
-    const networkLog = networkCapture ? await attachNetworkCapture(page, { secrets: secretValuesOf(job.variables) }) : Object.assign([], { other: [], drain: async () => {}, pages: () => [] });
+    const networkLog = networkCapture ? await attachNetworkCapture(page, { secrets: secretValuesOf(job.variables) }) : Object.assign([], { secrets: secretValuesOf(job.variables), other: [], drain: async () => {}, pages: () => [] });
     // Native dialogs on every page of the context: armed answers from the recording, a
     // defined default for the rest (dialogs.js).
     const dialogs = createDialogManager({ accept: acceptsDialogs(actions) });
