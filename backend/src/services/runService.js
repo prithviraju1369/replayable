@@ -398,7 +398,7 @@ export async function getMatrix(matrixId) {
 // The step columns the run page needs, frozen into the result row when it is written.
 export const SNAPSHOT_FIELDS = ['action_type', 'url', 'value', 'input_type', 'visual_check_data', 'warn_only',
   'locator_value_1', 'locator_value_2', 'locator_value_3', 'locator_value_4', 'locator_value_5', 'locator_value_6', 'locator_value_7', 'frame_chain', 'click_point',
-  'only_if_shown', 'typed', 'typed_over', 'turned_off'];
+  'only_if_shown', 'typed', 'typed_over', 'turned_off', 'first_selector_only'];
 // What a step of a RUN carries and no row of `actions` has (so never asked of that table):
 // `from_test`, on a step another test brought into this run (lib/includedTests.js).
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -415,7 +415,7 @@ export function fromTestOf(value) {
   const at = Number(value.at);
   return { id: String(value.id).toLowerCase(), title: String(value.title || '').slice(0, 200), at: Number.isInteger(at) && at > 0 ? at : null };
 }
-const BOOLEAN_SNAPSHOT_FIELDS = new Set(['warn_only', 'only_if_shown', 'typed', 'typed_over', 'turned_off']);
+const BOOLEAN_SNAPSHOT_FIELDS = new Set(['warn_only', 'only_if_shown', 'typed', 'typed_over', 'turned_off', 'first_selector_only']);
 
 // The steps of a run as they are kept on it when no job holds them (a run in the person's
 // own browser): what a result's snapshot is made of, and nothing more. `actions` must be

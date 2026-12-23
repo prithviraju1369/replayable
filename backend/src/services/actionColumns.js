@@ -15,6 +15,8 @@ export const ACTION_STEP_COLUMNS = [
   'frame_chain',
   // Where in the element a recorded click landed (sessionService sanitizeClickPoint).
   'click_point',
+  // Of what kind its element is, for a page that shows other data (migration 020, lib/byKind.js).
+  'by_kind',
   // Run the step only when its element shows up (migration 094).
   'only_if_shown',
   // A fill whose text was entered with the keyboard: replayed key by key (migration 102).
@@ -23,14 +25,16 @@ export const ACTION_STEP_COLUMNS = [
   'typed_over',
   // A step a run leaves out until it is switched on again (migration 131, runner engine/turnedOff.js).
   'turned_off',
+  // Found by its first selector or not at all (migration 021, lib/firstSelectorOnly.js).
+  'first_selector_only',
   // What the code a step came from says about it (migration 108, lib/codeImport/stepCode.js).
   'code',
   // A known fault: the run passes while this step fails (migration 128, lib/expectedFailure.js).
   'known_fault',
 ];
 
-const BOOLEAN_COLUMNS = new Set(['warn_only', 'only_if_shown', 'typed', 'typed_over', 'turned_off']);
-const JSON_COLUMNS = new Set(['visual_check_data', 'extra_headers', 'frame_chain', 'click_point', 'code', 'known_fault']);
+const BOOLEAN_COLUMNS = new Set(['warn_only', 'only_if_shown', 'typed', 'typed_over', 'turned_off', 'first_selector_only']);
+const JSON_COLUMNS = new Set(['visual_check_data', 'extra_headers', 'frame_chain', 'click_point', 'by_kind', 'code', 'known_fault']);
 
 function columnValue(column, row) {
   const v = row[column];

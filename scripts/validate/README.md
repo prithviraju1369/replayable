@@ -33,6 +33,8 @@ node values.mjs [hosted,cli,browser] # "Values…": several clicks in the record
 node point-not-type.mjs        # the dashboard's "point instead of type" pieces clicked through: environment location, tick boxes and mailbox form, a block's condition from the test's elements, a forced answer from the last run's requests, the email's code by example (own page on :8975)
 node marked-text.mjs [hosted,cli,browser] # "Text is on the page" with a marked changing part: recorded in the extension, replayed everywhere (own page on :8976)
 node other-layout.mjs [hosted,browser] # class names made anew by a next build, and a page that answers with another layout: a check never takes a look-alike (own page on :8984)
+node record-changes.mjs [hosted,browser] # recorded by clicks, then run after the page's next release (new made-up names, one box more, cards in another order, other prices): the same card and row are pressed; an Enter that presses a hidden button (own page on :8985)
+node kinds.mjs # data or template: a step recorded on one answer, run on others; about half of the cases must fail (58 cases, needs nothing running, under a minute)
 node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is added, and "Leave one out…" of a selection of values (own page on :8977)
 node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
 node keep-open.mjs both|key    # what is open on the page (a menu, a popover, a tooltip) stays open until the check on it is added, for eight ways a page closes things (own page on :8991)

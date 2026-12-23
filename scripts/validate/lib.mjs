@@ -4,7 +4,8 @@ export const API=process.env.QA_API_URL||'http://localhost:5001', PLAT=new URL('
 const dir=path.dirname(new URL(import.meta.url).pathname); const STATE=process.env.QA_VALIDATE_STATE||path.join(dir,'state.json');
 export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 export async function call(method,p,body,token,extra={}){const r=await fetch(API+'/api'+p,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{}),...extra},body:body===undefined?undefined:JSON.stringify(body)});let d={};try{d=await r.json()}catch{};return {...d,status:r.status,ok:r.ok,_raw:d};}
-export async function must(method,p,body,token){const r=await call(method,p,body,token);if(!r.ok)throw new Error(`${method} ${p} → ${r.status} ${JSON.stringify(r._raw).slice(0,300)}`);return r;}
+// "Too many requests" (several walks at once) is an answer to wait for, not a failure of what is tried.
+export async function must(method,p,body,token){let r=await call(method,p,body,token);for(let i=0;r.status===429&&i<12;i++){await sleep(5000);r=await call(method,p,body,token);}if(!r.ok)throw new Error(`${method} ${p} → ${r.status} ${JSON.stringify(r._raw).slice(0,300)}`);return r;}
 export function state(){return JSON.parse(fs.readFileSync(STATE,'utf8'));}
 export function saveState(s){fs.writeFileSync(STATE,JSON.stringify(s,null,1));}
 // Public demo sites use passwords that are in breach lists; Chrome's own "password found in a data

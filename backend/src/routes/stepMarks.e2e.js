@@ -288,3 +288,61 @@ test('"Turn this step off": kept on the step, carried by the run\'s job, by a co
   assert.equal((await api(`/sessions/actions/${cart.id}`, { method: 'PUT', token: owner.token, body: { turned_off: false } })).data.action.turned_off, false);
   assert.equal((await jobOf(await startRun(id))).payload.minApp ?? null, null);
 });
+
+test('of what kind a step\'s thing is: saved, sent with the run, tied to the recorded one and untied, exported and imported', async () => {
+  const of = "//button[@aria-label='Open details for The Lindenhof']";
+  const byKind = { of, selectors: ["//button[starts-with(@aria-label, 'Open details for ')]"], where: [{ at: 1, fromEnd: 0, lists: 1 }], up: 3, names: ['The Lindenhof'], name: 'The Lindenhof', reads: { from: 'aria-label', start: 'Open details for ', end: '' }, nameAt: [0, 0] };
+  const id = await newTest('Opens a hotel', [open, { ...step(2, 'click', of, {}), locatorType: 'xpath', byKind: { ...byKind, evil: '<script>' } }, step(3, 'click', '#cart')]);
+  const [, hotel, cart] = await stepsOf(id);
+  assert.deepEqual(hotel.by_kind, byKind, 'what no engine reads is not kept');
+  assert.equal(cart.by_kind, null);
+
+  const sent = async () => (await jobOf(await startRun(id))).payload.actions.find(a => a.locator_value_1 === of).by_kind;
+  assert.deepEqual(await sent(), byKind);
+  const tie = async (step_, on) => { const r = await api(`/sessions/actions/${step_.id}`, { method: 'PUT', token: owner.token, body: { only_this_one: on } }); assert.equal(r.status, 200, r.text); return r.data.action.by_kind; };
+  assert.deepEqual(await tie(hotel, true), { ...byKind, only: true });
+  assert.equal((await sent()).only, true, 'the run is told');
+  assert.deepEqual(await tie(hotel, false), byKind);
+  assert.equal(await tie(cart, true), null, 'a step without a kind has nothing to tie');
+  // Pointed at something else: the old thing's kind goes, unless the step is tied to one item (it then takes only what it is pointed at).
+  const point = async (at) => (await api(`/sessions/actions/${hotel.id}`, { method: 'PUT', token: owner.token, body: { locator_value_1: at } })).data.action.by_kind;
+  assert.deepEqual(await point(of), byKind, 'saved again with the same selector: it stays');
+  await tie(hotel, true); assert.equal((await point('#other')).only, true);
+  await tie(hotel, false); assert.equal(await point('#third'), null);
+  await query('UPDATE actions SET locator_value_1 = $2, by_kind = $3 WHERE id = $1', [hotel.id, of, JSON.stringify(byKind)]);
+
+  const out = await api('/export', { method: 'POST', token: owner.token, body: { projectIds: [projectId] } });
+  assert.equal(out.status, 200, out.text);
+  const steps = out.data.bundle.projects[0].sessions.find(x => x.title === 'Opens a hotel').actions;
+  assert.deepEqual(steps.find(a => a.byKind).byKind, byKind);
+  const back = await api('/import', { method: 'POST', token: owner.token, body: out.data.bundle });
+  assert.equal(back.status, 200, back.text);
+  const { rows } = await query(`SELECT a.by_kind FROM actions a JOIN sessions s ON s.id = a.session_id WHERE s.title LIKE 'Opens a hotel%' AND s.id <> $1 AND a.by_kind IS NOT NULL`, [id]);
+  assert.ok(rows.length >= 1 && rows.every(r => JSON.stringify(Object.keys(r.by_kind).sort()) === JSON.stringify(Object.keys(byKind).sort())), 'the imported test has it as well');
+});
+
+test('"Use only selector 1": the run is sent that one alone, the step keeps the others, and copies carry it', async () => {
+  const of = "//a[@class='name']//div";
+  const byKind = { of, selectors: ['//h2//div'], where: [{ at: 0, fromEnd: 0, lists: 1 }], up: 0, names: ['The Lindenhof'], name: 'The Lindenhof' };
+  const id = await newTest('Sticks to one', [open, { ...step(2, 'click', of, {}), locatorType: 'xpath', locatorValues: [of, '#second', '/html/body/p[1]'], byKind }]);
+  const [, name] = await stepsOf(id);
+  assert.equal(name.first_selector_only, false, 'a step of today runs as before');
+  const sent = async (test_) => (await jobOf(await startRun(test_))).payload.actions.find(a => a.locator_value_1 === of);
+  assert.equal((await sent(id)).locator_value_2, '#second');
+  const put = async (on) => { const r = await api(`/sessions/actions/${name.id}`, { method: 'PUT', token: owner.token, body: { first_selector_only: on } }); assert.equal(r.status, 200, r.text); return r.data.action; };
+  const now = await put(true);
+  assert.deepEqual([now.first_selector_only, now.locator_value_2, now.by_kind.of], [true, '#second', of], 'nothing is lost');
+  const alone = await sent(id);
+  assert.deepEqual([alone.first_selector_only, alone.locator_value_2, alone.locator_value_3, alone.by_kind], [true, null, null, null]);
+
+  const copy = await api(`/sessions/${id}/copy-steps`, { method: 'POST', token: owner.token, body: { actionIds: [name.id], target: { mode: 'new', projectId, title: 'Sticks as well' } } });
+  assert.equal((await stepsOf(copy.data.session.id))[0].first_selector_only, true, 'a copy of the step');
+  const out = await api('/export', { method: 'POST', token: owner.token, body: { projectIds: [projectId] } });
+  assert.equal(out.data.bundle.projects[0].sessions.find(x => x.title === 'Sticks to one').actions[1].firstSelectorOnly, true);
+  assert.equal((await api('/import', { method: 'POST', token: owner.token, body: out.data.bundle })).status, 200);
+  const { rows } = await query("SELECT a.first_selector_only FROM actions a JOIN sessions s ON s.id = a.session_id WHERE s.title LIKE 'Sticks to one%' AND s.id <> $1 AND a.locator_value_1 = $2", [id, of]);
+  assert.ok(rows.length >= 1 && rows.every(r => r.first_selector_only === true), 'the imported test');
+
+  await put(false);
+  assert.deepEqual([(await sent(id)).locator_value_2, (await sent(id)).by_kind.of], ['#second', of], 'off again: everything is tried');
+});

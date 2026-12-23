@@ -43,6 +43,9 @@ export const HIDDEN_NOT_THERE_NEXT = 'What to do: “is on the page but not show
 export const THERE_BUT_HIDDEN_NEXT = 'What to do: it is in a hidden part of the page, so the screenshot does not show it. If it is enough that nobody can see it, delete this step and add a check that it “is not shown” (for a text: “The page does not say…”).';
 const onlyHidden = (step) => { try { const rules = JSON.parse(String(step.value)).rules; return rules.length === 1 && rules[0].kind === 'state' && rules[0].name === 'hidden'; } catch { return false; } };
 export const TEXT_NOT_THERE_NEXT = 'What to do: look at the screenshot to see what the page said. If the wording has changed, press “Change this step” and write the new words.';
+/** A step that accepts only the recorded item, or only its first selector: the setting is why nothing else was tried. */
+export const ONLY_THIS_NEXT = 'What to do: look at the screenshot. If another item is fine as well, turn off “Only accept…” in this step’s menu on the test’s page.';
+export const FIRST_ONLY_NEXT = 'What to do: this step uses only its selector 1, so nothing else was tried. On the test’s page, turn on “Technical details” and open the step: change selector 1, or untick “Use only selector 1”.';
 const waited = (ms) => (ms ? ` (waited ${Math.round(Number(ms) / 1000)} s)` : '');
 
 function pathOf(url) {
@@ -319,6 +322,11 @@ export function humanizeStepError(raw, of) {
   const gone = goneNow ? [goneNow[0], goneNow[1] ? String(Number(goneNow[1]) * 1000) : undefined] : text.match(/^Element not found(?: within (\d+)\s*ms)?/i);
   if (gone && !/^Element not found within \d+ms with the code's own locator \([\s\S]*?\): /.test(text)) {
     const name = missingName(of);
+    if (of?.first_selector_only === true) return { summary: `Selector 1 found nothing on the page${waited(gone[1])}`, detail: text, next: FIRST_ONLY_NEXT };
+    const tied = text.match(/^Not found on the page after [\d.]+ s(?:: “([\s\S]+?)”)?\. This step is only about that one, so no other was taken\.$/);
+    if (tied) return { summary: `${tied[1] ? `“${cut(tied[1])}”` : 'The recorded item'} was not on the page${waited(gone[1])}. This step accepts only that one, so no other was used.`, detail: text, next: ONLY_THIS_NEXT };
+    const kind = text.match(/^Not found on the page after [\d.]+ s: neither “([\s\S]+?)” nor anything else of its kind was there\.$/);
+    if (kind) return { summary: `Neither “${cut(kind[1])}” nor another item like it was found on the page${waited(gone[1])}`, detail: text, next: NOT_THERE_NEXT };
     if (name) return { summary: `${name} was not on the page${waited(gone[1])}`, detail: text, next: onlyHidden(of) ? HIDDEN_NOT_THERE_NEXT : /^The text /.test(name) ? TEXT_NOT_THERE_NEXT : NOT_THERE_NEXT };
   }
   const wordsNow = text.match(/^The text “([\s\S]+?)” was not on the page(?: \(waited ([\d.]+) s\))?$/);

@@ -4,8 +4,8 @@
 import type { RunResult } from '../types';
 
 export type LocatorOutcome = 'used' | 'agree' | 'mismatch' | 'not-found' | 'hidden' | 'invalid' | 'skipped';
-export interface LocatorAttempt { index: number; selector: string; outcome: LocatorOutcome; matches?: number }
-export interface LocatorLog { used: string | null; index: number | null; total: number; healed: boolean; attempts: LocatorAttempt[]; durationMs?: number; consensus?: { votes: number; dissent: number } }
+export interface LocatorAttempt { index: number; selector: string; outcome: LocatorOutcome; matches?: number; label?: string }
+export interface LocatorLog { used: string | null; index: number | null; total: number; healed: boolean; attempts: LocatorAttempt[]; durationMs?: number; consensus?: { votes: number; dissent: number }; byKind?: { recorded: string | null; found: string | null } }
 
 export function recordedChain(r: RunResult): string[] {
   return [r.locator_value_1, r.locator_value_2, r.locator_value_3, r.locator_value_4, r.locator_value_5, r.locator_value_6, r.locator_value_7].filter((v): v is string => !!v);
@@ -31,11 +31,24 @@ export function locatorLogOf(r: RunResult): LocatorLog | null {
   };
 }
 
-export type LocatorPosition = { kind: 'primary' | 'fallback' | 'none' | 'n/a'; label: string; title: string };
+// What a person reads of the ways a step tried. A step that used another item of the same kind
+// found it by none of the recorded ways: the one it did use is shown as well, as the last.
+export function attemptsShown(log: LocatorLog): LocatorAttempt[] {
+  // Nothing worked, so none was "not needed": these were left out because they do not say which item is meant.
+  if (!log.used) return log.attempts.map(a => (a.outcome === 'skipped' ? { ...a, label: 'not used: it does not say which item' } : a));
+  if (!log.byKind) return log.attempts;
+  return [
+    ...log.attempts.map(a => (a.outcome === 'skipped' ? { ...a, label: 'not used: it does not say which item' } : a)),
+    { index: log.attempts.length + 1, selector: log.used, outcome: 'used', label: log.byKind.found && log.byKind.found !== log.byKind.recorded ? 'found another item of the same kind, used' : 'found it in another place, used' },
+  ];
+}
+
+export type LocatorPosition = { kind: 'primary' | 'fallback' | 'kind' | 'none' | 'n/a'; label: string; title: string };
 
 export function locatorPosition(r: RunResult): LocatorPosition {
   const log = locatorLogOf(r);
   if (!log) return { kind: 'n/a', label: '', title: 'This step does not have to find anything on the page' };
+  if (log.byKind) return { kind: 'kind', label: 'same kind', title: 'The recorded item was not on the page, so another one of the same kind was used' };
   if (log.index == null) return { kind: 'none', label: 'none worked', title: `None of the ${log.total} recorded locator(s) found something that can be seen on the page` };
   if (log.index === 1) return { kind: 'primary', label: 'first locator', title: 'The first recorded locator found it' };
   return { kind: 'fallback', label: `fallback #${log.index} of ${log.total}`, title: `The first recorded locator did not find it; locator ${log.index} of ${log.total} was used. The page may have changed: recording the step again makes it steady.` };
@@ -62,7 +75,7 @@ export function locatorLogAsCsv(results: RunResult[]): string {
   const rows = [['step', 'action', 'status', 'used_locator', 'position', 'total_locators', 'attempt', 'attempt_locator', 'attempt_outcome', 'matches']];
   for (const r of results.filter(usesLocators)) {
     const log = locatorLogOf(r)!;
-    for (const a of log.attempts) rows.push([r.sequence, r.action_type, r.status, log.used ?? '', log.index ?? '', log.total, a.index, a.selector, a.outcome, a.matches ?? ''].map(String));
+    for (const a of attemptsShown(log)) rows.push([r.sequence, r.action_type, r.status, log.used ?? '', log.index ?? '', log.total, a.index, a.selector, a.outcome, a.matches ?? ''].map(String));
   }
   return rows.map(row => row.map(esc).join(',')).join('\n');
 }

@@ -48,23 +48,8 @@ var __qaExt = (() => {
     return `concat(${parts})`;
   }
 
-  // replayable-recorder/src/selectors/strategies/testAttributes.js
-  var TEST_ATTRS = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id"];
-  function generateTestAttributeSelector(element) {
-    for (const attr2 of TEST_ATTRS) {
-      const value = element.getAttribute(attr2);
-      if (!value) continue;
-      const tag = xpathTag(element);
-      return [
-        `[${attr2}="${value}"]`,
-        `//${tag}[@${attr2}=${xpathLiteral(value)}]`
-      ];
-    }
-    return null;
-  }
-
   // replayable-recorder/src/selectors/landmarks.js
-  var TEST_ATTRS2 = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id"];
+  var TEST_ATTRS = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id"];
   var REGION_TAGS = /* @__PURE__ */ new Set(["main", "nav", "header", "footer", "aside", "form", "dialog", "table", "section", "article", "fieldset"]);
   var ROW_TAGS = /* @__PURE__ */ new Set(["tr", "li", "article", "section", "div", "a", "label", "option"]);
   var MAX_LANDMARK_DEPTH = 10;
@@ -74,6 +59,7 @@ var __qaExt = (() => {
     const v = String(value || "");
     if (!v) return true;
     if (/(^|[^a-z0-9]):r[0-9a-z]*:/i.test(v)) return true;
+    if (/(^|[^a-z0-9])_r_[0-9a-z]+_/i.test(v) || /\u00ab[a-z0-9]+\u00bb/i.test(v)) return true;
     if (/^(mat|cdk|mdc|mat-mdc)-[a-z-]*\d+$/i.test(v)) return true;
     if (/^css-[a-z0-9]{4,}$/.test(v) || /^sc-[A-Za-z]{5,}$/.test(v)) return true;
     if (/^[a-f0-9]{8,}$/i.test(v)) return true;
@@ -140,7 +126,7 @@ var __qaExt = (() => {
     return el.tagName.toLowerCase();
   }
   function attributePredicate(el) {
-    for (const attr2 of TEST_ATTRS2) {
+    for (const attr2 of TEST_ATTRS) {
       const v = el.getAttribute(attr2);
       if (v && !looksGenerated(v)) return { predicate: `@${attr2}=${xpathLiteral(v)}`, kind: "test-attr", score: 95 };
     }
@@ -152,6 +138,11 @@ var __qaExt = (() => {
     if (name && !looksGenerated(name)) return { predicate: `@name=${xpathLiteral(name)}`, kind: "name", score: 75 };
     if (role && !["presentation", "none", "group", "generic"].includes(role)) return { predicate: `@role=${xpathLiteral(role)}`, kind: "role", score: 60 };
     return null;
+  }
+  function headingText(el) {
+    const heading = Array.from(el.children).find((c) => /^(H[1-6]|CAPTION|LEGEND|SUMMARY)$/.test(c.tagName));
+    const text = heading ? normText(heading) : "";
+    return text && text.length <= HEADING_TEXT_MAX ? { tag: tagOf(heading), text, el: heading } : null;
   }
   function headingPredicate(el) {
     const heading = Array.from(el.children).find((c) => /^(H[1-6]|CAPTION|LEGEND|SUMMARY)$/.test(c.tagName));
@@ -170,22 +161,25 @@ var __qaExt = (() => {
     }
   }
   function rowPredicate(el, target = null) {
-    if (!ROW_TAGS.has(tagOf(el))) return null;
-    const parent = el.parentElement;
-    if (!parent) return null;
-    const siblings = Array.from(parent.children).filter((c) => c !== el && c.tagName === el.tagName);
-    if (siblings.length === 0) return null;
-    const siblingTexts = siblings.map(normText);
-    const usable = (c) => !(target && (c === target || target.contains(c) || c.contains(target))) && !closestSafe(c, VOLATILE_TEXT);
-    const leaves = Array.from(el.querySelectorAll("*")).filter((c) => c.children.length === 0 && usable(c));
-    const candidates = leaves.map((c) => ({ text: normText(c), naming: !!closestSafe(c, NAMING_TEXT) })).filter((c) => c.text && c.text.length <= ROW_TEXT_MAX);
-    const unique2 = candidates.filter((c) => !siblingTexts.some((st) => st.includes(c.text)));
-    if (unique2.length === 0) return null;
-    const wordy = (t) => /[A-Za-z]{2,}/.test(t) && !/^[\W\d.,%$€£-]+$/.test(t);
-    const best = [...unique2].sort((a, b) => wordy(b.text) - wordy(a.text) || b.naming - a.naming || a.text.length - b.text.length)[0];
-    if (!wordy(best.text)) return null;
+    const best = rowTexts(el, target)[0];
+    if (!best) return null;
     const text = best.text;
     return { predicate: `.//*[normalize-space(.)=${xpathLiteral(text)}] or normalize-space(.)=${xpathLiteral(text)}`, kind: "row-text", score: best.naming ? 70 : 55, rowText: text };
+  }
+  function rowTexts(el, target = null) {
+    if (!ROW_TAGS.has(tagOf(el))) return [];
+    const parent = el.parentElement;
+    if (!parent) return [];
+    const siblings = Array.from(parent.children).filter((c) => c !== el && c.tagName === el.tagName);
+    if (siblings.length === 0) return [];
+    const siblingTexts = siblings.map(normText);
+    const usable = (c) => !(target && (c === target || target.contains(c) || c.contains(target))) && !closestSafe(c, VOLATILE_TEXT);
+    const leaves2 = Array.from(el.querySelectorAll("*")).filter((c) => c.children.length === 0 && usable(c));
+    const candidates = leaves2.map((c) => ({ text: normText(c), naming: !!closestSafe(c, NAMING_TEXT) })).filter((c) => c.text && c.text.length <= ROW_TEXT_MAX);
+    const unique2 = candidates.filter((c) => !siblingTexts.some((st) => st.includes(c.text)));
+    const wordy2 = (t) => /[A-Za-z]{2,}/.test(t) && !/^[\W\d.,%$€£-]+$/.test(t);
+    const seen2 = /* @__PURE__ */ new Set();
+    return unique2.filter((c) => wordy2(c.text) && !seen2.has(c.text) && seen2.add(c.text)).sort((a, b) => b.naming - a.naming || a.text.length - b.text.length);
   }
   function collectLandmarks(element, { maxDepth = MAX_LANDMARK_DEPTH, root = document.body } = {}) {
     const out = [];
@@ -209,67 +203,6 @@ var __qaExt = (() => {
       depth++;
     }
     return out;
-  }
-
-  // replayable-recorder/src/selectors/strategies/anchoredXpath.js
-  var OWN_TEXT_MAX = 60;
-  var MAX_CANDIDATES = 10;
-  var MAX_OWN_PREDICATES = 3;
-  var TEXTUAL = /* @__PURE__ */ new Set(["BUTTON", "A", "LABEL", "SPAN", "LI", "TD", "TH", "OPTION", "SUMMARY", "LEGEND", "H1", "H2", "H3", "H4", "H5", "H6", "P", "DIV", "DT", "DD"]);
-  function ownPredicates(element) {
-    const out = [];
-    for (const attr2 of TEST_ATTRS2) {
-      const v = element.getAttribute(attr2);
-      if (v && !looksGenerated(v)) out.push({ predicate: `@${attr2}=${xpathLiteral(v)}`, kind: "test-attr", score: 95 });
-    }
-    if (element.id && !looksGenerated(element.id)) out.push({ predicate: `@id=${xpathLiteral(element.id)}`, kind: "id", score: 88 });
-    const name = element.getAttribute("name");
-    if (name && !looksGenerated(name)) out.push({ predicate: `@name=${xpathLiteral(name)}`, kind: "name", score: 82 });
-    const ariaLabel = element.getAttribute("aria-label");
-    if (ariaLabel && ariaLabel.length < 80) out.push({ predicate: `@aria-label=${xpathLiteral(ariaLabel)}`, kind: "aria-label", score: 80 });
-    const placeholder = element.getAttribute("placeholder");
-    if (placeholder && placeholder.length < 60) out.push({ predicate: `@placeholder=${xpathLiteral(placeholder)}`, kind: "placeholder", score: 72 });
-    const title = element.getAttribute("title");
-    if (title && title.length < 60) out.push({ predicate: `@title=${xpathLiteral(title)}`, kind: "title", score: 68 });
-    if (TEXTUAL.has(element.tagName)) {
-      const text = normText(element);
-      if (text && text.length <= OWN_TEXT_MAX) out.push({ predicate: `normalize-space(.)=${xpathLiteral(text)}`, kind: "text", score: 70 });
-    }
-    const role = element.getAttribute("role");
-    const type = element.getAttribute("type");
-    if (role && type) out.push({ predicate: `@role=${xpathLiteral(role)} and @type=${xpathLiteral(type)}`, kind: "role-type", score: 55 });
-    else if (type && /^(submit|reset|checkbox|radio|search|email|password|tel|url|number|file|date)$/.test(type)) out.push({ predicate: `@type=${xpathLiteral(type)}`, kind: "type", score: 45 });
-    else if (role) out.push({ predicate: `@role=${xpathLiteral(role)}`, kind: "role", score: 45 });
-    const alt = element.getAttribute("alt");
-    if (alt && alt.length < 60) out.push({ predicate: `@alt=${xpathLiteral(alt)}`, kind: "alt", score: 66 });
-    const href = element.getAttribute("href");
-    if (href && href !== "#" && !/^javascript:/i.test(href) && href.length < 120 && !/[?&](sid|token|session|ts|_)=/i.test(href)) out.push({ predicate: `@href=${xpathLiteral(href)}`, kind: "href", score: 60 });
-    return out.sort((a, b) => b.score - a.score);
-  }
-  function generateAnchoredXpath(element) {
-    const tag = xpathTag(element);
-    const own = ownPredicates(element);
-    const landmarks = collectLandmarks(element);
-    if (landmarks.length === 0) return null;
-    const candidates = [];
-    const push = (xpath) => {
-      if (!candidates.includes(xpath)) candidates.push(xpath);
-    };
-    const preds = [...own.slice(0, MAX_OWN_PREDICATES).map((p) => `${tag}[${p.predicate}]`), tag];
-    const nearest = landmarks[0];
-    const outer = landmarks.filter((l) => l !== nearest && l.element.contains(nearest.element) && l.kind !== "row-text").sort((a, b) => b.score - a.score)[0];
-    const pairs = [];
-    if (outer) pairs.push([outer, nearest]);
-    for (const l of landmarks.slice(0, 3)) pairs.push([l]);
-    const strongest = [...landmarks].sort((a, b) => b.score - a.score)[0];
-    if (strongest && !pairs.some((p) => p.length === 1 && p[0] === strongest)) pairs.push([strongest]);
-    for (const pred of preds) {
-      for (const pair of pairs) {
-        push(`//${pair.map((l) => l.step).join("//")}//${pred}`);
-        if (candidates.length >= MAX_CANDIDATES) return candidates;
-      }
-    }
-    return candidates;
   }
 
   // replayable-recorder/src/selectors/selectorPass.js
@@ -391,6 +324,581 @@ var __qaExt = (() => {
     return roots;
   }
 
+  // replayable-recorder/src/selectors/uniquenessResolver.js
+  function isXPath(selector2) {
+    const s = selector2.trim();
+    return !isChain(s) && (s.startsWith("/") || s.startsWith("(/") || s.startsWith("./"));
+  }
+  var XPATH_STRING = `(?:'[^']*'|"[^"]*"|concat\\((?:'[^']*'|"[^"]*"|, )*\\))`;
+  var HOLDS_TEXT = new RegExp(`^//([A-Za-z][\\w-]*)\\[\\.//\\*\\[normalize-space\\(\\.\\)=(${XPATH_STRING})\\] or normalize-space\\(\\.\\)=\\2\\]`);
+  function sameQuestionCheaper(xpath) {
+    const m = HOLDS_TEXT.exec(xpath);
+    if (!m) return xpath;
+    const rest = xpath.slice(m[0].length);
+    if (rest && !rest.startsWith("/")) return xpath;
+    return `//*[normalize-space(.)=${m[2]}]/ancestor-or-self::${m[1]}${rest}`;
+  }
+  function snapshotOf(xpath) {
+    const pass2 = currentPass();
+    const known = pass2 && pass2.xpath.get(xpath);
+    if (known) return known;
+    const found = document.evaluate(sameQuestionCheaper(xpath), document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    if (pass2) pass2.xpath.set(xpath, found);
+    return found;
+  }
+  function countMatches(selector2) {
+    try {
+      if (isXPath(selector2)) return snapshotOf(selector2).snapshotLength;
+      return queryDeep(selector2).length;
+    } catch {
+      return 0;
+    }
+  }
+  function matchesOf(xpath) {
+    try {
+      const r = snapshotOf(xpath), out = [];
+      for (let i = 0; i < r.snapshotLength; i++) out.push(r.snapshotItem(i));
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  function resolvesTo(selector2, element) {
+    try {
+      if (isXPath(selector2)) {
+        const r = snapshotOf(selector2);
+        return r.snapshotLength === 1 && r.snapshotItem(0) === element;
+      }
+      const all = queryDeep(selector2);
+      return all.length === 1 && all[0] === element;
+    } catch {
+      return false;
+    }
+  }
+  function buildRelativeXPath(element, ancestor) {
+    const parts = [];
+    let current = element;
+    while (current && current !== ancestor) {
+      const tag = xpathTag(current);
+      const parent = current.parentElement;
+      if (!parent) break;
+      const siblings = Array.from(parent.children).filter((c) => c.tagName === current.tagName);
+      const index2 = siblings.indexOf(current) + 1;
+      parts.unshift(`${tag}[${index2}]`);
+      current = parent;
+    }
+    return parts.join("/");
+  }
+  var STABLE_ATTRS = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id", "id"];
+  var MAX_ANCESTOR_DEPTH = 6;
+  var TEXT_SNIPPET_MAX = 300;
+  function tryAttributeScope(ancestor) {
+    const tag = xpathTag(ancestor);
+    for (const attr2 of STABLE_ATTRS) {
+      const val = attr2 === "id" ? ancestor.id : ancestor.getAttribute(attr2);
+      if (!val || looksGenerated(val)) continue;
+      const xpath = `//${tag}[@${attr2}=${xpathLiteral(val)}]`;
+      if (countMatches(xpath) === 1) return xpath;
+    }
+    return null;
+  }
+  function tryTextScope(ancestor) {
+    const tag = xpathTag(ancestor);
+    const text = ancestor.textContent?.replace(/\s+/g, " ").trim();
+    if (!text) return null;
+    const snippet = text.slice(0, TEXT_SNIPPET_MAX);
+    const xpath = `//${tag}[contains(normalize-space(.), ${xpathLiteral(snippet)})]`;
+    if (countMatches(xpath) === 1) return xpath;
+    return null;
+  }
+  function findDisambiguatingAncestor(element) {
+    let current = element.parentElement;
+    let depth = 0;
+    while (current && current !== document.body && depth < MAX_ANCESTOR_DEPTH) {
+      const attrScope = tryAttributeScope(current);
+      if (attrScope) return { ancestor: current, scopeXPath: attrScope };
+      const textScope = tryTextScope(current);
+      if (textScope) return { ancestor: current, scopeXPath: textScope };
+      current = current.parentElement;
+      depth++;
+    }
+    return null;
+  }
+  function buildScopedSelector(element) {
+    const found = findDisambiguatingAncestor(element);
+    if (!found) return null;
+    const relativePath = buildRelativeXPath(element, found.ancestor);
+    if (!relativePath) return null;
+    return `${found.scopeXPath}/${relativePath}`;
+  }
+  function buildPositionalFallback(selector2, element) {
+    if (!isXPath(selector2)) return null;
+    try {
+      const result = document.evaluate(selector2, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      for (let i = 0; i < result.snapshotLength; i++) {
+        if (result.snapshotItem(i) === element) {
+          return `(${selector2})[${i + 1}]`;
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // replayable-recorder/src/selectors/search.js
+  var MAX_OWN = 9;
+  var MAX_PLACES = 10;
+  var MAX_DEPTH = 14;
+  var MAX_FOUND = 60;
+  var WORLDS = 192;
+  var BUDGET_MS = 150;
+  var TEXT_MAX = 60;
+  var TEST_NAME = /^data-(?:[a-z]+-)*(?:test|tests|testid|qa|cy|e2e|automation|autotest|pw)(?:-?id|-[a-z]+)?$/;
+  var STATE = /^data-(?:state|active|selected|open|closed|checked|disabled|index|idx|key|count|loaded|loading|focus|hover|visible|highlighted|orientation|side|align|value|v-|react|ember|ng|radix|headlessui|reach|styled|emotion|sentry|track|analytics|gtm|ga|ad|turbo|hydro|view-component|ph|dd|hj)/;
+  var written = (v) => !!v && !looksGenerated(v) && !(/^\S+$/.test(v) && looksGeneratedClass(v));
+  var eq = (attr2, v) => `@${attr2}=${xpathLiteral(v)}`;
+  var hasDigits = (s) => /\d/.test(s);
+  var wordy = (t) => new RegExp("\\p{L}{2,}", "u").test(t);
+  var texts = null;
+  var leaves = null;
+  function normText3(el) {
+    if (!texts) return normText(el);
+    let t = texts.get(el);
+    if (t === void 0) {
+      t = normText(el);
+      texts.set(el, t);
+    }
+    return t;
+  }
+  function reading(text) {
+    if (!leaves) {
+      leaves = /* @__PURE__ */ new Map();
+      const w = document.createTreeWalker(document.body, 4);
+      while (w.nextNode()) {
+        const e = w.currentNode.parentElement;
+        if (!e || /^(SCRIPT|STYLE)$/.test(e.tagName) || !/\S/.test(w.currentNode.data) || w.currentNode.data.length > 400) continue;
+        const t = normText3(e);
+        if (t && t.length <= 140) {
+          const l = leaves.get(t);
+          if (!l) leaves.set(t, [e]);
+          else if (l[l.length - 1] !== e) l.push(e);
+        }
+      }
+    }
+    return leaves.get(text) || [];
+  }
+  var wordsAt = (e, start = false) => {
+    const t = normText3(e), raw = /\u00a0/.test(e.textContent), all = raw ? "normalize-space(translate(., '\xA0', ' '))" : "normalize-space(.)";
+    return start ? `starts-with(${all}, ${xpathLiteral(start)})` : `${all}=${xpathLiteral(t)}`;
+  };
+  var holds = (e, text) => reading(text).some((x) => e.contains(x));
+  var shown = (el) => {
+    try {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none") return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    } catch {
+      return true;
+    }
+  };
+  function attributeFacts(el, own) {
+    const out = [];
+    const add = (key, pred, p, fits, css = null) => out.push({ key, pred, p, fits, css });
+    const attr2 = (name, p) => {
+      const v = el.getAttribute(name);
+      if (v && v.length <= 100 && written(v)) add(`${name}=${v}`, eq(name, v), looksIndexed(v) ? p * 0.7 : p, (e) => e.getAttribute(name) === v, name === "id" ? `#${CSS.escape(v)}` : `[${name}="${name.startsWith("data-") ? v.replace(/(["\\])/g, "\\$1") : CSS.escape(v)}"]`);
+    };
+    for (const a of Array.from(el.attributes || [])) {
+      const name = a.name.toLowerCase();
+      if (!name.startsWith("data-")) continue;
+      if (TEST_ATTRS.includes(name) || TEST_NAME.test(name)) attr2(name, 0.95);
+      else if (own && !STATE.test(name) && a.value.length <= 40 && /[a-z]{3}/i.test(a.value)) attr2(name, 0.6);
+    }
+    attr2("id", 0.85);
+    attr2("name", 0.85);
+    attr2("aria-label", 0.8);
+    if (!own) {
+      const role = el.getAttribute("role");
+      if (role && !/^(presentation|none|group|generic)$/.test(role)) add(`role=${role}`, eq("role", role), 0.8, (e) => e.getAttribute("role") === role);
+      return out;
+    }
+    attr2("placeholder", 0.75);
+    attr2("title", 0.7);
+    attr2("alt", 0.7);
+    attr2("for", 0.7);
+    attr2("autocomplete", 0.7);
+    const href = el.getAttribute("href");
+    if (href && href !== "#" && !/^javascript:/i.test(href) && href.length < 120) {
+      const path = href.split(/[?#]/)[0];
+      if (path === href) add(`href=${href}`, eq("href", href), hasDigits(href) ? 0.5 : 0.65, (e) => e.getAttribute("href") === href);
+      else if (path.length > 1) add(`href=${path}`, `starts-with(@href, ${xpathLiteral(path)})`, 0.55, (e) => (e.getAttribute("href") || "").startsWith(path));
+    }
+    if (el.tagName === "INPUT" && /^(submit|button|reset)$/i.test(el.type)) attr2("value", 0.7);
+    for (const name of ["type", "role"]) {
+      const v = el.getAttribute(name);
+      if (v) add(`${name}=${v}`, eq(name, v), 0.6, (e) => e.getAttribute(name) === v);
+    }
+    for (const c of writtenClasses(el).slice(0, 4)) add(`class=${c}`, `contains(concat(' ', normalize-space(@class), ' '), ${xpathLiteral(` ${c} `)})`, 0.5, (e) => e.classList.contains(c), `${el.localName}.${CSS.escape(c)}`);
+    return out;
+  }
+  function ownFacts(el) {
+    const out = attributeFacts(el, true);
+    const text = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? "" : normText3(el);
+    if (text && text.length <= TEXT_MAX && el.children.length <= 4) out.push({ key: `text=${text}`, pred: wordsAt(el), p: hasDigits(text) ? 0.4 : 0.7, fits: (e) => normText3(e) === text });
+    else if (text && text.length <= 600 && el.children.length <= 4) {
+      const start = text.slice(0, 40).replace(/\s\S*$/, "");
+      if (start.length >= 12) out.push({ key: `text=${text}`, pred: wordsAt(el, start), p: hasDigits(start) ? 0.4 : 0.62, fits: (e) => normText3(e).startsWith(start) });
+    }
+    if (!text) {
+      const pic = el.querySelector("img[alt], [aria-label]"), name = pic && (pic.getAttribute("alt") || pic.getAttribute("aria-label"));
+      if (name && name.length <= 80) {
+        const at = pic.getAttribute("alt") ? "alt" : "aria-label";
+        out.push({ key: `${at}=${name}`, pred: `.//*[${eq(at, name)}]`, p: 0.65, fits: (e) => Array.from(e.querySelectorAll(`[${at}]`)).some((x) => x.getAttribute(at) === name) });
+      }
+    }
+    if (/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName) && el.id) {
+      const label = Array.from(document.querySelectorAll("label[for]")).find((l) => l.getAttribute("for") === el.id), t = label ? normText3(label) : "";
+      if (t && t.length <= 80) out.push({ key: `label=${t}`, pred: `@id=//label[normalize-space(.)=${xpathLiteral(t)}]/@for`, p: 0.8, fits: (e) => !!e.id && Array.from(document.querySelectorAll("label[for]")).some((l) => l.getAttribute("for") === e.id && normText3(l) === t) });
+    }
+    if (el.children.length) for (const f of itemFacts(el, null).slice(0, 2)) out.push(f);
+    else if (el.parentElement && el.parentElement.closest(el.tagName)) out.push({ key: "nothing in it", pred: "not(*)", p: 0.75, fits: (e) => !e.children.length });
+    return out.sort((a, b) => b.p - a.p).slice(0, MAX_OWN);
+  }
+  var ITEM = /^(tr|li|article|section|div|a|label|option|dl|fieldset|details|tbody|ul|ol)$/;
+  var ROWS = /^(row|listitem|option|treeitem|menuitem|article|gridcell|tab|tabpanel|region)$/;
+  var VOLATILE = '[aria-live], [role="status"], [role="alert"], [role="log"], [role="timer"], [role="progressbar"], output, select, datalist, script, style, template';
+  var NAMING = 'h1, h2, h3, h4, h5, h6, label, legend, th, caption, summary, dt, button, a, strong, b, [role="rowheader"], [role="heading"]';
+  function itemFacts(a, el) {
+    const parent = a.parentElement;
+    if (!parent || parent.children.length > 400 || !(ITEM.test(a.tagName.toLowerCase()) || ROWS.test(a.getAttribute("role") || ""))) return [];
+    const beside = Array.from(parent.children).filter((c) => c !== a && c.tagName === a.tagName);
+    if (!beside.length) return [];
+    const inside = a.getElementsByTagName("*");
+    if (inside.length > 300) return [];
+    const out = [], seen2 = /* @__PURE__ */ new Set(), others = beside.map(normText3);
+    for (const c of inside) {
+      if (el && (c === el || el.contains(c) || c.contains(el))) continue;
+      const words = c.children.length ? "" : normText3(c);
+      if (words && words.length <= 120 && wordy(words) && !seen2.has(words) && !c.closest(VOLATILE)) {
+        seen2.add(words);
+        const q = wordsAt(c), naming = !!c.closest(NAMING);
+        if (!others.some((o) => o.includes(words))) out.push({ key: `text=${words}`, pred: `.//*[${q}] or ${q}`, p: (naming ? 0.68 : 0.52) * (hasDigits(words) ? 0.65 : 1), fits: (e) => holds(e, words), by: `*[${q}]`, all: () => reading(words) });
+      }
+      for (const at of ["href", "alt"]) {
+        const v = c.getAttribute(at);
+        if (!v || v === "#" || v.length > 200 || seen2.has(at + v) || /[?&]|^javascript:|^data:/i.test(v) || at === "alt" && !wordy(v)) continue;
+        seen2.add(at + v);
+        const same2 = `${at === "href" ? "a" : "img"}[${at}]`, has = (e) => Array.from(e.querySelectorAll(same2)).some((x) => x.getAttribute(at) === v);
+        if (c.matches(same2) && !beside.some(has)) out.push({ key: `${at}=${v}`, pred: `.//${at === "href" ? "a" : "img"}[${eq(at, v)}]`, p: hasDigits(v) ? 0.5 : 0.6, fits: has, by: `${at === "href" ? "a" : "img"}[${eq(at, v)}]`, all: () => Array.from(document.querySelectorAll(same2)).filter((x) => x.getAttribute(at) === v) });
+      }
+    }
+    return out.sort((x, y) => y.p - x.p).slice(0, 3);
+  }
+  var REGION = /^(main|nav|header|footer|aside|form|dialog|table|fieldset)$/;
+  function placeFacts(el) {
+    const out = [];
+    let depth = 0;
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement && depth < MAX_DEPTH; a = a.parentElement, depth++) {
+      const tag = xpathTag(a), near = Math.max(0.7, 1 - depth * 0.02);
+      const add = (f) => out.push({ key: `in ${f.key}`, item: f.item, box: a, by: f.by, all: f.all, depth, step: `${tag}[${f.pred}]`, p: f.p * near, fits: (e) => e.tagName === a.tagName && f.fits(e) });
+      for (const f of attributeFacts(a, false).slice(0, 2)) add(f);
+      for (const f of itemFacts(a, el)) add({ ...f, item: true });
+      const heading = headingText(a);
+      if (heading) add({ key: `text=${heading.text}`, pred: `.//${heading.tag}[${wordsAt(heading.el)}]`, p: 0.68, fits: (e) => reading(heading.text).some((h) => e.contains(h)) });
+      if (REGION.test(tag)) out.push({ key: `in <${tag}>`, box: a, depth, step: tag, p: 0.85 * near, fits: (e) => e.tagName === a.tagName });
+    }
+    const best = out.map((f, i) => ({ ...f, i })).sort((x, y) => y.p - x.p || x.i - y.i);
+    const items = best.filter((f) => f.item).sort((x, y) => x.i - y.i).slice(0, 5), named = best.filter((f) => !f.item).slice(0, MAX_PLACES - Math.min(5, items.length));
+    return [...named, ...items].sort((x, y) => y.p - x.p);
+  }
+  function findUnique(el) {
+    const tag = xpathTag(el);
+    const all = Array.from(document.getElementsByTagName(el.tagName)).filter((e) => e !== el);
+    const own = ownFacts(el), places = placeFacts(el);
+    const memo = /* @__PURE__ */ new Map();
+    const others = (f) => {
+      if (!f.others) f.others = new Set(all.filter((e) => {
+        try {
+          return f.fits(e);
+        } catch {
+          return true;
+        }
+      }));
+      return f.others;
+    };
+    const within = (f) => {
+      if (f.others) return f.others;
+      const known = /* @__PURE__ */ new Map();
+      const inside = (e) => {
+        const p = e.parentElement;
+        if (!p) return false;
+        if (known.has(p)) return known.get(p);
+        let yes;
+        try {
+          yes = f.fits(p) || inside(p);
+        } catch {
+          yes = true;
+        }
+        known.set(p, yes);
+        return yes;
+      };
+      f.others = new Set(all.filter(inside));
+      return f.others;
+    };
+    const left = (sets) => {
+      if (!sets.length) return all;
+      const [a, ...rest] = [...sets].sort((x, y) => x.size - y.size);
+      return [...a].filter((e) => rest.every((s) => s.has(e)));
+    };
+    const isShown = shown(el);
+    const visible2 = (e) => {
+      if (!memo.has(e)) memo.set(e, shown(e));
+      return memo.get(e);
+    };
+    const found = [], done = [];
+    const ways2 = [];
+    const inItems = places.flatMap((a, i) => places.slice(i + 1).filter((b) => a.item || b.item || i < 3).map((b) => [a, b]));
+    const none = [[]], ones = (l) => l.map((f) => [f]), twos = (l) => l.flatMap((a, i) => l.slice(i + 1).map((b) => [a, b]));
+    for (const o of [...none, ...ones(own), ...twos(own)]) for (const w of [...none, ...ones(places), ...inItems]) {
+      if (o.length + w.length === 0 || o.length + w.length > 4) continue;
+      const facts = [...o, ...w];
+      if (new Set(facts.map((f) => f.key)).size < facts.length) continue;
+      ways2.push({ o, w, facts, p: facts.reduce((a, f) => a * f.p, o.length ? 1 : 0.55) });
+    }
+    ways2.sort((a, b) => a.facts.length - b.facts.length || b.p - a.p);
+    const until = Date.now() + BUDGET_MS;
+    for (const way of ways2) {
+      if (found.length >= MAX_FOUND || Date.now() > until || way.facts.length > 3 && found.length >= 4) break;
+      if (done.some((d) => d.every((f) => way.facts.includes(f)))) continue;
+      const twins = left([...way.o.map(others), ...way.w.map(within)]);
+      if (twins.length && !(isShown && twins.length <= 20 && !twins.some(visible2))) continue;
+      const step = `${tag}${[...way.o].sort((a, b) => /^text=/.test(a.key) - /^text=/.test(b.key)).map((f) => `[${f.pred}]`).join("")}`;
+      const at = [...way.w].sort((a, b) => b.depth - a.depth);
+      if (at.length === 2 && at[0].depth === at[1].depth) continue;
+      const only = way.facts.length === 1 && way.o.length === 1 && !twins.length ? way.o[0].css : null;
+      if (only && resolvesTo(only, el)) {
+        found.push({ xpath: only, facts: way.facts, p: way.p, twins: 0 });
+        done.push(way.facts);
+        continue;
+      }
+      found.push({ xpath: `//${[...at.map((f) => f.step), step].join("//")}`, facts: [...way.facts, ...way.o.length ? [] : [{ key: `only ${tag}`, p: 0.55 }], ...twins.length ? [{ key: "its twin stays hidden", p: 0.75 }] : []], p: way.p * (twins.length ? 0.75 : 1), twins: twins.length });
+      if (way.o.length) done.push(way.facts);
+    }
+    return [...found, ...saidOtherwise(el, own, places, found)];
+  }
+  function saidOtherwise(el, own, places, found) {
+    const tag = xpathTag(el), out = [];
+    const keep = (xpath, facts, kind, strays = false) => {
+      out.push({ xpath, facts, kind, strays, p: facts.reduce((a, f) => a * f.p, 1), twins: 0 });
+    };
+    const cell = el.closest("td, th"), row = cell && cell.closest("tr");
+    const rows = places.filter((f) => /^tr\[/.test(f.step)).slice(0, 2);
+    if (cell && row && rows.length && cell.cellIndex >= 0) {
+      const down = el === cell ? "" : `//${own.length ? `${tag}[${own[0].pred}]` : tag}`, ownFact = el === cell || !own.length ? [] : [own[0]];
+      const table = cell.closest("table"), head = table && Array.from(table.querySelectorAll("th")).find((h) => h.closest("tr") !== row && h.cellIndex === cell.cellIndex);
+      const title = head ? normText3(head) : "", kind = cell.tagName.toLowerCase();
+      for (const r of rows) {
+        if (title && title.length <= 40) keep(`//${r.step}/${kind}[count(ancestor::table[1]//th[${wordsAt(head)}][1]/preceding-sibling::*)+1]${down}`, [r, { key: `column=${title}`, p: 0.75 }, ...ownFact]);
+        keep(`//${r.step}/*[${cell.cellIndex + 1}]${down}`, [r, { key: "column order", p: 0.6 }, ...ownFact]);
+      }
+    }
+    const before = el.previousElementSibling, words = before ? normText3(before) : "";
+    if (words && words.length <= 50 && wordy(words) && !before.closest(VOLATILE)) {
+      const said2 = `${xpathTag(before)}[${wordsAt(before)}]/following-sibling::*[1][self::${/^\*/.test(tag) ? "*" : tag}]`, f = [{ key: `text=${words}`, p: hasDigits(words) ? 0.4 : 0.65 }, { key: "stands after it", p: 0.8 }];
+      const next = el.nextElementSibling, strays = !!next && next.localName === el.localName;
+      keep(`//${said2}`, f, "after", strays);
+      for (const w of places.slice(0, 4)) keep(`//${w.step}//${said2}`, [w, ...f], "after", strays);
+    }
+    const few = (l) => [...l].sort((a, b) => (a.others ? a.others.size : 1e9) - (b.others ? b.others.size : 1e9));
+    const like = few(own.filter((f) => !/^text=/.test(f.key)))[0], said = own.filter((f) => /^text=/.test(f.key));
+    const same2 = Array.from(document.getElementsByTagName(el.tagName));
+    for (const w of places.filter((f) => f.by).slice(0, 4)) for (const o of [like, said[0], null]) {
+      if (o === void 0) continue;
+      const mine = o ? same2.filter((e) => e === el || o.others?.has(e)) : same2;
+      if (mine.length > 3e3) continue;
+      const words2 = w.all().slice(0, 12), from = words2.find((x) => w.box.contains(x));
+      if (!from) continue;
+      let far = 1;
+      for (let a = from.parentElement; a && !a.contains(el); a = a.parentElement) far++;
+      const reach = (among, max) => {
+        const got2 = /* @__PURE__ */ new Set();
+        for (const x of words2) {
+          let a = x.parentElement, up = 1;
+          while (a && up <= max && !among.some((m) => m !== x && a.contains(m) && a !== m)) {
+            a = a.parentElement;
+            up++;
+          }
+          if (a && up <= max) {
+            for (const m of among) if (a !== m && a.contains(m)) got2.add(m);
+          }
+        }
+        return got2;
+      };
+      const rest = mine.filter((m) => m !== el);
+      if (!reach(rest, far + 1).size) far += 1;
+      const got = reach(mine, far);
+      if (got.size !== 1 || !got.has(el)) continue;
+      const strays = reach(rest, far).size > 0;
+      const it = o ? `${tag}[${o.pred}]` : tag;
+      const by = w.by.startsWith("*[") && !from.firstElementChild ? `*[not(*)]${w.by.slice(1)}` : w.by;
+      keep(`//${by}/ancestor::*[position()<=${far}][.//${it}][1]//${it}`, [w, o || { key: `only ${tag}`, p: 0.6 }, { key: `near ${w.key}`, p: 0.92 }], "near", strays);
+    }
+    const ordered = [...places.filter((f) => f.item).slice(0, 3), ...places.filter((f) => !f.item).slice(0, 4)], one = few(own)[0];
+    for (const w of ordered) for (const o of one ? [one, null] : [null]) {
+      const step = o ? `${tag}[${o.pred}]` : tag, xpath = `//${w.step}//${step}`;
+      const all = same2.filter((e) => (e === el || !o || o.others?.has(e)) && (e === el || !w.others || w.others.has(e)));
+      if (w.others ? all.length < 2 || all.length > 60 : false) continue;
+      const n = w.others ? all.indexOf(el) : matchesOf(xpath).indexOf(el);
+      if (n < 0) continue;
+      const mine = w.item && all.length <= 12 && all.every((e) => w.box.contains(e));
+      keep(`(${xpath})[${n + 1}]`, [w, ...o ? [o] : [], { key: `order in ${w.key} of ${o ? o.key : tag}`, p: mine ? 0.72 : n === 0 ? 0.5 : all.length <= 6 ? 0.45 : 0.3 }], mine ? "order in item" : "order", w.others ? all.length > n + 1 : matchesOf(xpath).length > n + 1);
+    }
+    return out;
+  }
+  var asked = (el, s) => {
+    if (!s.twins) return resolvesTo(s.xpath, el);
+    const all = matchesOf(s.xpath);
+    return all.includes(el) && all.every((e) => e === el || !shown(e));
+  };
+  var SURE = 2;
+  function pickSet(el, found, max) {
+    const hash = (s) => {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+      return h >>> 0;
+    };
+    const lives = (f, w) => {
+      let h = hash(`${f.key}|${w}`);
+      h ^= h >>> 15;
+      h = Math.imul(h, 2246822519);
+      h ^= h >>> 13;
+      return (h >>> 0) / 4294967296 < f.p;
+    };
+    const known = /* @__PURE__ */ new Map();
+    const alive = (f) => {
+      if (!known.has(f.key)) known.set(f.key, Array.from({ length: WORLDS }, (_, w) => lives(f, w)));
+      return known.get(f.key);
+    };
+    const once = [...new Map([...found].sort((a, b) => a.p - b.p).map((s) => [s.xpath, s])).values()];
+    const rows = once.map((s) => ({ ...s, on: Array.from({ length: WORLDS }, (_, w) => s.facts.every((f) => alive(f)[w])) }));
+    const covered = new Array(WORLDS).fill(0), picked = [];
+    const WORTH = [1, 0.45, 0.15];
+    const AT_MOST = { order: 1, "order in item": 1, after: 2, near: 4 };
+    while (picked.length < max) {
+      const straysToo = !picked.some((x) => x.strays) && picked.length < SURE;
+      let best = null, most = 0;
+      for (const r of rows) {
+        if (picked.includes(r) || r.strays && !straysToo || r.kind && picked.filter((x) => x.kind === r.kind).length >= AT_MOST[r.kind]) continue;
+        let gain = r.p * 0.05;
+        for (let w = 0; w < WORLDS; w++) if (r.on[w]) gain += WORTH[covered[w]] || 0;
+        if (best && !best.strays && r.strays) continue;
+        if (gain > most || best && best.strays && !r.strays) {
+          most = gain;
+          best = r;
+        }
+      }
+      if (!best) break;
+      if (!asked(el, best)) {
+        rows.splice(rows.indexOf(best), 1);
+        continue;
+      }
+      picked.push(best);
+      best.on.forEach((yes, w) => {
+        if (yes) covered[w]++;
+      });
+    }
+    return picked.sort((a, b) => !!a.strays - !!b.strays || b.p - a.p);
+  }
+  function searchSelectors(el, max = 6) {
+    texts = /* @__PURE__ */ new Map();
+    leaves = null;
+    try {
+      return pickSet(el, findUnique(el), max).map((s) => s.xpath);
+    } catch {
+      return [];
+    } finally {
+      texts = leaves = null;
+    }
+  }
+
+  // replayable-recorder/src/selectors/strategies/testAttributes.js
+  var TEST_ATTRS2 = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id"];
+  function generateTestAttributeSelector(element) {
+    for (const attr2 of TEST_ATTRS2) {
+      const value = element.getAttribute(attr2);
+      if (!value) continue;
+      const tag = xpathTag(element);
+      return [
+        `[${attr2}="${value}"]`,
+        `//${tag}[@${attr2}=${xpathLiteral(value)}]`
+      ];
+    }
+    return null;
+  }
+
+  // replayable-recorder/src/selectors/strategies/anchoredXpath.js
+  var OWN_TEXT_MAX = 60;
+  var MAX_CANDIDATES = 10;
+  var MAX_OWN_PREDICATES = 3;
+  var TEXTUAL = /* @__PURE__ */ new Set(["BUTTON", "A", "LABEL", "SPAN", "LI", "TD", "TH", "OPTION", "SUMMARY", "LEGEND", "H1", "H2", "H3", "H4", "H5", "H6", "P", "DIV", "DT", "DD"]);
+  function ownPredicates(element) {
+    const out = [];
+    for (const attr2 of TEST_ATTRS) {
+      const v = element.getAttribute(attr2);
+      if (v && !looksGenerated(v)) out.push({ predicate: `@${attr2}=${xpathLiteral(v)}`, kind: "test-attr", score: 95 });
+    }
+    if (element.id && !looksGenerated(element.id)) out.push({ predicate: `@id=${xpathLiteral(element.id)}`, kind: "id", score: 88 });
+    const name = element.getAttribute("name");
+    if (name && !looksGenerated(name)) out.push({ predicate: `@name=${xpathLiteral(name)}`, kind: "name", score: 82 });
+    const ariaLabel = element.getAttribute("aria-label");
+    if (ariaLabel && ariaLabel.length < 80) out.push({ predicate: `@aria-label=${xpathLiteral(ariaLabel)}`, kind: "aria-label", score: 80 });
+    const placeholder = element.getAttribute("placeholder");
+    if (placeholder && placeholder.length < 60) out.push({ predicate: `@placeholder=${xpathLiteral(placeholder)}`, kind: "placeholder", score: 72 });
+    const title = element.getAttribute("title");
+    if (title && title.length < 60) out.push({ predicate: `@title=${xpathLiteral(title)}`, kind: "title", score: 68 });
+    if (TEXTUAL.has(element.tagName)) {
+      const text = normText(element);
+      if (text && text.length <= OWN_TEXT_MAX) out.push({ predicate: `normalize-space(.)=${xpathLiteral(text)}`, kind: "text", score: 70 });
+    }
+    const role = element.getAttribute("role");
+    const type = element.getAttribute("type");
+    if (role && type) out.push({ predicate: `@role=${xpathLiteral(role)} and @type=${xpathLiteral(type)}`, kind: "role-type", score: 55 });
+    else if (type && /^(submit|reset|checkbox|radio|search|email|password|tel|url|number|file|date)$/.test(type)) out.push({ predicate: `@type=${xpathLiteral(type)}`, kind: "type", score: 45 });
+    else if (role) out.push({ predicate: `@role=${xpathLiteral(role)}`, kind: "role", score: 45 });
+    const alt = element.getAttribute("alt");
+    if (alt && alt.length < 60) out.push({ predicate: `@alt=${xpathLiteral(alt)}`, kind: "alt", score: 66 });
+    const href = element.getAttribute("href");
+    if (href && href !== "#" && !/^javascript:/i.test(href) && href.length < 120 && !/[?&](sid|token|session|ts|_)=/i.test(href)) out.push({ predicate: `@href=${xpathLiteral(href)}`, kind: "href", score: 60 });
+    return out.sort((a, b) => b.score - a.score);
+  }
+  function generateAnchoredXpath(element) {
+    const tag = xpathTag(element);
+    const own = ownPredicates(element);
+    const landmarks = collectLandmarks(element);
+    if (landmarks.length === 0) return null;
+    const candidates = [];
+    const push = (xpath) => {
+      if (!candidates.includes(xpath)) candidates.push(xpath);
+    };
+    const preds = [...own.slice(0, MAX_OWN_PREDICATES).map((p) => `${tag}[${p.predicate}]`), tag];
+    const nearest = landmarks[0];
+    const outer = landmarks.filter((l) => l !== nearest && l.element.contains(nearest.element) && l.kind !== "row-text").sort((a, b) => b.score - a.score)[0];
+    const pairs = [];
+    if (outer) pairs.push([outer, nearest]);
+    for (const l of landmarks.slice(0, 3)) pairs.push([l]);
+    const strongest = [...landmarks].sort((a, b) => b.score - a.score)[0];
+    if (strongest && !pairs.some((p) => p.length === 1 && p[0] === strongest)) pairs.push([strongest]);
+    for (const pred of preds) {
+      for (const pair of pairs) {
+        push(`//${pair.map((l) => l.step).join("//")}//${pred}`);
+        if (candidates.length >= MAX_CANDIDATES) return candidates;
+      }
+    }
+    return candidates;
+  }
+
   // replayable-recorder/src/selectors/strategies/shadowChain.js
   var TEXTUAL2 = /* @__PURE__ */ new Set(["BUTTON", "A", "LABEL", "SPAN", "LI", "TD", "TH", "OPTION", "SUMMARY", "H1", "H2", "H3", "H4", "H5", "H6", "P", "DIV"]);
   var MAX_PER_LEVEL = 2;
@@ -400,7 +908,7 @@ var __qaExt = (() => {
   function partCandidates(el, ctx, max = MAX_INNER) {
     const tag = el.tagName.toLowerCase();
     const raw = [];
-    for (const attr2 of TEST_ATTRS2) {
+    for (const attr2 of TEST_ATTRS) {
       const v = el.getAttribute(attr2);
       if (v && !looksGenerated(v)) raw.push(`[${attr2}="${cssEscape(v)}"]`);
     }
@@ -920,9 +1428,14 @@ var __qaExt = (() => {
   }
 
   // replayable-recorder/src/selectors/strategies/finderSelector.js
+  var madeUp2 = (name) => {
+    if (looksGeneratedClass(name)) return true;
+    const el = document.getElementsByClassName(name)[0];
+    return !!el && !writtenClasses(el).includes(name);
+  };
   function generateFinderSelector(element) {
     try {
-      return finder(element, { root: document.body, idName: () => true, className: (name) => !looksGeneratedClass(name), tagName: () => true, attr: (name) => ["data-testid", "data-qa", "role", "aria-label"].includes(name), seedMinLength: 1, optimizedMinLength: 2, threshold: 1e3 });
+      return finder(element, { root: document.body, idName: (name) => !looksGenerated(name), className: (name) => !madeUp2(name), tagName: () => true, attr: (name, value) => ["data-testid", "data-qa", "role", "aria-label"].includes(name) && !looksGenerated(value), seedMinLength: 1, optimizedMinLength: 2, threshold: 1e3 });
     } catch {
       return null;
     }
@@ -942,119 +1455,6 @@ var __qaExt = (() => {
       current = parent;
     }
     return `/html/${parts.join("/")}`;
-  }
-
-  // replayable-recorder/src/selectors/uniquenessResolver.js
-  function isXPath(selector2) {
-    const s = selector2.trim();
-    return !isChain(s) && (s.startsWith("/") || s.startsWith("(/") || s.startsWith("./"));
-  }
-  var XPATH_STRING = `(?:'[^']*'|"[^"]*"|concat\\((?:'[^']*'|"[^"]*"|, )*\\))`;
-  var HOLDS_TEXT = new RegExp(`^//([A-Za-z][\\w-]*)\\[\\.//\\*\\[normalize-space\\(\\.\\)=(${XPATH_STRING})\\] or normalize-space\\(\\.\\)=\\2\\]`);
-  function sameQuestionCheaper(xpath) {
-    const m = HOLDS_TEXT.exec(xpath);
-    if (!m) return xpath;
-    const rest = xpath.slice(m[0].length);
-    if (rest && !rest.startsWith("/")) return xpath;
-    return `//*[normalize-space(.)=${m[2]}]/ancestor-or-self::${m[1]}${rest}`;
-  }
-  function snapshotOf(xpath) {
-    const pass2 = currentPass();
-    const known = pass2 && pass2.xpath.get(xpath);
-    if (known) return known;
-    const found = document.evaluate(sameQuestionCheaper(xpath), document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-    if (pass2) pass2.xpath.set(xpath, found);
-    return found;
-  }
-  function countMatches(selector2) {
-    try {
-      if (isXPath(selector2)) return snapshotOf(selector2).snapshotLength;
-      return queryDeep(selector2).length;
-    } catch {
-      return 0;
-    }
-  }
-  function resolvesTo(selector2, element) {
-    try {
-      if (isXPath(selector2)) {
-        const r = snapshotOf(selector2);
-        return r.snapshotLength === 1 && r.snapshotItem(0) === element;
-      }
-      const all = queryDeep(selector2);
-      return all.length === 1 && all[0] === element;
-    } catch {
-      return false;
-    }
-  }
-  function buildRelativeXPath(element, ancestor) {
-    const parts = [];
-    let current = element;
-    while (current && current !== ancestor) {
-      const tag = xpathTag(current);
-      const parent = current.parentElement;
-      if (!parent) break;
-      const siblings = Array.from(parent.children).filter((c) => c.tagName === current.tagName);
-      const index2 = siblings.indexOf(current) + 1;
-      parts.unshift(`${tag}[${index2}]`);
-      current = parent;
-    }
-    return parts.join("/");
-  }
-  var STABLE_ATTRS = ["data-testid", "data-qa", "data-test", "data-cy", "data-automation-id", "id"];
-  var MAX_ANCESTOR_DEPTH = 6;
-  var TEXT_SNIPPET_MAX = 300;
-  function tryAttributeScope(ancestor) {
-    const tag = xpathTag(ancestor);
-    for (const attr2 of STABLE_ATTRS) {
-      const val = attr2 === "id" ? ancestor.id : ancestor.getAttribute(attr2);
-      if (!val) continue;
-      const xpath = `//${tag}[@${attr2}=${xpathLiteral(val)}]`;
-      if (countMatches(xpath) === 1) return xpath;
-    }
-    return null;
-  }
-  function tryTextScope(ancestor) {
-    const tag = xpathTag(ancestor);
-    const text = ancestor.textContent?.replace(/\s+/g, " ").trim();
-    if (!text) return null;
-    const snippet = text.slice(0, TEXT_SNIPPET_MAX);
-    const xpath = `//${tag}[contains(normalize-space(.), ${xpathLiteral(snippet)})]`;
-    if (countMatches(xpath) === 1) return xpath;
-    return null;
-  }
-  function findDisambiguatingAncestor(element) {
-    let current = element.parentElement;
-    let depth = 0;
-    while (current && current !== document.body && depth < MAX_ANCESTOR_DEPTH) {
-      const attrScope = tryAttributeScope(current);
-      if (attrScope) return { ancestor: current, scopeXPath: attrScope };
-      const textScope = tryTextScope(current);
-      if (textScope) return { ancestor: current, scopeXPath: textScope };
-      current = current.parentElement;
-      depth++;
-    }
-    return null;
-  }
-  function buildScopedSelector(element) {
-    const found = findDisambiguatingAncestor(element);
-    if (!found) return null;
-    const relativePath = buildRelativeXPath(element, found.ancestor);
-    if (!relativePath) return null;
-    return `${found.scopeXPath}/${relativePath}`;
-  }
-  function buildPositionalFallback(selector2, element) {
-    if (!isXPath(selector2)) return null;
-    try {
-      const result = document.evaluate(selector2, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-      for (let i = 0; i < result.snapshotLength; i++) {
-        if (result.snapshotItem(i) === element) {
-          return `(${selector2})[${i + 1}]`;
-        }
-      }
-      return null;
-    } catch {
-      return null;
-    }
   }
 
   // replayable-recorder/src/selectors/scoring.js
@@ -1176,19 +1576,32 @@ var __qaExt = (() => {
     }
     return out;
   }
+  var FEW = 4;
+  var isPlace = (s) => /^\(/.test(s);
   function generateSelectors(element, maxCount = 7) {
+    const inside = typeof element.getRootNode === "function" && element.getRootNode() !== element.ownerDocument;
+    const found = inside ? [] : searchSelectors(element, maxCount - 1);
+    if (!found.length) return recipeSelectors(element, maxCount);
+    const out = found.filter((s) => !isPlace(s)), places = found.filter(isPlace);
+    if (found.length < FEW) for (const s of [generateFinderSelector(element), buildScopedSelector(element)]) {
+      if (s && out.length + places.length < FEW + 1 && !out.includes(s) && resolvesTo(s, element)) out.push(s);
+    }
+    const path = generateAbsoluteXpath(element), last = path && resolvesTo(path, element) ? [path] : [];
+    return [...out, ...places].slice(0, maxCount - last.length).concat(last);
+  }
+  function recipeSelectors(element, maxCount = 7) {
     const unique2 = [];
     const scoped = [];
     const positional = [];
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     let scopedSelector;
     for (const strategy of STRATEGIES) {
       try {
         const result = strategy(element);
         const candidates = Array.isArray(result) ? result : result ? [result] : [];
         for (const candidate of candidates) {
-          if (!candidate || seen.has(candidate)) continue;
-          seen.add(candidate);
+          if (!candidate || seen2.has(candidate)) continue;
+          seen2.add(candidate);
           const count = countMatches(candidate);
           if (count === 0) continue;
           if (count === 1) {
@@ -1200,14 +1613,14 @@ var __qaExt = (() => {
             scopedSelector = built && countMatches(built) === 1 && resolvesTo(built, element) ? built : null;
           }
           if (scopedSelector) {
-            if (!seen.has(scopedSelector)) {
-              seen.add(scopedSelector);
+            if (!seen2.has(scopedSelector)) {
+              seen2.add(scopedSelector);
               scoped.push(scopedSelector);
             }
           } else {
             const pos = buildPositionalFallback(candidate, element);
-            if (pos && !seen.has(pos)) {
-              seen.add(pos);
+            if (pos && !seen2.has(pos)) {
+              seen2.add(pos);
               positional.push(pos);
             }
           }
@@ -1232,6 +1645,114 @@ var __qaExt = (() => {
       structuralUsed++;
     }
     return out;
+  }
+
+  // replayable-recorder/src/selectors/records.js
+  var NAMED = 'nav, header, footer, thead, [role="navigation"], [role="menu"], [role="menubar"], [role="toolbar"], [role="tablist"], [role="radiogroup"], [role="banner"], [role="contentinfo"], select, datalist, fieldset';
+  var MAX_UP = 12;
+  var MAX_ITEM = 400;
+  var MAX_ITEMS = 60;
+  var FIELD = 'input:not([type="hidden"]), select, textarea, [role="switch"], [role="checkbox"], [role="radio"]';
+  var place = (el) => {
+    let n = 1;
+    for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === el.localName) n++;
+    return `${el.localName}${n}`;
+  };
+  function ways(item) {
+    const out = /* @__PURE__ */ new Map([["", item]]);
+    const walk = (el, at) => {
+      const seen2 = {};
+      for (const c of el.children) {
+        const n = seen2[c.localName] = (seen2[c.localName] || 0) + 1, w = `${at}/${c.localName}${n}`;
+        out.set(w, c);
+        if (out.size > MAX_ITEM) return;
+        walk(c, w);
+      }
+    };
+    walk(item, "");
+    return out;
+  }
+  var wayTo = (el, top) => {
+    const parts = [];
+    for (let e = el; e && e !== top; e = e.parentElement) parts.unshift(place(e));
+    return parts.length ? `/${parts.join("/")}` : "";
+  };
+  var ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && /\S/.test(n.data));
+  function recordLists(el, until = Infinity) {
+    const out = [];
+    if (!el || el.closest(NAMED)) return out;
+    let up = 0;
+    for (let item = el; item && item.parentElement && item !== document.body && up < MAX_UP && Date.now() < until; item = item.parentElement, up++) {
+      const beside = [...item.parentElement.children].filter((c) => c.localName === item.localName);
+      if (beside.length < 2 || beside.length > 400) continue;
+      const mine = ways(item);
+      if (mine.size > MAX_ITEM) break;
+      const at = beside.indexOf(item), near = beside.length <= MAX_ITEMS ? beside : beside.slice(Math.max(0, at - 20), at + 20);
+      const alike = near.map((c) => [c, c === item ? mine : ways(c)]).filter(([c, w]) => {
+        if (c === item) return true;
+        let same2 = 0;
+        for (const k of mine.keys()) if (w.has(k)) same2++;
+        return same2 / Math.max(mine.size, w.size) >= 0.5 && same2 >= Math.min(2, mine.size);
+      });
+      if (alike.length < 2) continue;
+      let varying = 0, sentences = 0;
+      for (const [way, e] of mine) {
+        if (!ownText(e)) continue;
+        const said = alike.map(([, w]) => w.get(way)).filter(Boolean).map(normText).filter(Boolean);
+        if (said.length < 2 || said.every((t) => t === said[0])) continue;
+        varying++;
+        const words = said.map((t) => t.split(" ").length).sort((a, b) => a - b);
+        if (words[words.length >> 1] >= 4) sentences++;
+      }
+      const control = item.matches('a[href], button, [role="button"], [role="link"]'), picture = !!item.querySelector("img, picture"), many = alike.length > 2;
+      const headed = item.localName === "tr" && !!item.closest("table")?.querySelector("th");
+      const enough = varying >= 3 || varying === 2 && (headed || many && !item.querySelector(FIELD) && (control ? picture : picture || !!item.querySelector("a[href], button"))) || varying === 1 && sentences === 1 && many && !control;
+      if (!enough) continue;
+      out.push({ item, items: alike.map(([c]) => c), all: beside, at, way: wayTo(el, item), ways: new Map(alike), varying });
+    }
+    return out;
+  }
+
+  // replayable-recorder/src/replay/valueCompare.js
+  var TEXT_OPS = ["equals", "notEquals", "contains", "notContains", "matches", "empty", "notEmpty"];
+  var NUMBER_OPS = ["numEquals", "gt", "gte", "lt", "lte"];
+  var DATE_OPS = ["dateEquals", "dateBefore", "dateAfter"];
+  var VALUE_OPS = [...TEXT_OPS, ...NUMBER_OPS, ...DATE_OPS];
+  var ZERO = BigInt(0);
+  var TEN = BigInt(10);
+  var tenTo = (k) => BigInt(`1${"0".repeat(k)}`);
+  var TOO_LONG = tenTo(1e3);
+
+  // replayable-recorder/src/selectors/sameKind.js
+  var letters = (s) => (s.match(new RegExp("\\p{L}", "gu")) || []).length;
+  function dataSeen() {
+    const words = /* @__PURE__ */ new Set();
+    return {
+      has: (t) => words.has(t),
+      add(el) {
+        for (const list of recordLists(el, Date.now() + 40)) for (const v of valuesOf(list).all) if (letters(v) >= 3) {
+          if (words.size > 4e3) words.clear();
+          words.add(v);
+        }
+      }
+    };
+  }
+  function valuesOf(list) {
+    const all = /* @__PURE__ */ new Set(), mine = /* @__PURE__ */ new Set(), maps = [...list.ways.values()], own = list.ways.get(list.item);
+    for (const [way, e] of own) {
+      const peers = maps.map((w) => w.get(way)).filter(Boolean);
+      const take = (read) => {
+        const v = peers.map(read);
+        if (new Set(v.filter(Boolean)).size > 1) {
+          v.forEach((x) => x && x.length <= 300 && all.add(x));
+          const m = read(e);
+          if (m && m.length <= 300) mine.add(m);
+        }
+      };
+      if (!e.firstElementChild || e.textContent.length <= 200) take(normText);
+      for (const { name } of e.attributes) if (/^(?:aria-label|title|alt|href|src|id|for|name|value|data-.+)$/.test(name)) take((x) => x.getAttribute(name) || "");
+    }
+    return { all, mine };
   }
 
   // replayable-recorder/src/recorder/ValueExtractor.js
@@ -1618,6 +2139,7 @@ var __qaExt = (() => {
     const actionable = from && typeof from.closest === "function" ? from.closest(ACTIONABLE_SELECTOR) : null;
     return actionable || el;
   }
+  var seen = dataSeen();
   function describeElement({ tag, id: id2, text } = {}) {
     let out = (tag || "element").toLowerCase();
     if (id2) out += `#${id2}`;

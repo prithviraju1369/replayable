@@ -4,10 +4,17 @@
     "replayable-recorder/src/recorder/ActionBuilder.js",
     "replayable-recorder/src/recorder/ValueExtractor.js",
     "replayable-recorder/src/recorder/eventTime.js",
+    "replayable-recorder/src/replay/elementFacts.js",
+    "replayable-recorder/src/replay/kindInPage.js",
+    "replayable-recorder/src/replay/kindUse.js",
     "replayable-recorder/src/replay/placeholderFiles.js",
+    "replayable-recorder/src/replay/valueCompare.js",
     "replayable-recorder/src/selectors/SelectorGenerator.js",
     "replayable-recorder/src/selectors/landmarks.js",
+    "replayable-recorder/src/selectors/records.js",
+    "replayable-recorder/src/selectors/sameKind.js",
     "replayable-recorder/src/selectors/scoring.js",
+    "replayable-recorder/src/selectors/search.js",
     "replayable-recorder/src/selectors/selectorPass.js",
     "replayable-recorder/src/selectors/shadowQuery.js",
     "replayable-recorder/src/selectors/strategies/absoluteXpath.js",
@@ -28,5 +35,5 @@
     "replayable/runner/src/agent/vendor/entry.js",
     "replayable/runner/src/agent/vendor/selectorsEntry.js"
   ],
-  "sha256": "b5f3e51c994be238f7f8f9bbe516dddd14804a1f7f57d82c98c161ac3d3580ba"
+  "sha256": "2d410490c341e33dc01c7288b80801c799ea1dffa28405bf42608d54fa5544b6"
 }

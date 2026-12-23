@@ -36,6 +36,7 @@ export interface ClipboardStep {
   visualCheckData: unknown;
   frameChain?: unknown[];
   clickPoint?: Record<string, unknown>;
+  byKind?: Record<string, unknown>;
   /** A fill entered with the keyboard: replayed key by key. */
   typed?: true;
   /** A typed fill that types over what the field holds instead of emptying it first. */
@@ -92,6 +93,9 @@ export function clipboardStep(a: Record<string, any> = {}, opts: { inLayer?: boo
   if (Array.isArray(frameChain) && frameChain.length) step.frameChain = frameChain;
   const clickPoint = camel ? a.clickPoint : a.click_point;
   if (isObj(clickPoint)) step.clickPoint = clickPoint;
+  // Of what kind its element is, for a page that shows other data (backend lib/byKind.js cleans it).
+  const byKind = camel ? a.byKind : a.by_kind;
+  if (isObj(byKind)) step.byKind = byKind;
   // A fill entered with the keyboard (replayed key by key). The same key in both shapes.
   if (step.actionType === 'fill' && a.typed === true) step.typed = true;
   // And typed over what the field holds (`typed_over` on a row): only with `typed`, as every engine reads it.
@@ -194,7 +198,7 @@ export function canBeOnlyIfShown(step: { actionType?: string; action_type?: stri
 export function rowToInsertAction(row: Record<string, any>): Record<string, any> {
   const step = clipboardStep(row);
   delete step.inLayer;
-  return { ...step, ...(row.warn_only ? { warnOnly: true } : {}), ...(row.only_if_shown ? { onlyIfShown: true } : {}) };
+  return { ...step, ...(row.warn_only ? { warnOnly: true } : {}), ...(row.only_if_shown ? { onlyIfShown: true } : {}), ...(row.first_selector_only ? { firstSelectorOnly: true } : {}) };
 }
 
 /** Parses `?added=4-6` (the recorder's "record into" Stop) into a first and last step number. */

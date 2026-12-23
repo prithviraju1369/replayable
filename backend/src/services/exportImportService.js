@@ -19,6 +19,7 @@ import { markOf } from '../lib/expectedFailure.js';
 import { keptFailWhen } from '../lib/failWhen.js';
 import { cleanThings } from '../lib/figma.js';
 import { retriesOf } from '../lib/runRetry.js';
+import { sanitizeByKind } from '../lib/byKind.js';
 import { sanitizeViewport } from '../lib/frameChain.js';
 
 export function stripFigmaToken(visualCheckData) {
@@ -30,7 +31,7 @@ export function stripFigmaToken(visualCheckData) {
 // extraHeaders used to be dropped, so an imported warn-only step failed hard.
 export function mapActionToExport(row) {
   const out = { sequence: row.sequence };
-  for (const { column, key } of ACTION_EXPORT_KEYS) out[key] = row[column] ?? (column === 'warn_only' || column === 'only_if_shown' || column === 'typed' || column === 'typed_over' || column === 'turned_off' ? false : null);
+  for (const { column, key } of ACTION_EXPORT_KEYS) out[key] = row[column] ?? (column === 'warn_only' || column === 'only_if_shown' || column === 'typed' || column === 'typed_over' || column === 'turned_off' || column === 'first_selector_only' ? false : null);
   out.visualCheckData = stripFigmaToken(row.visual_check_data);
   return out;
 }
@@ -45,6 +46,7 @@ export function mapExportToAction(action) {
   // Cleaned the way a recorded step is: the file was not made by the recorder.
   if (row.frame_chain != null) row.frame_chain = sanitizeFrameChain(typeof row.frame_chain === 'string' ? parsed(row.frame_chain) : row.frame_chain);
   if (row.click_point != null) row.click_point = sanitizeClickPoint(typeof row.click_point === 'string' ? parsed(row.click_point) : row.click_point);
+  if (row.by_kind != null) row.by_kind = sanitizeByKind(row.by_kind);
   if (row.code != null) row.code = sanitizeCode(row.code);
   // Only what a known fault is made of (lib/expectedFailure.js); anything else in the file is dropped.
   if (row.known_fault != null) row.known_fault = markOf(row.known_fault);

@@ -69,6 +69,8 @@ export interface Verdict {
 }
 /** How long a step took, as a person says it: "0.3 s", "12 s", "1 min 5 s". */
 export declare function stepSeconds(ms: number | null | undefined): string;
+/** What a run used in place of the recorded items: how many steps, and which. */
+export declare function otherItems(results: { status?: string; locator_log?: unknown }[] | null | undefined): { steps: number; names: string[] };
 export declare function runVerdict(o: {
     status: string;
     results: RunResult[];

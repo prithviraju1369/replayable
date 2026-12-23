@@ -8,6 +8,7 @@ import { cx } from '../../ui';
 import { plainStep, nothingChecked } from '../../lib/stepLabels';
 import { stepTarget, stepSeconds, isNotShown, NOT_SHOWN_LABEL, isLeftOut, LEFT_OUT_LABEL } from '../../lib/runTrace';
 import { locatorPosition } from '../../lib/locatorLog';
+import { anotherItemLine, tookAnother, ANOTHER_ITEM_TAG } from '../../lib/anotherItem';
 import { faultOf, FAILED_KNOWN_LABEL } from '../../lib/knownFault';
 import { DID_NOT_MOVE_ON } from '../../lib/failureNote';
 
@@ -93,10 +94,11 @@ export const StepTimeline = forwardRef<HTMLDivElement, TimelineProps>(function S
                     {nothingChecked(r) && <span className="shrink-0 text-xs text-subtle" title="This step read the values and checked nothing. Add what should be true on the test's page.">nothing checked</span>}
                     <span className="shrink-0 mt-0.5 text-xs tabular-nums text-muted">{stepSeconds(r.execution_time_ms)}</span>
                   </div>
-                  {(r.step_deleted || known || stuck || (technical && fallback)) && (
+                  {(r.step_deleted || known || stuck || tookAnother(r) || (technical && fallback)) && (
                     <div className="mt-0.5 flex items-center gap-2">
                       {known && <span className="text-xs text-warning-fg" data-testid="step-failed-known">{FAILED_KNOWN_LABEL}</span>}
                       {stuck && <span className="text-xs text-warning-fg" data-testid="step-did-not-move-on">{DID_NOT_MOVE_ON}</span>}
+                      {tookAnother(r) && <span className="text-xs text-muted" title={anotherItemLine(r)!}>{ANOTHER_ITEM_TAG}</span>}
                       {technical && fallback && <span className="text-[10px] font-semibold uppercase tracking-wide text-warning-fg" title={locatorPosition(r).title}>Fallback</span>}
                       {r.step_deleted && <span className="text-[10px] text-subtle" title="The step has since been removed from the test">Removed from the test</span>}
                     </div>

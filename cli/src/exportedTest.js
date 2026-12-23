@@ -11,7 +11,7 @@ const FIELDS = ['action_type', 'url', 'locator_type', 'locator_value_1', 'locato
   // What Export also writes of a step, and a run here would otherwise do differently than on the
   // platform: typed over what the field holds (the engine reads it with `typed`), and a known fault
   // (the run is judged by it: knownFault.js).
-  'typed_over', 'known_fault'];
+  'typed_over', 'known_fault', 'by_kind', 'first_selector_only'];
 const camel = (c) => c.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase());
 const isList = Array.isArray;
 
@@ -20,9 +20,11 @@ export function engineStep(step, index) {
   const out = { id: typeof step?.id === 'string' ? step.id : `step-${index + 1}`, sequence: Number.isFinite(Number(step?.sequence)) ? Number(step.sequence) : index + 1 };
   for (const f of FIELDS) out[f] = step?.[f] ?? step?.[camel(f)] ?? null;
   if (isList(step?.locatorValues)) step.locatorValues.slice(0, 7).forEach((v, i) => { out[`locator_value_${i + 1}`] = v ?? null; });
-  for (const f of ['warn_only', 'only_if_shown', 'typed', 'typed_over']) out[f] = out[f] === true;
+  for (const f of ['warn_only', 'only_if_shown', 'typed', 'typed_over', 'first_selector_only']) out[f] = out[f] === true;
+  // "Use only selector 1" (the platform's lib/firstSelectorOnly.js).
+  const alone = (o) => { if (o.first_selector_only && o.locator_value_1) { for (let n = 2; n <= 7; n++) o[`locator_value_${n}`] = null; o.by_kind = null; } return o; };
   if (out.value != null && typeof out.value === 'object') out.value = JSON.stringify(out.value);
-  return out;
+  return alone(out);
 }
 
 // The test's own "Fail a step when the page…" (More settings on its page), as Export writes it:

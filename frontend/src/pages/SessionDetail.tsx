@@ -16,6 +16,7 @@ import { SaveStep, StepNameContext, UnsavedContext, useUnsaved, UNSAVED_LABEL, S
 import { waitWords } from '../lib/waitWords';
 import { countSteps, stepsLine, checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
 import { KnownFaultField } from '../components/KnownFaultField';
+import { otherItems } from '../lib/runTrace';
 import { failedBecause, amongRuns, withTurnedOff } from '../lib/lastRunWords';
 import { MARK_MENU_LABEL, EITHER_MENU_LABEL, EITHER_CONFIRM, eitherTitle } from '../lib/stepMenuWords';
 import { useRunRoute, useComputerConnecting } from '../lib/useRunRoute';
@@ -73,6 +74,7 @@ import { rememberedBefore, rememberedByStep, rememberedInTest } from '../lib/rem
 import { beforeFirstPage } from '../lib/firstPage';
 import { comparableNamesOf, comparableInTest, conditionNames } from '../lib/valueTerms';
 import { AccessibilityEditor } from '../components/AccessibilityEditor';
+import { kindOf, onlyThisLabel, ONLY_THIS_HINT, ONLY_THIS_TAG } from '../lib/anotherItem';
 import { PasteStepsDialog, PasteFromRecordingDrawer, RecordIntoDialog, positionText, ONLY_IF_SHOWN_HINT } from '../components/StepsIntoTest';
 import { looksLikeSteps, parseAddedRange, canBeOnlyIfShown, type ClipboardStep, rowToInsertAction } from '../lib/stepClipboard';
 import { typesOver, typingLine, TYPE_OVER_LABEL } from '../lib/typingOver';
@@ -1106,7 +1108,7 @@ export function SessionDetail() {
   // What the last run kept of each step's answer (an API call's body, a database answer's
   // columns): their editors offer its fields to choose from, instead of a path to write.
   // (With the other state, above the page's early returns: a hook after one of them breaks the page.)
-  const [lastResults, setLastResults] = useState<{ action_id: string | null; visual_comparison?: Record<string, any> | null }[]>([]);
+  const [lastResults, setLastResults] = useState<{ action_id: string | null; visual_comparison?: Record<string, any> | null; status?: string; locator_log?: unknown }[]>([]);
   const lastRunId = sessionRuns[0]?.id ?? null;
   useEffect(() => {
     let live = true;
@@ -1387,6 +1389,26 @@ export function SessionDetail() {
   async function handleToggleOnlyIfShown(actionId: string, current: boolean) {
     try {
       const { action: updated } = await updateAction(actionId, { only_if_shown: !current });
+      setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
+      toast.success(SAVED_TOAST);
+    } catch (err: any) {
+      toast.error(err?.message || 'The step could not be saved');
+    }
+  }
+
+  async function handleFirstSelectorOnly(actionId: string, on: boolean) {
+    try {
+      const { action: updated } = await updateAction(actionId, { first_selector_only: on });
+      setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
+      toast.success(SAVED_TOAST);
+    } catch (err: any) {
+      toast.error(err?.message || 'The step could not be saved');
+    }
+  }
+
+  async function handleToggleOnlyThisOne(actionId: string, current: boolean) {
+    try {
+      const { action: updated } = await updateAction(actionId, { only_this_one: !current });
       setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
       toast.success(SAVED_TOAST);
     } catch (err: any) {
@@ -1863,6 +1885,7 @@ export function SessionDetail() {
               <span className="font-medium text-ink">{latestRun.outdated ? `Changed since its last run, which ${latestRun.status === 'failed' ? 'failed' : shownRunStatus(latestRun) === 'warned' ? (latestRun.known_fault ? 'passed with a known issue' : latestRun.no_checks ? 'checked nothing' : 'passed with warnings') : 'passed'}` : latestRun.status === 'failed' ? 'Last run failed' : shownRunStatus(latestRun) === 'warned' ? `Last run: ${runLabel(latestRun).toLowerCase()}` : latestRun.status === 'completed' ? 'Last run passed' : latestRun.status === 'running' ? 'Running now' : 'Queued'}</span>
               {/* One sentence with the runs before it ("Last run failed, 2 of the last 4 runs passed"): the two stood apart as two sentences (review 2026-12-07). */}
               {(latestRun.status === 'completed' || latestRun.status === 'failed') && finishedRuns.length > 0 && <span className="text-muted tabular-nums" data-testid="runs-passed" title="Of the last runs of this test that finished, at most 10. A run that passed with a known issue counts as passed.">{amongRuns(passedRuns, finishedRuns.length)}</span>}
+              {latestRun.status === 'completed' && !latestRun.outdated && otherItems(lastResults).steps > 0 && <span className="text-muted" data-testid="last-run-other"> · {otherItems(lastResults).steps === 1 ? '1 step used' : `${otherItems(lastResults).steps} steps used`} another item</span>}
               <span className="text-muted"> · <DateTime value={latestRun.started_at || latestRun.completed_at} /></span>
               {/* Why it failed, in one clause: a run can fail while every check passed (a known issue that no longer happens). */}
               {latestRun.status === 'failed' && !latestRun.outdated && failedBecause(latestRun) && <span className="text-danger-fg" data-testid="last-run-why"> · {failedBecause(latestRun)}</span>}
@@ -2067,13 +2090,15 @@ export function SessionDetail() {
                             <StepIcon type={a.action_type} className="w-4 h-4 mt-0.5 text-muted shrink-0" />
                             <span className="min-w-0 flex-1">
                               <span className="block text-sm text-ink break-words" data-testid="step-sentence" title={stepLabel(a.action_type)}>{plainStep(a, { timeZone: sessionVariables.timeZone })}</span>
-                              {(a.turned_off || a.warn_only || fault || a.only_if_shown || typedFill || highlight.has(a.id) || headerCount > 0 || notShown || hasUnsaved(a.id)) && (
+                              {(a.turned_off || a.warn_only || fault || a.only_if_shown || a.first_selector_only || kindOf(a)?.only || typedFill || highlight.has(a.id) || headerCount > 0 || notShown || hasUnsaved(a.id)) && (
                                 <span className="mt-1 flex flex-wrap items-center gap-1.5">
                                   {hasUnsaved(a.id) && <span data-testid="unsaved-change"><Badge tone="warning" pill title="A change to this step is not saved yet. Press Save in its details to keep it.">{UNSAVED_LABEL}</Badge></span>}
                                   {a.turned_off && <span data-testid="turned-off"><Badge tone="neutral" pill title="This step is turned off: a run leaves it out and says so. Turn it on again in the step's menu.">Turned off</Badge></span>}
                                   {fault && <Badge tone="warning" pill title={detailsLine(fault)}>{KNOWN_FAULT_TAG}</Badge>}
                                   {a.warn_only && <Badge tone="warning" pill title="If this step fails, the run carries on and still passes, with a warning">Run passes if this fails</Badge>}
                                   {a.only_if_shown && <Badge tone="info" pill title={ONLY_IF_SHOWN_HINT}>Only if shown</Badge>}
+                                  {a.first_selector_only && <Badge tone="info" pill title="A run finds this step's element with its first selector, or the step fails. Change it under the step's selectors (Technical details).">Selector 1 only</Badge>}
+                                  {kindOf(a)?.only && !a.first_selector_only && <Badge tone="info" pill title="A run looks for the recorded item and fails if it is not there. Change it in the step's menu.">{ONLY_THIS_TAG}</Badge>}
                                   {typedFill && showTechnical && <Badge tone="neutral" pill title={TYPED_HINT}>Key by key</Badge>}
                                   {highlight.has(a.id) && stepParam !== a.id && <Badge tone="brand" pill>New</Badge>}
                                   {headerCount > 0 && <Badge tone="brand" title="Extra request headers are sent with this navigation">{headerCount} {headerCount === 1 ? 'header' : 'headers'}</Badge>}
@@ -2117,6 +2142,9 @@ export function SessionDetail() {
                                 {fault && (() => { const r = removeLabel(actions, fault); return <MenuItem icon={<Check />} onClick={() => { close(); handleRemoveKnownFault(a.id, r.all); }}>{r.label}</MenuItem>; })()}
                                 {canBeOnlyIfShownRow(a) && (
                                   <MenuCheck checked={!!a.only_if_shown} onChange={() => handleToggleOnlyIfShown(a.id, !!a.only_if_shown)}>{ONLY_IF_SHOWN_LABEL}</MenuCheck>
+                                )}
+                                {kindOf(a) && !a.only_if_shown && !a.first_selector_only && (
+                                  <MenuCheck checked={!!kindOf(a)!.only} onChange={() => handleToggleOnlyThisOne(a.id, !!kindOf(a)!.only)} hint={ONLY_THIS_HINT}>{onlyThisLabel(kindOf(a)!)}</MenuCheck>
                                 )}
                                 {a.action_type === 'fill' && (
                                   <MenuCheck checked={!!a.typed} onChange={() => handleToggleTyped(a.id, !!a.typed)} hint="Off: the text is put in all at once">Type it key by key</MenuCheck>
@@ -2196,7 +2224,7 @@ export function SessionDetail() {
                                   <dt className="text-xs text-subtle pt-0.5" title="How the test finds what this step acts on (also called locators)">Selectors</dt>
                                   <dd className="min-w-0 text-ink">
                                     {elements[a.id] && <div className="mb-1.5"><StepElement element={elements[a.id]} editable={editable} onChange={paste => setChangingElement({ element: elements[a.id], actionId: a.id, paste })} onReload={reloadSteps} /></div>}
-                                    <StepLocators step={a} editable={editable} edit={(field, value, label, startOpen) => <EditableCell label={label} value={value} onSave={v => handleSelector(a, field, v)} mono wrap startOpen={startOpen} />} />
+                                    <StepLocators step={a} editable={editable} canStick={!!kindOf(a)} onStick={a.code?.locator ? undefined : on => handleFirstSelectorOnly(a.id, on)} edit={(field, value, label, startOpen) => <EditableCell label={label} value={value} onSave={v => handleSelector(a, field, v)} mono wrap startOpen={startOpen} />} />
                                     {a.frame_chain && a.frame_chain.length > 0 && <div className="mt-0.5 text-xs text-subtle break-all" title={a.frame_chain.map(h => h.url || h.selectors[0] || 'frame').join(' → ')}>Inside a frame: {a.frame_chain.map(h => h.name || h.selectors[0] || h.url || 'frame').join(' → ')}</div>}
                                   </dd>
                                 </>

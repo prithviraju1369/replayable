@@ -18,6 +18,12 @@ test('the words a selector names, and how much it says', () => {
   for (const [s, want] of Object.entries(says)) assert.equal(selectorSays(s), want, s);
 });
 
+test('"use only selector 1": its words are not made looser, and what it finds is not judged by the recorded ones', () => {
+  const rooms = stepOf(named('travel: another layout'));
+  assert.ok(wordsOf(rooms, locatorsOf(rooms)));
+  assert.equal(wordsOf({ ...rooms, first_selector_only: true }, locatorsOf(rooms)), null);
+});
+
 test('a check takes the thing it was recorded on, in a real browser', async (t) => {
   let browser;
   try { browser = await chromium.launch({ headless: true }); } catch (err) { t.skip(`no browser: ${err.message}`); return; }

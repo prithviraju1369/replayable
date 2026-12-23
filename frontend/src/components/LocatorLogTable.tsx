@@ -1,7 +1,7 @@
 import { useState, Fragment } from 'react';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import type { RunResult } from '../types';
-import { locatorLogOf, locatorPosition, locatorSummary, usesLocators, locatorLogAsJson, locatorLogAsCsv, downloadText, type LocatorAttempt } from '../lib/locatorLog';
+import { attemptsShown, locatorLogOf, locatorPosition, locatorSummary, usesLocators, locatorLogAsJson, locatorLogAsCsv, downloadText, type LocatorAttempt } from '../lib/locatorLog';
 
 export const OUTCOME_LABEL: Record<LocatorAttempt['outcome'], string> = {
   used: 'found it, used',
@@ -16,7 +16,7 @@ export const OUTCOME_LABEL: Record<LocatorAttempt['outcome'], string> = {
 function PositionBadge({ r }: { r: RunResult }) {
   const p = locatorPosition(r);
   if (p.kind === 'n/a') return <span className="text-subtle">—</span>;
-  const cls = p.kind === 'primary' ? 'bg-success-bg text-success-fg' : p.kind === 'fallback' ? 'bg-warning-bg text-warning-fg' : 'bg-danger-bg text-danger-fg';
+  const cls = p.kind === 'primary' ? 'bg-success-bg text-success-fg' : p.kind === 'kind' ? 'bg-raised text-muted' : p.kind === 'fallback' ? 'bg-warning-bg text-warning-fg' : 'bg-danger-bg text-danger-fg';
   return <span title={p.title} className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${cls}`}>{p.label}</span>;
 }
 
@@ -98,11 +98,11 @@ export function LocatorLogTable({ runId, results }: { runId: string; results: Ru
                         {!recorded && <div className="text-xs text-muted mb-2">This run is from before each locator's outcome was kept: only the one that worked is known.</div>}
                         <table className="w-full text-xs">
                           <tbody>
-                            {log.attempts.map(a => (
+                            {attemptsShown(log).map(a => (
                               <tr key={a.index} className={a.outcome === 'used' || a.outcome === 'agree' ? 'text-success-fg' : a.outcome === 'mismatch' ? 'text-danger-fg' : a.outcome === 'skipped' ? 'text-subtle' : 'text-muted'}>
                                 <td className="py-0.5 pr-3 w-6">{a.index}</td>
                                 <td className="py-0.5 pr-3 font-mono break-all">{a.selector}</td>
-                                <td className="py-0.5 pr-3 whitespace-nowrap">{recorded ? OUTCOME_LABEL[a.outcome] : a.outcome === 'used' ? OUTCOME_LABEL.used : a.outcome === 'skipped' ? OUTCOME_LABEL.skipped : 'did not match'}{a.matches != null && a.outcome !== 'used' && a.matches > 0 ? ` (${a.matches} ${a.matches === 1 ? 'thing' : 'things'} on the page)` : ''}</td>
+                                <td className="py-0.5 pr-3 whitespace-nowrap">{a.label ? a.label : recorded ? OUTCOME_LABEL[a.outcome] : a.outcome === 'used' ? OUTCOME_LABEL.used : a.outcome === 'skipped' ? OUTCOME_LABEL.skipped : 'did not match'}{a.matches != null && a.outcome !== 'used' && a.matches > 0 ? ` (${a.matches} ${a.matches === 1 ? 'thing' : 'things'} on the page)` : ''}</td>
                               </tr>
                             ))}
                           </tbody>

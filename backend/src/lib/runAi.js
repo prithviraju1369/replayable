@@ -247,7 +247,8 @@ export function buildEvidence({ run, session, results, networkLog, previous = nu
 
   lines.push('', 'STEPS (number. kind target → result (time taken)):');
   for (const r of results.slice(0, 80)) {
-    const healed = `${r.locator_log?.healed ? ' [used a fallback locator]' : ''}${r.action_type === 'fill' && r.typed ? ' [typed key by key]' : ''}`;
+    const other = r.locator_log?.byKind;
+    const healed = `${other ? ` [the recorded item “${other.recorded || '?'}” was not there; used “${other.found || '?'}”, one of the same kind]` : r.locator_log?.healed ? ' [used a fallback locator]' : ''}${r.action_type === 'fill' && r.typed ? ' [typed key by key]' : ''}`;
     lines.push(`${r.sequence}. ${r.action_type} ${targetOf(r)} → ${r.status}${secs(r.execution_time_ms)}${healed}${r.status !== 'passed' && r.error_message ? ` — ${oneLine(r.error_message, r.status === 'failed' ? 420 : 200)}` : ''}`);
   }
   if (results.length > 80) lines.push(`… ${results.length - 80} more steps`);

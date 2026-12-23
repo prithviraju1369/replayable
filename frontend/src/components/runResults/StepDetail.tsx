@@ -18,7 +18,8 @@ import { stepLabel, plainStep, nothingChecked } from '../../lib/stepLabels';
 import { stepExpectation, stepOutcome, stepSeconds, isNotShown, NOT_SHOWN_LABEL, isLeftOut, LEFT_OUT_LABEL } from '../../lib/runTrace';
 import { screenshotRef, DEVICE_EVIDENCE_TITLE, screenshotNotKept, STORAGE_FULL_MESSAGE, SCREENSHOT_EXPIRED_MESSAGE } from '../../lib/screenshots';
 import { DeviceScreenshotNote } from '../DeviceScreenshotNote';
-import { locatorLogOf, locatorPosition, usesLocators } from '../../lib/locatorLog';
+import { attemptsShown, locatorLogOf, locatorPosition, usesLocators } from '../../lib/locatorLog';
+import { anotherItemLine, tookAnother } from '../../lib/anotherItem';
 import { isCall, isProblem, isSiteRequest, namesOtherSite, OTHER_SITE_CHECK_LINE, splitUrl, statusText, statusTone, type NetworkEntry } from '../../lib/networkLog';
 import type { NetworkLogSource } from '../../lib/useRunNetworkLog';
 import { formatDuration, formatDateTime } from '../../lib/utils';
@@ -174,8 +175,13 @@ export function StepDetail({
           <div className={cx('px-4 py-3 border-t sm:border-t-0 sm:border-l', outcome.tone === 'danger' ? 'bg-danger-bg border-danger-border' : outcome.tone === 'warning' ? 'bg-warning-bg border-warning-border' : outcome.tone === 'success' ? 'bg-success-bg/60 border-line' : 'bg-raised border-line')}>
             <div className={cx('text-[11px] font-semibold uppercase tracking-wide', outcome.tone === 'danger' ? 'text-danger-fg' : outcome.tone === 'warning' ? 'text-warning-fg' : outcome.tone === 'success' ? 'text-success-fg' : 'text-subtle')}>What happened</div>
             <p className={cx('mt-1 text-sm font-medium break-words', outcome.tone === 'danger' ? 'text-danger-fg' : outcome.tone === 'warning' ? 'text-warning-fg' : 'text-ink')}>
-              {technical && outcome.tone === 'success' && r.selector_used ? <>As expected, on <span className="font-mono font-normal text-xs">{r.selector_used}</span></> : outcome.summary}
+              {technical && outcome.tone === 'success' && r.selector_used ? <>{tookAnother(r) ? 'Passed, with another item' : 'As expected'}, on <span className="font-mono font-normal text-xs">{r.selector_used}</span></> : tookAnother(r) && outcome.tone === 'success' ? 'Passed, with another item' : outcome.summary}
             </p>
+            {anotherItemLine(r) && (
+              <p data-testid="another-item" className="mt-1 text-sm text-ink break-words">
+                {anotherItemLine(r)}{r.status === 'passed' && tookAnother(r) && <span className="text-muted"> If only the recorded one is right, turn on “Only accept…” in this step’s menu on the test’s page.</span>}
+              </p>
+            )}
             {elsewhere && (
               <p data-testid="elsewhere" className="mt-1 text-sm text-ink break-words">
                 The run was on a different page: <span className="font-medium">{r.page_url}</span>. This step was recorded on {r.url}.{' '}
@@ -414,9 +420,9 @@ export function StepDetail({
                 {log.durationMs != null && <span className="ml-auto tabular-nums">Found in {log.durationMs} ms</span>}
               </div>
               <ul className="divide-y divide-line">
-                {log.attempts.map(a => {
+                {attemptsShown(log).map(a => {
                   const recorded = !!r.locator_log;
-                  const label = recorded ? OUTCOME_LABEL[a.outcome] : a.outcome === 'used' ? OUTCOME_LABEL.used : a.outcome === 'skipped' ? OUTCOME_LABEL.skipped : 'did not match';
+                  const label = a.label ? a.label : recorded ? OUTCOME_LABEL[a.outcome] : a.outcome === 'used' ? OUTCOME_LABEL.used : a.outcome === 'skipped' ? OUTCOME_LABEL.skipped : 'did not match';
                   return (
                     <li key={a.index} className={cx('flex items-baseline gap-3 px-3 py-1.5 text-xs', a.outcome === 'used' && 'bg-success-bg/50')}>
                       <span className="w-4 shrink-0 tabular-nums text-subtle">{a.index}</span>

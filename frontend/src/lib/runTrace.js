@@ -221,6 +221,24 @@ export function stepSeconds(ms) {
   return s ? `${m} min ${s} s` : `${m} min`;
 }
 
+/** What this run used in place of the recorded items (another hotel than when it was recorded): how many steps, and which. */
+export function otherItems(results) {
+  const took = [];
+  for (const r of results || []) {
+    let log = r.locator_log;
+    if (typeof log === 'string') { try { log = JSON.parse(log); } catch { log = null; } }
+    const k = r.status === 'passed' && log ? log.byKind : null;
+    if (k && !(k.recorded && k.recorded === k.found)) took.push(k.found ? String(k.found) : '');
+  }
+  return { steps: took.length, names: [...new Set(took.filter(Boolean))] };
+}
+function otherItemsNote(results) {
+  const { steps, names } = otherItems(results);
+  if (!steps) return '';
+  const named = names.slice(0, 2).map(n => `“${n.length > 60 ? `${n.slice(0, 59)}…` : n}”`).join(' and ');
+  return ` ${steps} step${steps === 1 ? '' : 's'} used another item than the recorded one${named ? `: ${named}${names.length > 2 ? ' and more' : ''}` : ''}.`;
+}
+
 export function runVerdict(o) {
   const { status, results, expectedSteps, failureReason } = o;
   const total = expectedSteps ?? results.length;
@@ -273,8 +291,9 @@ export function runVerdict(o) {
   const off = leftOut ? ` ${leftOut} step${leftOut === 1 ? ' is' : 's are'} turned off and ${leftOut === 1 ? 'was' : 'were'} left out.` : '';
   // A test from code that has no check left: nothing was verified, so nothing has passed.
   if (o.noChecks) return { tone: 'warning', title: 'Nothing checked', reason: `All ${results.length} step${results.length === 1 ? '' : 's'} could be done${extra ? ` (${extra})` : ''}, but nothing was checked: the run could not have failed on a wrong page. Add a check on the test's page or in the recorder.`, step: null };
-  const title = !warned ? 'Passed' : otherWarned || !design.length ? 'Passed with warnings' : designDiffs ? 'Passed, with design differences' : 'Passed, designs not compared';
-  return { tone: warned ? 'warning' : 'success', title, reason: `All ${ran} step${ran === 1 ? '' : 's'}${leftOut ? ' that ran' : ''} passed${extra ? ` (${extra})` : ''}.${designNote}${off}`, step: null };
+  const others = otherItemsNote(results);
+  const title = !warned ? (others ? 'Passed, with another item' : 'Passed') : otherWarned || !design.length ? 'Passed with warnings' : designDiffs ? 'Passed, with design differences' : 'Passed, designs not compared';
+  return { tone: warned ? 'warning' : 'success', title, reason: `All ${ran} step${ran === 1 ? '' : 's'}${leftOut ? ' that ran' : ''} passed${extra ? ` (${extra})` : ''}.${others}${designNote}${off}`, step: null };
 }
 
 /**

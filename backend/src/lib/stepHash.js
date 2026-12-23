@@ -13,7 +13,7 @@ const CHOSEN = `(a.code ? 'learned' AND a.code->'learned' IS DISTINCT FROM to_js
 // What came later is added only when it is set, so the hash of every step without it stays what it
 // was (an earlier run does not read as outdated): typed over what the field holds (migration 130).
 // A step that is turned off (migration 131) is left out of a run: a changed test.
-const LATER = `CASE WHEN a.typed_over THEN '["over"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.turned_off THEN '["off"]'::jsonb ELSE '[]'::jsonb END`;
+const LATER = `CASE WHEN a.typed_over THEN '["over"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.turned_off THEN '["off"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.by_kind->>'only' = 'true' THEN '["only"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.first_selector_only THEN '["first"]'::jsonb ELSE '[]'::jsonb END`;
 const STEP = `(CASE WHEN a.code ? 'locator'
   THEN jsonb_build_array(${SAID}, a.code - 'learned' - 'learnedTo', CASE WHEN a.action_type = 'drag' AND (NOT (a.code ? 'learned') OR a.value IS NOT DISTINCT FROM a.code->>'learnedTo') THEN NULL ELSE a.value END,
          CASE WHEN ${CHOSEN} THEN jsonb_build_array(${LOCATORS}) END)

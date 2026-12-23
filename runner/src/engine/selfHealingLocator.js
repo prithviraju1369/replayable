@@ -25,6 +25,8 @@ export function buildLocatorLog(locators, usedIndex, outcomes, startedAt) {
 }
 
 import { resolveChainInPage } from './locatorConsensus.js';
+import { findKindInPage } from './kindInPage.js';
+import { kindFor, isNamed, kindTimeout, kindSettles, kindMissing, FINAL } from './kindUse.js';
 import { wordsMissing } from './wordsFit.js';
 import { usesCode, findByCode, waitOf } from './codeLocator.js';
 
@@ -63,6 +65,50 @@ async function pinnedHandle(page) {
   return el;
 }
 
+// A step on something whose words are data: the one that was named, or, when the page shows others
+// this time, the one of the same kind (kindUse.js has the rules). A bare place in the page is not
+// asked: it finds whatever stands there now, and passed for the thing itself. Mirrors the
+// extension's findNamedOrKind (replay/stepExecutor.js).
+const otherData = new WeakSet();   // the runs in which a step found other data than was recorded
+const inVain = new WeakSet();      // those whose last step waited for data that never came
+const runOf = (page) => { try { const p = typeof page.page === 'function' ? page.page() : page; return p.context(); } catch { return page; } };
+async function findNamedOrKind(page, locators, use, timeoutMs, options) {
+  const startedAt = Date.now(), deadline = startedAt + timeoutMs, settles = kindSettles(deadline, use, otherData.has(runOf(page)));
+  const attached = options.state === 'attached', canPin = typeof page.evaluateHandle === 'function', words = use.strict ? options.words : null;
+  const at = use.named.map(s => locators.indexOf(s));
+  let outcomes = locators.map(() => ({ outcome: 'skipped' })), pinMisses = 0, failures = 0;
+  const taken = async (selector, nth) => {
+    const handle = canPin ? await pinnedHandle(page) : null;
+    if (canPin && !handle && ++pinMisses < PIN_ATTEMPTS) return null;
+    return { locator: resolveLocator(page, selector).nth(nth), ...(handle ? { handle } : {}), selectorUsed: selector };
+  };
+  for (;;) {
+    try {
+      const own = words && { ...words, says: at.map(i => words.says[i]), relaxed: at.map(i => words.relaxed[i]) };
+      const r = use.named.length ? await page.evaluate(resolveChainInPage, { selectors: use.named, attached, pin: canPin, ...(own ? { words: own } : {}) }) : null;
+      if (r) (r.outcomes || []).forEach((o, i) => { outcomes[at[i]] = o; });
+      if (r && r.found && isNamed(use, use.named.filter((s, i) => r.outcomes[i]?.outcome === 'used' || r.outcomes[i]?.outcome === 'agree'))) {
+        const got = await taken(r.relaxed ? own.relaxed[r.selectorIndex] : use.named[r.selectorIndex], r.nth);
+        if (got) { const log = buildLocatorLog(locators, at[r.selectorIndex], outcomes, startedAt); log.used = got.selectorUsed; log.consensus = { votes: r.votes, dissent: r.dissent }; return { ...got, locatorLog: log }; }
+        continue;
+      }
+      const found = use.only && !use.must ? null : await page.evaluate(findKindInPage, { kind: use.kind, strict: use.strict, pin: true, final: use.acts ? FINAL : '', must: use.must || null });
+      failures = 0;
+      if (settles(found, Date.now())) {
+        const got = await taken(use.kind.selectors[found.index], found.nth);
+        if (got) { const log = buildLocatorLog(locators, -1, outcomes, startedAt); log.used = got.selectorUsed; if (use.must) return { ...got, locatorLog: log }; otherData.add(runOf(page)); log.byKind = { recorded: use.kind.name || null, found: found.name || null }; return { ...got, locatorLog: log }; }
+        continue;
+      }
+    } catch (err) {
+      if (!NAVIGATION_ERROR.test(String(err?.message || err)) && ++failures >= MAX_EVALUATE_FAILURES) break;
+    }
+    if (Date.now() >= deadline) break;
+    await page.waitForTimeout(POLL_INTERVAL_MS);
+  }
+  inVain.add(runOf(page));
+  throw Object.assign(new Error(kindMissing(timeoutMs, use)), { locatorLog: buildLocatorLog(locators, -1, outcomes, startedAt) });
+}
+
 // options: timeoutMs (step timeout), healGraceMs (see HEAL_GRACE_MS), state: 'attached'
 // to accept an element that is in the DOM but not visible (upload's hidden file input),
 // words: what a check's element must read (wordsFit.js wordsOf).
@@ -86,6 +132,10 @@ export async function findElement(page, action, options = {}) {
   if (locators.length === 0) {
     throw new Error('This step does not say what to look for on the page. Record the step again.');
   }
+
+  const use = typeof page.evaluate === 'function' ? kindFor(action, locators) : null;
+  const waited = inVain.delete(runOf(page));
+  if (use) return findNamedOrKind(page, locators, use, kindTimeout(timeoutMs, use, waited), options);
 
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;

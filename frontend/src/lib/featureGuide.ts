@@ -143,6 +143,8 @@ export interface CanTest { want: string; use: string; to: string }
 export const CAN_TEST: CanTest[] = [
   { want: 'The page says and shows the right thing', use: '“+ Add check” → “Something on the page”: what it says, that it is shown, that it can be clicked, what a field holds.', to: '/guide#checks' },
   { want: 'The right page opened, and nothing wrong is on it', use: '“+ Add check” → “The whole page”: its address or title, a text it says or does not say.', to: '/guide#checks' },
+  { want: 'A step that must be found one way only', use: 'Open the step on the test’s page, turn on “Technical details” and tick “Use only selector 1” under its selectors. When that one finds nothing, the step fails.', to: '/guide#edit' },
+  { want: 'An assistant or a search that shows other results each time', use: 'Record on the results you see. A step on one result uses the one in the same place when others are shown, and the run says which. To accept only the recorded one, open the step’s menu on the test’s page.', to: '/guide#edit' },
   { want: 'A list is right: sorted, counted, adds up', use: '“Something on the page”, then click two of its values: “Several values together”.', to: '/guide#checks' },
   { want: 'A value carries on, such as an order number or the basket’s count', use: '“Remember it for later” on the check’s card, then compare or type it in a later step.', to: '/guide#checks' },
   { want: 'Saving really worked, behind the page', use: '“+ Add check” → “What the page sent or received”.', to: '/guide#checks' },

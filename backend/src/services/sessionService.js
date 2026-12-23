@@ -1,3 +1,4 @@
+import { sanitizeByKind } from '../lib/byKind.js';
 import { query, withTransaction } from '../db/connection.js';
 import { withRecordedWaits } from '../lib/recordedWait.js';
 import { withoutStepToken, stepsWithoutTokens } from '../lib/figma.js';
@@ -267,7 +268,8 @@ export async function addActions(sessionId, actions, { actorUserId = null } = {}
         // A step recorded inside an iframe says where (`frameChain`, see lib/frameChain.js).
         const frameChain = sanitizeFrameChain(action.frameChain);
         const clickPoint = sanitizeClickPoint(action.clickPoint);
-        values.push(`(${Array.from({ length: 22 }, () => `$${p++}`).join(', ')})`);
+        const byKind = sanitizeByKind(action.byKind);
+        values.push(`(${Array.from({ length: 23 }, () => `$${p++}`).join(', ')})`);
         params.push(
           sessionId,
           nextSeq,
@@ -283,6 +285,7 @@ export async function addActions(sessionId, actions, { actorUserId = null } = {}
           locators[6] || null,
           action.inputType || null,
           action.value || null,
+          byKind ? JSON.stringify(byKind) : null,
           action.capturedAt ?? null,
           action.arrivalIndex ?? null,
           action.visualCheckData ? JSON.stringify(withoutStepToken(action.visualCheckData)) : null,
@@ -296,7 +299,7 @@ export async function addActions(sessionId, actions, { actorUserId = null } = {}
       const result = await client.query(
         `INSERT INTO actions (session_id, sequence, action_type, url, locator_type,
            locator_value_1, locator_value_2, locator_value_3, locator_value_4,
-           locator_value_5, locator_value_6, locator_value_7, input_type, value,
+           locator_value_5, locator_value_6, locator_value_7, input_type, value, by_kind,
            captured_at, arrival_index, visual_check_data, client_id, frame_chain, click_point, typed, typed_over)
          VALUES ${values.join(', ')}
          RETURNING id, sequence, action_type, created_at`,
@@ -332,7 +335,7 @@ export async function addActions(sessionId, actions, { actorUserId = null } = {}
 
 export async function getActionsBySession(sessionId) {
   const result = await query(
-    `SELECT id, session_id, sequence, action_type, url, locator_type,
+    `SELECT id, session_id, sequence, action_type, url, by_kind, first_selector_only, locator_type,
             locator_value_1, locator_value_2, locator_value_3, locator_value_4,
             locator_value_5, locator_value_6, locator_value_7,
             input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, click_point, code, known_fault, created_at, captured_at
@@ -437,6 +440,8 @@ export async function updateAction(actionId, fields) {
 
   if (fields.locator_value_1 !== undefined) {
     sets.push(`locator_value_1 = $${idx++}`); params.push(fields.locator_value_1 || null);
+    // Pointed at something else: of what kind the old one was says nothing now. A step about one item only stays so.
+    if ((fields.only_this_one ?? fields.onlyThisOne) === undefined) sets.push(`by_kind = CASE WHEN locator_value_1 IS DISTINCT FROM $${idx - 1} AND by_kind->'only' IS NULL THEN NULL ELSE by_kind END`);
     sets.push(`locator_edited_independently = CASE WHEN source_action_id IS NOT NULL
                  THEN true ELSE locator_edited_independently END`);
     // A step that came from code, told by a person where its element is: from now on it is
@@ -469,6 +474,9 @@ export async function updateAction(actionId, fields) {
   // Run the step only when its element shows up (runner: skipped, not failed, otherwise).
   const onlyIfShown = fields.only_if_shown !== undefined ? fields.only_if_shown : fields.onlyIfShown;
   if (onlyIfShown !== undefined) { sets.push(`only_if_shown = $${idx++}`); params.push(!!onlyIfShown); }
+  // "Use only selector 1" (lib/firstSelectorOnly.js).
+  const firstOnly = fields.first_selector_only !== undefined ? fields.first_selector_only : fields.firstSelectorOnly;
+  if (firstOnly !== undefined) { sets.push(`first_selector_only = $${idx++}`); params.push(firstOnly === true); }
   // "Turn this step off": a run leaves the step out (runner engine/turnedOff.js). Never a block's own
   // step (the steps inside hang on it): each step inside is turned off by itself.
   const turnedOff = fields.turned_off !== undefined ? fields.turned_off : fields.turnedOff;
@@ -489,11 +497,15 @@ export async function updateAction(actionId, fields) {
     sets.push(`known_fault = $${idx++}`); params.push(mark ? JSON.stringify(mark) : null);
   }
 
+  // Only the one that was recorded, or any of its kind when the page shows others (lib/byKind.js).
+  const onlyThis = fields.only_this_one !== undefined ? fields.only_this_one : fields.onlyThisOne;
+  if (onlyThis !== undefined) { sets.push(`by_kind = CASE WHEN $${idx++}::boolean THEN by_kind || '{"only":true}'::jsonb ELSE by_kind - 'only' END`); params.push(onlyThis === true); }
+
   if (sets.length === 0) return null;
 
   const result = await query(
     `UPDATE actions SET ${sets.join(', ')} WHERE id = $1
-     RETURNING id, session_id, sequence, action_type, url, locator_type,
+     RETURNING id, session_id, sequence, action_type, url, by_kind, first_selector_only, locator_type,
        locator_value_1, locator_value_2, locator_value_3, locator_value_4, locator_value_5, locator_value_6, locator_value_7,
        input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, code, known_fault`,
     params
@@ -676,8 +688,10 @@ export function sanitizeInsertedAction(action) {
     visualCheckData: vcd,
     frameChain: sanitizeFrameChain(action.frameChain),
     clickPoint: sanitizeClickPoint(action.clickPoint),
+    byKind: sanitizeByKind(action.byKind),
     warnOnly: action.warnOnly === true || action.warn_only === true,
     onlyIfShown: action.onlyIfShown === true || action.only_if_shown === true,
+    firstSelectorOnly: action.firstSelectorOnly === true || action.first_selector_only === true,
     typed: typedFill({ ...action, actionType }),
     typedOver: typedOverFill({ ...action, actionType }),
     code: sanitizeCode(action.code),
@@ -753,11 +767,11 @@ export async function insertActions(sessionId, afterSequence, actions, { onlyIfS
              locator_value_1, locator_value_2, locator_value_3, locator_value_4,
              locator_value_5, locator_value_6, locator_value_7,
              input_type, value, visual_check_data, frame_chain, click_point, warn_only, only_if_shown,
-             client_id, captured_at, arrival_index, typed, code, typed_over
+             by_kind, first_selector_only, client_id, captured_at, arrival_index, typed, code, typed_over
            ) VALUES (
              $1, $2, $3, $4, $5,
              $6, $7, $8, $9, $10, $11, $12,
-             $13, $14, $15, $16, $17, $18, $19, $20,
+             $13, $14, $15, $16, $17, $18, $19, $25, $26, $20,
              COALESCE($21::bigint, EXTRACT(EPOCH FROM NOW())::bigint * 1000), 0, $22, $23, $24
            ) RETURNING id`,
           [
@@ -768,6 +782,7 @@ export async function insertActions(sessionId, afterSequence, actions, { onlyIfS
             a.frameChain ? JSON.stringify(a.frameChain) : null,
             a.clickPoint ? JSON.stringify(a.clickPoint) : null,
             a.warnOnly, a.onlyIfShown, a.clientId, a.capturedAt, a.typed, a.code ? JSON.stringify(a.code) : null, a.typedOver,
+            a.byKind ? JSON.stringify(a.byKind) : null, a.firstSelectorOnly,
           ]
         );
         insertedIds.push(row.id);

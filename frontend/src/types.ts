@@ -218,6 +218,10 @@ export interface Action {
   warn_only: boolean;
   /** Run only when the element shows up; skipped (not failed) otherwise (migration 094). */
   only_if_shown?: boolean;
+  /** A run finds its element with its first selector, or fails. */
+  first_selector_only?: boolean;
+  /** How to find another one of its kind when the page shows other data (migration 020, lib/anotherItem.ts). */
+  by_kind?: unknown;
   /** A fill entered with the keyboard: replayed key by key (migration 102). */
   typed?: boolean;
   /** A typed fill that types over what the field holds, never emptying it (migration 130). */
@@ -340,6 +344,8 @@ export interface RunResult {
   warn_only: boolean;
   /** The step was "Only if shown" when it ran (a skipped one was not there this time). */
   only_if_shown?: boolean;
+  /** A run finds its element with its first selector, or fails. */
+  first_selector_only?: boolean;
   /** A fill entered with the keyboard: replayed key by key (migration 102). */
   typed?: boolean;
   /** A typed fill that types over what the field holds, never emptying it (migration 130). */
