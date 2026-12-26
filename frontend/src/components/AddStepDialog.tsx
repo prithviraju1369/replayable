@@ -11,7 +11,7 @@ import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf
 import { plainTarget } from '../lib/stepLabels';
 import { NUMBER_PART, compareSentence, type ElementRule } from '../lib/stepWords.js';
 import { ValueTerms } from './ValueTerms';
-import { COMPARE_IT_OPS, COMPARE_TEXT_OPS, termsFor, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
+import { COMPARE_IT_OPS, COMPARE_TEXT_OPS, termsFor, termsOf, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
 import { BrowserStepFields, browserStepProblem, startSpec, type Spec as BrowserSpec } from './BrowserStepEditor';
 import { RequestPicker } from './RequestPicker';
 import { TagCheckFields } from './TagCheckFields';
@@ -24,7 +24,8 @@ import { NUMBER_OPS, COMPARE_CHOICES } from '../lib/compareChoices';
 import { KeepMoreFields, KeepSelect, type KeepMore } from './KeepSelect';
 import { OTHER_FRAME, sameFrame, sizeAgainst, sizeProblem, startSize } from '../lib/sizeRule';
 import { rememberedInTest } from '../lib/remembered';
-import { KEEPS_WITH_PART, PAGE_VALUES, keepProblem, keptKind, sizesAmong, elementSpec, nameProblem, normalizeName, pageValueProblem, suggestedName } from '../lib/rememberStep';
+import { THING_RULES, WORKED_OUT, namesIn, type ThingRule, afterItsChecks } from '../lib/thingRules';
+import { KEEPS, KEEPS_WITH_PART, PAGE_VALUES, keepProblem, keptKind, sizesAmong, elementSpec, nameProblem, normalizeName, pageValueProblem, suggestedName } from '../lib/rememberStep';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
 type ActionType = 'check' | 'remember' | 'browser' | 'element' | 'assert-browser' | 'page-value' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
@@ -96,7 +97,6 @@ const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder
   { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
   { value: 'tag', label: 'A tag in the page’s code (script, meta…)', field: '', placeholder: '', missing: '' },
 ];
-type ThingRule = 'shown' | 'notShown' | 'hidden' | 'present' | 'absent' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute' | 'size' | 'inside' | 'sameText' | 'number';
 // How the thing is found: by its words, as an element a step of this test already finds, or by a locator.
 type ThingBy = LocatorType | 'step';
 
@@ -119,14 +119,17 @@ export function stepOption(a: { sequence: number; action_type: string | null }, 
 const COMMON_KEYS = ['Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, checkOf = null, keepOf = null, environmentNames = [], timeZone = null }: Props) {
-  const [afterSeq, setAfterSeq] = useState<string>(initialAfter != null ? String(initialAfter) : 'end');
+  const [afterSeq, setAfterSeq] = useState<string>(initialAfter != null ? String(checkOf || keepOf ? afterItsChecks(actions, initialAfter) : initialAfter) : 'end');
   const [actionType, setActionType] = useState<ActionType>(compare ? 'compare' : keepOf ? 'remember' : 'check');
   // "Check something on the page"
   const [checkKind, setCheckKind] = useState<CheckKind>(checkOf ? 'thing' : 'says');
   const [checkText, setCheckText] = useState('');
   const [tagSpec, setTagSpec] = useState<TagSpec>(() => startTag(TAG_KINDS[0]));
   const [thingWords, setThingWords] = useState('');
-  const [thingRule, setThingRule] = useState<ThingRule>('shown');
+  const [thingRule, setThingRule] = useState<ThingRule | ''>(checkOf ? '' : 'shown');
+  // Opened from a step's menu: which element, and what kind of step, is decided. Only what is left to say is asked.
+  const fromMenu = !!(compare || checkOf || keepOf);
+  const [changePlace, setChangePlace] = useState(false);
   const [thingValue, setThingValue] = useState('');
   const [thingBy, setThingBy] = useState<ThingBy>(checkOf || keepOf ? 'step' : 'words');
   const knownThings = elementsOfTest(actions);
@@ -153,8 +156,10 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const [compareAs, setCompareAs] = useState<'number' | 'text'>(startAs);
   const yesNo = actionType === 'compare' && kindOfName(compareLeft) === 'yesno';
   const sums = compareAs === 'number';
-  const [compareTerms, setCompareTerms] = useState<Term[]>(() => (compare && kindOfName(compare.names[0]) === 'yesno' ? [{ kind: 'text', value: 'yes', sign: '+' }] : []));
+  const [compareTerms, setCompareTerms] = useState<Term[]>(() => (compare && kindOfName(compare.names[0]) === 'yesno' ? [{ kind: 'text', value: 'yes', sign: '+' }] : compare ? [{ kind: startAs, value: '', sign: '+' }] : []));
   const [numberOp, setNumberOp] = useState('numEquals');
+  const [workedOp, setWorkedOp] = useState('equals');
+  const chooseRule = (r: ThingRule) => { setThingRule(r); setThingValue(''); const w = WORKED_OUT[r]; if (w) setWorkedOp(w.op); };
   // Where the comparison goes follows what it uses, until the person chooses a place.
   const [placeChosen, setPlaceChosen] = useState(false);
   // "Its height or width…", and "Remember a value": its name follows what is kept until the person writes one.
@@ -167,17 +172,24 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const [keepPart, setKeepPart] = useState<'all' | 'number' | 'pattern'>('all');
   const [partPattern, setPartPattern] = useState('');
   const [ownName, setOwnName] = useState<string | null>(null);
+  // A check of a number the run first works out (how many, the lowest…): one step remembers it, the next compares it.
+  const worked = actionType === 'check' && checkKind === 'thing' && thingRule ? WORKED_OUT[thingRule] : undefined;
   const takenNames = rememberedInTest(actions as Parameters<typeof rememberedInTest>[0]).map(r => r.name);
-  const keepName = ownName ?? suggestedName(keepFrom === 'page' ? { js: pageValue || otherValue } : { keep, words: thingBy === 'words' ? thingWords : '' }, takenNames);
+  // (a name typed under "Remember a value" is no name for a check, which has no such box)
+  const keepName = (worked ? null : ownName) ?? suggestedName(keepFrom === 'page' && !worked ? { js: pageValue || otherValue } : { keep: worked ? thingRule : keep, words: thingBy === 'words' ? thingWords : '' }, takenNames);
   const compareUses = namesUsed(compareLeft, compareTerms);
+  // The remembered values a check uses: it goes after the steps that remember them.
+  const checkUses = actionType !== 'check' ? [] : checkKind !== 'thing' ? namesIn(checkText) : thingRule === 'size' ? namesIn(String(sizeRule.value ?? '')) : thingRule === 'says' || thingRule === 'contains' || thingRule === 'number' || worked ? namesIn(thingValue) : thingRule === 'attribute' && !ATTRIBUTE_OPS_WITHOUT_VALUE.has(attrOp) ? namesIn(attrValue) : [];
   // (never before the step it was opened from: that step may remember the value again)
   const comparePlace = Math.max(initialAfter ?? 0, placeAfter(compareUses, remembered) ?? 0) || null;
   // A value of a step's element: before the step when that is a click (it may take the element away) or when the time until
   // it is shown is counted (right after what brings it), else after it.
-  const keptStep = keepOf && thingBy === 'step' ? actions.find(a => a.id === thingStep) : undefined;
+  const keptWhat = worked ? thingRule : keep;
+  const keptStep = (keepOf || (checkOf && worked)) && thingBy === 'step' ? actions.find(a => a.id === thingStep) : undefined;
   const earlier = keptStep ? actions.filter(a => a.sequence < keptStep.sequence).pop() : undefined;
-  const keepPlace = !keptStep ? null : earlier && (keep === 'time' || /click|navigate|press/.test(keptStep.action_type)) ? earlier.sequence : keptStep.sequence;
-  const shownAfter = actionType === 'compare' && !placeChosen && comparePlace != null ? String(comparePlace) : actionType === 'remember' && !placeChosen && keepPlace != null ? String(keepPlace) : afterSeq;
+  const keepPlace = !keptStep ? null : earlier && (keptWhat === 'time' || /click|navigate|press/.test(keptStep.action_type)) ? earlier.sequence : afterItsChecks(actions, keptStep.sequence);
+  const checkPlace = checkUses.length ? placeAfter(checkUses, remembered) : null;
+  const shownAfter = actionType === 'check' && !placeChosen && (worked && keepPlace != null ? true : checkPlace != null && afterSeq !== 'end') ? String(Math.max(worked && keepPlace != null ? keepPlace : Number(afterSeq) || 0, checkPlace ?? 0)) : actionType === 'compare' && !placeChosen && comparePlace != null ? String(comparePlace) : actionType === 'remember' && !placeChosen && keepPlace != null ? String(keepPlace) : afterSeq;
   const dialogRef = useDialog<HTMLDivElement>(onClose);
   const [duration, setDuration] = useState('1');
   const [url, setUrl] = useState('');
@@ -216,8 +228,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const resolvedAfter = shownAfter === 'end'
     ? (actions.length > 0 ? actions[actions.length - 1].sequence : null)
     : (shownAfter === 'start' ? null : Number(shownAfter));
-  // What the steps before the new one remember: a size can be set against it.
-  const keptBefore = remembered.filter(r => resolvedAfter != null && r.sequence <= resolvedAfter).map(r => r.name);
+  // What the test remembers: a check that uses one goes after the step that remembers it.
+  const keptNames = remembered.map(r => r.name);
   const compareProblem = actionType === 'compare'
     ? (!compareLeft ? 'Choose the value to compare.' : termsProblem(compareTerms, sums) || tooManyValues(compareTerms.length) || placeProblem(resolvedAfter, compareUses, remembered))
     : null;
@@ -243,44 +255,54 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
     return { target: `“${words}”`, words, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators(kind, words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
   }
   // "Remember a value": the step it becomes, or what is still missing.
-  function rememberStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
+  function rememberStep(keep_ = keep, more = keepMore, partOf = keepPart): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
     const js = (pageValue || otherValue).trim(), name = keepName.replace(/_+$/, ''), wrongName = nameProblem(name, takenNames);
-    if (keepFrom === 'page') {
+    if (keepFrom === 'page' && !worked) {
       const problem = pageValueProblem(js) || wrongName;
       return problem ? { problem } : { action: { actionType: 'remember', value: JSON.stringify({ name, from: 'js', js }) } };
     }
     const thing = foundThing('anything');
     if ('problem' in thing) return { problem: thing.problem };
-    const unsaid = keepProblem(keep, keepMore, thing.frameChain);
+    const unsaid = keepProblem(keep_, more, thing.frameChain);
     if (unsaid) return { problem: unsaid };
-    const part = !KEEPS_WITH_PART.has(keep) || keepPart === 'all' ? '' : keepPart === 'number' ? NUMBER_PART : partPattern.trim();
-    if (KEEPS_WITH_PART.has(keep) && keepPart === 'pattern' && !part) return { problem: 'Write the pattern of the part to keep' };
+    const part = !KEEPS_WITH_PART.has(keep_) || partOf === 'all' ? '' : partOf === 'number' ? NUMBER_PART : partPattern.trim();
+    if (KEEPS_WITH_PART.has(keep_) && partOf === 'pattern' && !part) return { problem: 'Write the pattern of the part to keep' };
     if (wrongName) return { problem: wrongName };
     const { target, words: _w, ...found } = thing;
-    return { action: { actionType: 'remember', ...found, value: JSON.stringify(elementSpec(name, keep, keepMore.called, target, {
-      ...(keep === 'gap' ? { other: keepMore.other, ...(keepMore.side === 'across' ? { side: 'across' as const } : {}) } : {}),
+    return { action: { actionType: 'remember', ...found, value: JSON.stringify(elementSpec(name, keep_, more.called, target, {
+      ...(keep_ === 'gap' ? { other: more.other, ...(more.side === 'across' ? { side: 'across' as const } : {}) } : {}),
       // A locator written here may find several: all of them are the ones meant.
-      ...((thingBy === 'css' || thingBy === 'xpath') && ['count', 'texts', 'textsAny', 'lowest', 'highest', 'total'].includes(keep) ? { which: 'locator' as const } : {}), ...(part ? { pattern: part } : {}),
+      ...((thingBy === 'css' || thingBy === 'xpath') && ['count', 'texts', 'textsAny', 'lowest', 'highest', 'total'].includes(keep_) ? { which: 'locator' as const } : {}), ...(part ? { pattern: part } : {}),
     })) } };
   }
 
   // The check as the step it becomes; `problem` when a field is still empty.
-  function checkStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
+  function checkStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; /** a second step, right after it */ then?: { actionType: string; value: string }; problem?: string } {
     if (checkKind === 'tag') {
       const problem = tagProblem(tagSpec);
       return problem ? { problem } : { action: { actionType: 'assert-page', value: JSON.stringify(savedTag(tagSpec)) } };
     }
+    const late = placeProblem(resolvedAfter, checkUses, remembered);
+    if (late) return { problem: late };
     if (checkKind === 'thing') {
+      if (!thingRule) return { problem: 'Choose what should be true of it' };
       const value = thingValue.trim(), thing = foundThing(['hidden', 'present', 'absent'].includes(thingRule) ? 'there' : 'anything');
       if ('problem' in thing) return { problem: thing.problem };
       const { target, words, ...found } = thing;
+      if (worked) {
+        const terms = termsOf(value, true), wrong = !value ? 'Write a number, or choose a value remembered earlier' : termsProblem(terms, true);
+        if (wrong) return { problem: wrong };
+        const kept = rememberStep(thingRule, { called: '' }, 'all');
+        return kept.action ? { action: kept.action, then: { actionType: 'assert-compare', value: JSON.stringify(compareSpecOf(keepName, workedOp, terms)) } } : kept;
+      }
       let rule: ElementRule;
       if (thingRule === 'class' || thingRule === 'noClass') rule = { kind: 'class', name: cleanClassName(className), present: thingRule === 'class' };
       else if (thingRule === 'present' || thingRule === 'absent') rule = { kind: 'state', name: thingRule };
       else if (thingRule === 'hidden') rule = withState({ kind: 'state' }, 'hidden');
-      else if (thingRule === 'size') { const from = sizeAgainst(sizeRule), wrong = sizeProblem(sizeRule) || (from === 'window' || from === 'pixels' ? null : from === 'element' ? (sameFrame(thing.frameChain, sizeRule.other?.frameChain) ? null : OTHER_FRAME) : placeProblem(resolvedAfter, [from], remembered)); if (wrong) return { problem: wrong }; rule = sizeRule; }
+      else if (thingRule === 'size') { const from = sizeAgainst(sizeRule), wrong = sizeProblem(sizeRule) || (from === 'window' || from === 'pixels' ? null : from === 'element' ? (sameFrame(thing.frameChain, sizeRule.other?.frameChain) ? null : OTHER_FRAME) : null); if (wrong) return { problem: wrong }; rule = sizeRule; }
       else if (thingRule === 'sameText') { const wrong = !textRule.other ? 'Choose the other element.' : sameFrame(thing.frameChain, textRule.other.frameChain) ? null : OTHER_FRAME; if (wrong) return { problem: wrong }; rule = textRule; }
       else if (thingRule === 'number') { if (!value) return { problem: 'Write a number, or choose a value remembered earlier' }; rule = { kind: 'text', op: numberOp, value }; }
+      else if (thingRule === 'scrolls' || thingRule === 'notScrolls') rule = { kind: 'state', name: thingRule };
       else if (thingRule === 'inside') rule = { kind: 'state', name: 'wholeInView' };
       else if (thingRule === 'attribute') rule = savedAttributeRule(attrName, attrOp, attrValue);
       else {
@@ -301,7 +323,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
     if (checkKind === 'address') return { action: { actionType: 'assert-url-contains', value: text } };
     return { action: { actionType: 'assert-page', value: JSON.stringify({ what: 'title', op: 'equals', value: text }) } };
   }
-  const checkMade = actionType === 'check' ? checkStep().action : actionType === 'remember' ? rememberStep().action : undefined;
+  const checked = actionType === 'check' ? checkStep() : undefined;
+  const checkMade = checked ? checked.action : actionType === 'remember' ? rememberStep().action : undefined;
 
   function buildAction(): { actionType: string; url?: string; locatorType?: string | null; locatorValues?: string[]; value?: string } | null {
     switch (actionType) {
@@ -438,11 +461,14 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   async function handleConfirm() {
     if (actionType === 'block') return addBlock();
     setError('');
-    const action = buildAction();
+    const action = buildAction(), then = checked?.then;
     if (!action) return;
     setSaving(true);
     try {
       await onConfirm(resolvedAfter, action);
+      if (then) {
+        try { await onConfirm((resolvedAfter ?? 0) + 1, then); } catch (err: any) { throw new Error(`The number is remembered, but its check could not be added: ${err.message || 'try again'}. Close this, open the menu of the new step and choose “Compare it with another value”.`); }
+      }
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to add step');
@@ -457,6 +483,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       : actionType === 'press' ? (byWords ? 'Which field or button gets the key: the words on it (optional)' : 'Which field or button gets the key: its locator (optional)') : (byWords ? 'The words on it' : 'Locator');
   const wherePlaceholder = byWords ? (actionType === 'fill' ? 'Username' : actionType === 'select' ? 'Sort by' : 'Add to cart') : locatorType === 'css' ? '#btn' : '';
 
+  const afterClick = thingBy === 'step' && !worked && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it.{fromMenu ? ' Then choose “Add a step after this” instead, and find the new thing by its words.' : ' Then use the words on the new thing, or a locator.'}</p>;
   // Which thing on the page: for a check of it, and for a value remembered from it.
   const findFields = (
     <>
@@ -480,32 +507,37 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             className={`w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300 ${thingBy === 'words' ? '' : 'font-mono'}`} />
         )}
         {thingBy === 'words' && <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>}
-        {thingBy === 'step' && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it. Then use the words on the new thing, or a locator.</p>}
+        {afterClick}
         {thingBy === 'words' && (actionType === 'check' ? thingRule === 'size' || thingRule === 'inside' : keep === 'height' || keep === 'width') && <p className="mt-1 text-xs text-subtle" data-testid="measures-words-note">This measures the smallest thing with these words, often one line of text. To measure the card or panel around it, choose a locator, or an element this test already uses.</p>}
         {actionType === 'check' && thingBy === 'words' && (thingRule === 'class' || thingRule === 'noClass' || thingRule === 'attribute') && <p className="mt-1 text-xs text-subtle" data-testid="innermost-note">This looks at the smallest thing with these words. If the class or attribute is on a box around them, use a locator.</p>}
       </div>
     </>
   );
 
+  const title = checkOf ? 'Add a check of this element' : keepOf ? 'Remember a value from this element' : compare ? 'Compare it with another value' : 'Add step';
+  const placeStep = actions.find(a => String(a.sequence) === String(resolvedAfter));
+  const about = checkOf || keepOf ? foundThing('anything') : null;
+
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add step" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col outline-none" onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col outline-none" onClick={e => e.stopPropagation()}>
         <div className="shrink-0 px-6 py-4 border-b bg-raised rounded-t-xl flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Plus className="w-5 h-5 text-brand-600" />
-            <h3 className="text-lg font-semibold text-ink">Add step</h3>
+            <h3 className="text-lg font-semibold text-ink">{title}</h3>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-subtle hover:text-ink"><X className="w-5 h-5" aria-hidden /></button>
         </div>
 
         {/* A refusal is of the fields as they were when "Add step" was pressed: a change to one takes it away. */}
-        <div className="px-6 py-5 space-y-4 min-h-0 overflow-y-auto" onChange={() => { if (error) setError(''); }}>
+        <div className="px-6 py-5 flex flex-col gap-4 min-h-0 overflow-y-auto" onChange={() => { if (error) setError(''); }}>
           {error && <div className="bg-danger-bg border border-danger-border text-danger-fg text-sm rounded-lg px-4 py-2">{error}</div>}
 
-          {actionType === 'compare' && <p className="text-sm text-ink" data-testid="compare-first-line">Say what {compareLeft || 'the value'} should be. Then press “Add step”.</p>}
-          {actionType !== 'compare' && <p className="text-sm text-ink" data-testid="add-step-first-line">Choose what the step does, fill in the rest, then press “Add step”.</p>}
+          {actionType === 'compare' && <p className="text-sm text-ink" data-testid="compare-first-line">Say what {compareLeft || 'the value'} should be.</p>}
+          {about && 'target' in about && <p className="text-sm text-muted" data-testid="about-element">The element of step {actions.find(a => a.id === openedFrom)?.sequence}: <span className="font-medium text-ink">{about.target}</span></p>}
+          {!fromMenu && <p className="text-sm text-ink" data-testid="add-step-first-line">Choose what the step does, fill in the rest, then press “Add step”.</p>}
 
-          <div className={actionType === 'block' ? 'hidden' : undefined}>
+          <div className={actionType === 'block' || (fromMenu && !changePlace) ? 'hidden' : fromMenu ? 'order-last' : undefined}>
             <label className="block text-xs font-medium text-muted mb-1">Where it goes</label>
             <Select
               value={shownAfter}
@@ -520,14 +552,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             </Select>
           </div>
 
-          {actionType === 'compare' && (
-            <div>
-              <span className="block text-xs font-medium text-muted mb-1">Step type</span>
-              <p className="text-sm text-ink">Compare values</p>
-            </div>
-          )}
-
-          <div className={actionType === 'compare' ? 'hidden' : undefined}>
+          <div className={fromMenu ? 'hidden' : undefined}>
             <label className="block text-xs font-medium text-muted mb-1">What the step does</label>
             <Select
               value={actionType} aria-label="What the step does" data-testid="step-kind"
@@ -542,9 +567,9 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
 
           {actionType === 'check' && (
             <div className="space-y-3" data-testid="check-something">
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">What should be true</label>
-                <Select value={checkKind} aria-label="What should be true" onChange={e => setCheckKind(e.target.value as CheckKind)} className="w-full text-sm">
+              <div className={fromMenu ? 'hidden' : undefined}>
+                <label className="block text-xs font-medium text-muted mb-1">What to check</label>
+                <Select value={checkKind} aria-label="What to check" onChange={e => setCheckKind(e.target.value as CheckKind)} className="w-full text-sm">
                   {CHECK_KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
                 </Select>
               </div>
@@ -556,34 +581,35 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                     className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
                   {(checkKind === 'says' || checkKind === 'notSays') && <p className="mt-1 text-xs text-subtle">Write them exactly as the page shows them, capital letters included.</p>}
                   {checkKind === 'notSays' && <p className="mt-1 text-xs text-subtle" data-testid="not-says-note">Words that are on the page but hidden pass this check. To make sure they are not there at all, choose “A text is not on the page at all”.</p>}
-                  {(checkKind === 'says' || checkKind === 'textThere') && <RememberedChips names={keptBefore} onPick={n => setCheckText(v => `${v}{{${n}}}`)} />}
+                  {(checkKind === 'says' || checkKind === 'textThere') && <RememberedChips names={keptNames} onPick={n => setCheckText(v => `${v}{{${n}}}`)} />}
                   {checkKind === 'textGone' && <p className="mt-1 text-xs text-subtle">Fails when the words are anywhere on the page, also in a part that is hidden, such as a closed menu.</p>}
                   {checkKind === 'textThere' && <p className="mt-1 text-xs text-subtle">Passes when the words are anywhere on the page, also in a part that is hidden, such as a closed menu.</p>}
                 </div>
               ); })()}
               {checkKind === 'thing' && (
                 <>
-                  {findFields}
+                  {fromMenu ? afterClick : findFields}
                   <div className={['says', 'contains', 'class', 'noClass'].includes(thingRule) ? 'grid grid-cols-2 gap-3' : 'space-y-3'}>
                     <div>
                       <label className="block text-xs font-medium text-muted mb-1">What should be true of it</label>
-                      <Select value={thingRule} aria-label="What should be true of it" onChange={e => setThingRule(e.target.value as ThingRule)} className="w-full text-sm">
-                        <option value="shown">It is shown</option>
-                        <option value="notShown">It is not shown (hidden, or not there)</option>
-                        <option value="hidden">It is on the page but not shown</option>
-                        <option value="present">It is on the page (shown or hidden)</option>
-                        <option value="absent">It is not on the page at all</option>
-                        <option value="says">It says…</option>
-                        <option value="contains">It contains…</option>
-                        <option value="number">The number in it…</option>
-                        {others.choices.length > 0 && <option value="sameText">Its text, compared with another element’s…</option>}
-                        <option value="class">It has the class…</option>
-                        <option value="noClass">It does not have the class…</option>
-                        <option value="attribute">Its attribute…</option>
-                        <option value="size">Its height or width…</option>
-                        <option value="inside">All of it fits inside the window</option>
+                      <Select value={thingRule} aria-label="What should be true of it" onChange={e => chooseRule(e.target.value as ThingRule)} className="w-full text-sm">
+                        {!thingRule && <option value="" disabled>Choose…</option>}
+                        {THING_RULES.map(g => <optgroup key={g.group} label={g.group}>{g.rules.filter(r => r.value !== 'sameText' || others.choices.length > 0).map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</optgroup>)}
                       </Select>
                     </div>
+                    {worked && (
+                      <div data-testid="worked-out">
+                        <div className="flex items-center gap-2">
+                          <Select value={workedOp} aria-label="How the number should be" onChange={e => setWorkedOp(e.target.value)} className="!w-auto text-sm">
+                            {COMPARE_IT_OPS.map(o => <option key={o.op} value={o.op}>{o.label}</option>)}
+                          </Select>
+                          <input value={thingValue} placeholder={worked.example} aria-label="The number" inputMode="decimal" onChange={e => setThingValue(e.target.value)} className="min-w-0 flex-1 px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
+                          {worked.unit && <span className="text-sm text-muted">{worked.unit}</span>}
+                        </div>
+                        {thingRule !== 'time' && <RememberedChips names={keptNames.filter(n => !['yesno', 'text'].includes(kindOfName(n)))} onPick={n => setThingValue(`{{${n}}}`)} />}
+                        <p className="mt-1 text-xs text-subtle">{thingRule === 'time' ? 'Counted from the last click, typing or page the test opened before it.' : KEEPS.find(k => k.value === thingRule)?.hint}</p>
+                      </div>
+                    )}
                     {(thingRule === 'class' || thingRule === 'noClass') && (
                       <div>
                         <label className="block text-xs font-medium text-muted mb-1">Class name</label>
@@ -593,7 +619,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                     )}
                     {thingRule === 'size' && (
                       <div>
-                        <SizeFields rule={sizeRule} onChange={setSizeRule} remembered={sizesAmong(actions, keptBefore)} others={others} />
+                        <SizeFields rule={sizeRule} onChange={setSizeRule} remembered={sizesAmong(actions, keptNames)} others={others} />
                         <p className="mt-1 text-xs text-subtle">{sizeRule.against === 'element' ? 'Both are measured at the same moment, in every run.' : <>The window is the part of the browser that shows the page. Each run measures it, so the check works at every screen size.</>}</p>
                       </div>
                     )}
@@ -628,7 +654,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                           </Select>
                           <input value={thingValue} placeholder="32.39" aria-label="The number" onChange={e => setThingValue(e.target.value)} className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
                         </div>
-                        <RememberedChips names={keptBefore.filter(n => !['yesno', 'text'].includes(kindOfName(n)))} onPick={n => setThingValue(`{{${n}}}`)} />
+                        <RememberedChips names={keptNames.filter(n => !['yesno', 'text'].includes(kindOfName(n)))} onPick={n => setThingValue(`{{${n}}}`)} />
                         <p className="mt-1 text-xs text-subtle">The first number in its text is read: 89 in “Lowest price: $89”.</p>
                       </div>
                     )}
@@ -637,20 +663,21 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                         <label className="block text-xs font-medium text-muted mb-1">{thingRule === 'says' ? 'What it should say' : 'What it should contain'}</label>
                         <input value={thingValue} placeholder={thingRule === 'says' ? 'Total: $32.39' : '$32.39'} aria-label={thingRule === 'says' ? 'What it should say' : 'What it should contain'} onChange={e => setThingValue(e.target.value)}
                           className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
-                        <RememberedChips names={keptBefore} onPick={n => setThingValue(v => `${v}{{${n}}}`)} />
+                        <RememberedChips names={keptNames} onPick={n => setThingValue(v => `${v}{{${n}}}`)} />
                       </div>
                     )}
                   </div>
                 </>
               )}
-              {checkMade && <p className="text-xs text-muted" data-testid="check-reads">The step reads: <span className="text-ink">{plainStep({ action_type: checkMade.actionType, value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
-              {checkKind !== 'tag' && <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>}
+              {checkMade && checked?.then && <div className="text-xs text-muted" data-testid="check-reads">Two steps are added, one after the other:<ol className="mt-1 list-decimal pl-4 space-y-0.5 text-ink">{[checkMade, checked.then].map((s, i) => <li key={i}>{plainStep({ action_type: s.actionType, value: s.value } as any)}</li>)}</ol></div>}
+              {checkMade && !checked?.then && <p className="text-xs text-muted" data-testid="check-reads">The step reads: <span className="text-ink">{plainStep({ action_type: checkMade.actionType, value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
+              {checkKind !== 'tag' && !fromMenu && <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>}
             </div>
           )}
 
           {actionType === 'remember' && (
             <div className="space-y-3" data-testid="remember-value">
-              <div>
+              <div className={fromMenu ? 'hidden' : undefined}>
                 <label className="block text-xs font-medium text-muted mb-1">Where the value is</label>
                 <Select value={keepFrom} aria-label="Where the value is" onChange={e => setKeepFrom(e.target.value as 'page' | 'thing')} className="w-full text-sm">
                   <option value="page">The window or the page (window, document)</option>
@@ -676,7 +703,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 </>
               ) : (
                 <>
-                  {findFields}
+                  {fromMenu ? null : findFields}
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1">What to remember</label>
                     <KeepSelect value={keep} label="What to remember" onChange={k => { setKeep(k); setKeepMore({ called: '' }); }} className="w-full text-sm" />
@@ -700,7 +727,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 <input value={keepName} aria-label="Name to remember it by" spellCheck={false} onChange={e => setOwnName(normalizeName(e.target.value))}
                   className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
                 {keepName && nameProblem(keepName, takenNames) ? <p className="mt-1 text-xs text-danger-fg">{nameProblem(keepName, takenNames)}</p>
-                  : <p className="mt-1 text-xs text-subtle">Then, to compare it: open this step’s menu and choose “Compare it with another value”, or write <span className="font-mono text-ink">{`{{${keepName || 'NAME'}}}`}</span> in a later step.</p>}
+                  : <p className="mt-1 text-xs text-subtle">To check it later, open the new step’s menu and choose “Compare it with another value”.</p>}
               </div>
               {checkMade && <p className="text-xs text-muted" data-testid="remember-reads">The step reads: <span className="text-ink">{plainStep({ action_type: 'remember', value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
             </div>
@@ -825,7 +852,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                     <option value="no">no</option>
                   </Select>
                 )}
-                {!yesNo && <Select value={compareAs} onChange={e => { const as = e.target.value as 'number' | 'text'; setCompareAs(as); setCompareOp('equals'); setCompareTerms(ts => termsFor(ts, as === 'number')); }} aria-label="Numbers or texts" className="!w-auto text-xs">
+                {!yesNo && !['number', 'pixels'].includes(kindOfName(compareLeft)) && <Select value={compareAs} onChange={e => { const as = e.target.value as 'number' | 'text'; setCompareAs(as); setCompareOp('equals'); setCompareTerms(ts => termsFor(ts, as === 'number')); }} aria-label="Numbers or texts" className="!w-auto text-xs">
                   <option value="number">compared as numbers</option>
                   <option value="text">compared as texts</option>
                 </Select>}
@@ -835,7 +862,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 <ValueTerms terms={compareTerms} names={remembered.map(r => r.name).filter(n => n !== compareLeft)} sums={sums} onChange={setCompareTerms} />
               </div>
               {compareTerms.length > 0 && !termsProblem(compareTerms, sums) && <p className="text-muted">The step reads: <span className="text-ink">Check {compareSentence(compareSpecOf(compareLeft, compareOp, compareTerms, compareAs))}</span></p>}
-              {compareProblem && compareTerms.length > 0 && <p className="text-danger-fg">{compareProblem}</p>}
+              {compareProblem && compareTerms.some(t => t.kind === 'name' || String(t.value).trim()) && <p className="text-danger-fg">{compareProblem}</p>}
             </div>
           )}
 
@@ -991,6 +1018,12 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               </div>
             </div>
           )}
+          {fromMenu && !changePlace && (
+            <p className="text-xs text-muted" data-testid="place-line">
+              {resolvedAfter == null ? 'Goes at the beginning.' : <>Goes after step {resolvedAfter}{placeStep ? `: ${(() => { const t = plainStep(placeStep as any, { timeZone }); return t.length > 70 ? `${t.slice(0, 69)}…` : t; })()}` : ''}.</>}{' '}
+              <button type="button" className="text-brand-700 hover:underline" onClick={() => setChangePlace(true)}>Change</button>
+            </p>
+          )}
         </div>
 
         <div className="px-6 py-4 border-t flex gap-3">
@@ -999,7 +1032,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             disabled={saving}
             className="flex-1 px-4 py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-hover disabled:opacity-50"
           >
-            {saving ? 'Adding…' : 'Add step'}
+            {saving ? 'Adding…' : checked?.then ? 'Add both steps' : 'Add step'}
           </button>
           <button onClick={onClose} className="px-4 py-2.5 border border-line-strong rounded-lg text-sm text-muted hover:bg-raised">Cancel</button>
         </div>

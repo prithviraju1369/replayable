@@ -302,7 +302,7 @@ test('a made-up name written slightly wrong is told what is wrong, not "has no v
   assert.equal(err?.code, 'VARIABLES_UNRESOLVED');
   assert.equal(err.message, 'RANDOM_NUMBER_10_TO_1 (step 1) is written wrong: the first number must be the smaller. '
     + 'TODAY_PLUS_1_DAY_AND_1_MONTH (step 2) is written wrong: the part after AND must be in smaller units, such as …_1_MONTH_AND_1_DAY. '
-    + 'The variable NEVER_SET (step 2) has no value for this run. No environment was used: choose an environment that defines a value, or add one as a recorded secret on the test.');
+    + 'The variable NEVER_SET (step 2) has no value for this run. No environment was used: choose an environment that defines a value, add one as a recorded secret on the test, or let an earlier step remember it.');
   assert.deepEqual(err.variables.map(v => v.name), ['RANDOM_NUMBER_10_TO_1', 'TODAY_PLUS_1_DAY_AND_1_MONTH', 'NEVER_SET'], 'the published list of names is as it was');
   assert.equal(unresolvedMessage([{ name: 'RANDOM_LETTERS_65', steps: [3, 4] }]), 'RANDOM_LETTERS_65 (steps 3, 4) is written wrong: it takes 1 to 64 letters.');
 });

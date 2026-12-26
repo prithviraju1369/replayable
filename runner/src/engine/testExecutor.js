@@ -756,6 +756,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       // step are in place before it runs.
       // "How many seconds until it is shown", right after this step: watched for from before this one acts.
       if (timeWatch && timeWatch.sequence !== action.sequence) { timeWatch.stop(); timeWatch = null; }
+      const stepAfter = () => { const n = live[live.indexOf(actions[stepIndex]) + 1]; return n && Object.keys(remembered).length ? substituteVariables([n], remembered)[0] : n; };
       const after = timeWatch ? null : live[live.indexOf(actions[stepIndex]) + 1];
       if (after && countsTime(after)) timeWatch = watchShown(() => page, Object.keys(remembered).length ? substituteVariables([after], remembered)[0] : after);
       if (action.action_type !== 'dialog') dialogs.arm(dialogLookahead(live, live.indexOf(actions[stepIndex])), { fail: watch.questions });
@@ -897,7 +898,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
                 // is found first, and a frame that is not there fails the step with that reason.
                 const { scope, frames } = await scopeForStep(page, action);
                 const out = CONTEXT_AWARE.has(action.action_type)
-                  ? await handler(scope, action, { networkLog, stepTimeline, stepBefore, timeWatch, context, dialogs, tabs: openedPages, pageErrors, downloads, forced, conditions, looks, runId, runStartedAt, mailRun, signal, lookPlace: lookPlace({ engine, grid, headless }), onGrid: !!grid, runHeaders: { headers: ownHeaders, sites: ownSites }, proxy,
+                  ? await handler(scope, action, { networkLog, stepTimeline, stepBefore, timeWatch, nextStep: stepAfter(), context, dialogs, tabs: openedPages, pageErrors, downloads, forced, conditions, looks, runId, runStartedAt, mailRun, signal, lookPlace: lookPlace({ engine, grid, headless }), onGrid: !!grid, runHeaders: { headers: ownHeaders, sites: ownSites }, proxy,
                       // for a step that binds its own values (dbQuery.js): the step as written, and the run's values
                       rawAction: (job.actions || [])[stepIndex], variables: { ...(job.variables || {}), ...remembered } })
                   : await handler(scope, action);

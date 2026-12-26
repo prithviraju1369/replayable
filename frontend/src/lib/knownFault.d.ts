@@ -15,7 +15,7 @@ export declare function faultOf(s: {
 } | null | undefined): KnownFault | null;
 /** Why the words a person typed cannot be a known fault (as the server says it); null when they can. */
 export declare function faultWordsProblem(raw: string): string | null;
-export declare const MARK_LABEL = "A known issue: let the run pass until it is fixed";
+export declare const MARK_LABEL = "Mark as a known issue…";
 export declare const FIELD_LABEL = "Why is this a known issue?";
 export declare const FIELD_PLACEHOLDER = "Sorting does nothing for problem_user (BUG-123)";
 export declare const FIELD_HINT = "Name the bug, with its ID if it has one. The run passes while this step fails. On the day this step passes, the run fails, so you hear that the issue is fixed. Any other step that fails still fails the run.";

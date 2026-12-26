@@ -346,3 +346,19 @@ test('"Use only selector 1": the run is sent that one alone, the step keeps the 
   await put(false);
   assert.deepEqual([(await sent(id)).locator_value_2, (await sent(id)).by_kind.of], ['#second', of], 'off again: everything is tried');
 });
+
+test('a remembered value renamed on the test page: the later steps that use it follow, in this test only', async () => {
+  const { rows: [{ id }] } = await query(`INSERT INTO sessions (title, project_id, status) VALUES ('Renamed', $1, 'completed') RETURNING id`, [projectId]);
+  const put = (seq, type, value) => query('INSERT INTO actions (session_id, sequence, action_type, value) VALUES ($1, $2, $3, $4) RETURNING id', [id, seq, type, value]).then(r => r.rows[0].id);
+  const kept = await put(1, 'remember', JSON.stringify({ name: 'HEIGHT', from: 'size', size: 'height' }));
+  const text = await put(2, 'assert-text-visible', 'It is {{HEIGHT}} high');
+  const plain = await put(3, 'assert-text-visible', 'HEIGHT');
+  const value = JSON.stringify({ name: 'POPH', from: 'size', size: 'height' });
+  const saved = await api(`/sessions/actions/${kept}`, { method: 'PUT', token: owner.token, body: { value, renameUses: true } });
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual([saved.data.alsoChanged, saved.data.action.value], [[text], value]);
+  const { rows } = await query('SELECT id, value FROM actions WHERE session_id = $1 ORDER BY sequence', [id]);
+  assert.deepEqual(rows.map(r => r.value), [value, 'It is {{POPH}} high', 'HEIGHT']);
+  const refused = await api(`/sessions/actions/${plain}`, { method: 'PUT', token: owner.token, body: { value, renameUses: true } });
+  assert.equal(refused.status, 400, refused.text);
+});

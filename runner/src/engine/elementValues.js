@@ -12,6 +12,8 @@ import { usesCode, anyShown } from './codeLocator.js';
 import { scopeForStep } from './frames.js';
 import { locatorsOf } from './wordsFit.js';
 import { alikeInPage } from './alikeInPage.js';
+import { parseCompareSpec, valuesOf, judgeCompare } from './compareCheck.js';
+import { substituteVariables } from './variables.js';
 import { readElementFacts, rememberFailureMessage, evaluateElementRule, ruleWords, againstElement } from './elementFacts.js';
 import { parseNumber, addNumbers, showNumber, execPattern, clipText } from './valueCompare.js';
 
@@ -115,6 +117,20 @@ function live(find) {
   };
 }
 
+/** The step after this one may say what the value should be ("how many there are is 3"). Then a list that is not there yet
+ *  is waited for, as every other check waits: the value is kept once that holds, or as it is when the time is over. */
+export function whatNextStepWants(next, name) {
+  const asks = next?.action_type === 'assert-compare' && String(next.value).includes(`{{${name}}}`);
+  return (value) => {
+    if (!asks) return true;
+    try {
+      const spec = parseCompareSpec(substituteVariables([next], { [name]: value })[0].value), all = valuesOf(spec);
+      if (all.some(v => v.kind !== 'value' || /\{\{/.test(String(v.value)))) return true;
+      return judgeCompare(spec, all.map(() => ({}))).passed;
+    } catch { return true; }
+  };
+}
+
 /** For the rules set against another element: finds each once, and judges a rule by what that one is at the time. */
 export async function othersOf(page, action, rules, timeoutMs) {
   const others = new Map();
@@ -178,7 +194,7 @@ export function watchShown(pageOf, action) {
 }
 const ACTED = /^(?:navigate|click|dblclick|rightclick|press|fill|select|check|uncheck|upload|drag|drag-offset|hover|history|element|api-call|switch-tab|browser)$/;
 
-export async function rememberElementValue(page, action, spec, { stepTimeline = [], stepBefore = null, timeWatch = null } = {}) {
+export async function rememberElementValue(page, action, spec, { stepTimeline = [], stepBefore = null, timeWatch = null, nextStep = null } = {}) {
   const startedAt = Date.now(), about = { kind: 'remember', name: spec.name, target: spec.target || null };
   const fail = (reason, more = {}) => Object.assign(new Error(rememberFailureMessage(spec, reason)), { details: { ...about, reason }, ...more });
   const done = (value, found = {}, more = {}) => ({ selectorUsed: found.selectorUsed || null, ...(found.locatorLog ? { locatorLog: found.locatorLog } : {}), remembered: { [spec.name]: value }, visualComparison: { ...about, value, ...more } });
@@ -236,7 +252,7 @@ export async function rememberElementValue(page, action, spec, { stepTimeline = 
   // `like`: read until it has stayed the same for a moment, since a list fills bit by bit.
   const until = startedAt + waitOf(spec, LIST_MS), all = spec.which === 'locator' && !usesCode(action);
   const it = all ? null : live(() => findElement(page, action, { timeoutMs: Math.max(1000, until - Date.now()) }));
-  const clock = patternClock();
+  const clock = patternClock(), holds = whatNextStepWants(nextStep, spec.name);
   let reads = null, since = Date.now(), last = null, why = 'they could not be read';
   for (;;) {
     let now = null;
@@ -247,7 +263,7 @@ export async function rememberElementValue(page, action, spec, { stepTimeline = 
     if (now?.unclear) { reads = null; why = 'the ones like it are built in different ways, so they cannot be told apart. Add the step again and find them by a CSS locator that fits all of them, such as .price'; }
     if (now) { const s = JSON.stringify(now); if (s !== last) { last = s; since = Date.now(); } if (now.items) reads = now.items; }
     const still = last != null && Date.now() - since >= STILL_MS, over = Date.now() >= until, got = reads && ofMany(spec, reads, clock);
-    if (got?.ok && (over || (still && reads.length > 0))) return done(got.value, all ? {} : await it.found(), { count: reads.length, ...(got.numbers != null ? { numbers: got.numbers } : {}), of: reads.slice(0, 10).map(said), ...(still ? {} : { changing: true }) });
+    if (got?.ok && (over || (still && reads.length > 0 && holds(got.value)))) return done(got.value, all ? {} : await it.found(), { count: reads.length, ...(got.numbers != null ? { numbers: got.numbers } : {}), of: reads.slice(0, 10).map(said), ...(still ? {} : { changing: true }) });
     if (over) throw fail(got?.reason || why, all ? {} : { locatorLog: (await it.found()).locatorLog });
     await pause();
   }

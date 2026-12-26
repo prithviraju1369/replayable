@@ -31,7 +31,7 @@ try {
   await p.waitForSelector('input[type=password]', { state: 'detached', timeout: 15000 });
   const shot = async n => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
   await p.goto(`http://localhost:3000/sessions/${sessionId}`);
-  const dialog = p.getByRole('dialog', { name: 'Add step' }), add = dialog.getByRole('button', { name: 'Add step', exact: true });
+  const dialog = p.getByRole('dialog', { name: /^Add (?:step|a check of this element)$/ }), add = dialog.getByRole('button', { name: 'Add step', exact: true });
   const stepsNow = async n => { for (let i = 0; i < 40; i++) { const a = await getSession(sessionId); if (a.length === n) return a; await sleep(150); } return getSession(sessionId); };
 
   // 1. from the click's own menu: it has the class
@@ -57,7 +57,7 @@ try {
   // 2. Add step, by a CSS locator: an attribute and its value
   await p.getByRole('button', { name: 'Actions for step 3' }).click();
   await p.getByRole('menuitem', { name: 'Add a step after this' }).click();
-  await dialog.getByLabel('What should be true', { exact: true }).selectOption('thing');
+  await dialog.getByLabel('What to check', { exact: true }).selectOption('thing');
   await dialog.getByLabel('Find it by').selectOption('css');
   await dialog.getByLabel('Locator').fill('.panel');
   await dialog.getByLabel('What should be true of it').selectOption('attribute');

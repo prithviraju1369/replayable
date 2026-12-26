@@ -110,3 +110,13 @@ test('a long text is never cut into a result: a secret in it would stay readable
   const [long] = await run(keep('#long', like('texts', { which: 'locator' })));
   assert.equal(long.kept.length, 200); assert.doesNotMatch(long.all.replace(long.kept, ''), /s3cret/);
 });
+test('a number is read again until the comparison after it holds, and kept as it is when it never does', async () => {
+  const add = (ms, n) => ({ action_type: 'navigate', url: `${base}/?${encodeURIComponent(`setTimeout(()=>document.querySelector('.grid').insertAdjacentHTML('beforeend',extra.repeat(${n})),${ms})`)}` });
+  const is = (value, op = 'equals') => ({ action_type: 'assert-compare', value: JSON.stringify({ timeoutMs: 200, left: { kind: 'value', label: 'V', value: '{{V}}' }, op, right: [{ kind: 'value', label: value, value, sign: '+' }], as: 'number' }) });
+  const all = '.card h3', count = keep(all, like('count', { which: 'locator' }));
+  const [, first] = await run(add(60000, 1), count), have = Number(first.kept);
+  const late = await run(add(2500, 2), count, is(String(have + 2)));
+  assert.equal(late[1].kept, String(have + 2), late[1].said); assert.equal(late[2].status, 'passed', late[2].said);
+  const never = await run(add(60000, 1), { ...count, value: JSON.stringify({ ...JSON.parse(count.value), timeoutMs: 1500 }) }, is('99'));
+  assert.equal(never[1].kept, String(have)); assert.equal(never[2].status, 'failed');
+});

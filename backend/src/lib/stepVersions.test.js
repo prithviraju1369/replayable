@@ -261,3 +261,15 @@ test('a value of several, yes or no, a gap, a time and a rule set against anothe
   for (const bad of [has({ kind: 'size', name: 'height', op: 'lt', against: 'element' }), has({ kind: 'class', name: 'x', against: 'element', other }), keep({ from: 'gap' }), keep({ from: 'gap', other: { locatorValues: [] } })]) assert.match(problemOfStep(bad), /which other element/);
   for (const bad of [keep({ from: 'like' }), keep({ from: 'state', state: 'big' })]) assert.match(problemOfStep(bad), /what of the element/);
 });
+
+test('"scrolls up and down" needs 1.1.59, and recorder 1.0.53 in this browser', async () => {
+  const { SCROLLS_APP } = await import('./stepVersions.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const { recorderNeeds, RECORDER_12 } = await import('./codeImport/stepCode.js');
+  for (const name of ['scrolls', 'notScrolls']) {
+    const a = { action_type: 'assert-element-has', locator_value_1: '#a', value: JSON.stringify({ rules: [{ kind: 'state', name }] }) };
+    assert.equal(neededApp([a]), SCROLLS_APP); assert.equal(problemOfStep(a), null); assert.equal(recorderNeeds(a), RECORDER_12);
+    assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [a, a] }) }]), SCROLLS_APP);
+    assert.notEqual(neededApp([{ ...a, turned_off: true }]), SCROLLS_APP);
+  }
+});

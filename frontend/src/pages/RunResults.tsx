@@ -28,7 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { browserOfRun } from '../lib/browserNames';
 import { runScreen } from '../lib/screenWords';
 import { ReportBugDialog } from '../components/ReportBugDialog';
-import { stepExpectation, stepOutcome, runVerdict, initialStep, stepTimes, startedByLabel, isNotShown, isLeftOut } from '../lib/runTrace';
+import { withRemembered, stepExpectation, stepOutcome, runVerdict, initialStep, stepTimes, startedByLabel, isNotShown, isLeftOut } from '../lib/runTrace';
 import { reroutedSaying, type Rerouted } from '../lib/rerouted';
 import { humanizeStepError } from '../lib/stepErrors';
 import { retriedSaying, type RetriedTry } from '../lib/retried';
@@ -111,7 +111,7 @@ export function RunResults() {
   // run, so they are not listed (owner 2026-12-14); the note above the steps says which and where it ran.
   // A step the plan or the test turns off stays listed as "Left out".
   const helperAt = useMemo(() => new Set((planLeftOut?.helpers || []).map(h => Number(h.sequence))), [planLeftOut]);
-  const results = useMemo(() => (helperAt.size ? allResults.filter(r => !(isLeftOut(r) && r.from_test?.at != null && helperAt.has(Number(r.from_test.at)))) : allResults), [allResults, helperAt]);
+  const results = useMemo(() => withRemembered(helperAt.size ? allResults.filter(r => !(isLeftOut(r) && r.from_test?.at != null && helperAt.has(Number(r.from_test.at)))) : allResults), [allResults, helperAt]);
   const hiddenOf = (at: number) => allResults.filter(r => isLeftOut(r) && Number(r.from_test?.at) === at).map(r => r.sequence);
   const expectedSteps = expectedAll != null ? Math.max(0, expectedAll - (allResults.length - results.length)) : null;
   const [failureReason, setFailureReason] = useState<string | null>(null);

@@ -69,7 +69,7 @@ export function unresolvedMessage(missing, { environmentUsed = false } = {}) {
     const names = plain.map(m => `${m.name} (${stepList(m.steps)})`).join(', ');
     parts.push(`${plain.length === 1 ? 'The variable' : 'These variables'} ${names} ${plain.length === 1 ? 'has' : 'have'} no value for this run. ${environmentUsed
       ? 'Add a value on the environment this run uses, on the dataset row, or as a recorded secret on the test.'
-      : 'No environment was used: choose an environment that defines a value, or add one as a recorded secret on the test.'}`);
+      : 'No environment was used: choose an environment that defines a value, add one as a recorded secret on the test, or let an earlier step remember it.'}`);
   }
   if (transport.length) {
     parts.push(`${transport.map(m => `${m.name} (${stepList(m.steps)})`).join(', ')} ${transport.length === 1 ? 'is a request header or proxy setting' : 'are request header or proxy settings'}: sent with the run's requests, never put into a step. Remove the placeholder from the step.`);

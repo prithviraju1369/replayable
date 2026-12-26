@@ -12,6 +12,7 @@ import { placeEarly, stepsForFirstPage } from './firstPageService.js';
 import { ownMark, ownMarkProblem } from '../lib/expectedFailure.js';
 import { withPartLeftOut } from '../lib/partsLeftOut.js';
 import { checkStepSql } from '../lib/runCounts.js';
+import { renameUses } from '../lib/renameKept.js';
 
 // A fill the recorder saw entered with the keyboard (`typed: true` on the action, or
 // `typed` on a row being copied). Nothing else is ever "typed": the flag of any other kind
@@ -552,6 +553,30 @@ export async function leaveOutOfScan(actionId, { selector, name } = {}) {
        RETURNING id, session_id, sequence, action_type, url, locator_type,
          locator_value_1, input_type, value, visual_check_data, warn_only, only_if_shown, typed, typed_over, turned_off, extra_headers, frame_chain, code, known_fault`, [actionId, value]);
     return updated;
+  });
+}
+
+/**
+ * A "Remember a value" step saved from the test page: when its name changes, the later steps of the test that use it
+ * follow (lib/renameKept.js), all of it or nothing. The test's row is taken first, as every change of several steps
+ * does. → { action, alsoChanged: [ids] }, or null when there is no such step.
+ */
+export async function saveRemembered(actionId, value) {
+  return withTransaction(async (client) => {
+    const { rows: [at] } = await client.query('SELECT session_id FROM actions WHERE id = $1', [actionId]);
+    if (!at) return null;
+    await client.query('SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE', [at.session_id]);
+    const { rows } = await client.query('SELECT id, sequence, action_type, value, url, extra_headers FROM actions WHERE session_id = $1 ORDER BY sequence', [at.session_id]);
+    const step = rows.find(r => r.id === actionId);
+    if (!step) return null;
+    if (step.action_type !== 'remember') throw Object.assign(new Error('Only a step that remembers a value has a name to change.'), { code: 'BAD_INPUT' });
+    const changes = renameUses(step.value, value, rows.filter(r => r.sequence > step.sequence), rows.filter(r => r !== step && r.action_type === 'remember').map(r => r.value));
+    for (const c of changes) {
+      await client.query('UPDATE actions SET value = COALESCE($2, value), url = COALESCE($3, url), extra_headers = COALESCE($4::jsonb, extra_headers) WHERE id = $1',
+        [c.id, c.value ?? null, c.url ?? null, c.extra_headers ? JSON.stringify(c.extra_headers) : null]);
+    }
+    const { rows: [action] } = await client.query('UPDATE actions SET value = $2 WHERE id = $1 RETURNING id, session_id, sequence, action_type, value', [actionId, value]);
+    return { action, alsoChanged: changes.map(c => c.id) };
   });
 }
 

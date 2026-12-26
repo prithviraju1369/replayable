@@ -342,6 +342,17 @@ export function usesElementValue(a) {
   return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(usesElementValue) : Array.isArray(s?.rules) && s.rules.some(r => r?.against === 'element');
 }
 
+// 1.1.59: "scrolls up and down" and "does not scroll" (runner elementFacts.js). 1.1.58 says the state is unknown, and fails.
+export const SCROLLS_APP = '1.1.59';
+const SCROLLS = new Set(['scrolls', 'notScrolls']);
+export function checksScrolls(a) {
+  const type = a?.action_type ?? a?.actionType;
+  if (type !== 'assert-element-has' && type !== 'assert-any') return false;
+  let s;
+  try { s = typeof a.value === 'string' ? JSON.parse(a.value) : a.value; } catch { return false; }
+  return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(checksScrolls) : Array.isArray(s?.rules) && s.rules.some(r => r?.kind === 'state' && SCROLLS.has(r.name));
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -381,6 +392,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (!turnedOff(a) && checksTag(a)) take(TAG_APP);
     if (!turnedOff(a) && usesWindowOrPageValue(a)) take(WINDOW_APP);
     if (!turnedOff(a) && usesElementValue(a)) take(VALUES_APP);
+    if (!turnedOff(a) && checksScrolls(a)) take(SCROLLS_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

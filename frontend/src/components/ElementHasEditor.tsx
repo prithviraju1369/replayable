@@ -30,6 +30,7 @@ const STATES: { value: string; label: string }[] = [
   { value: 'focused', label: 'has keyboard focus' }, { value: 'notFocused', label: 'does not have keyboard focus' },
   { value: 'inView', label: 'can be seen without scrolling' }, { value: 'notInView', label: 'cannot be seen without scrolling' },
   { value: 'wholeInView', label: 'fits wholly inside the window' },
+  { value: 'scrolls', label: 'scrolls: there is more in it than fits' }, { value: 'notScrolls', label: 'does not scroll' },
 ];
 const LONG_CONTROLS = new Set(['text', 'value', 'class', 'attribute', 'size']);
 const isColour = (v: unknown) => /^#[0-9a-f]{6,8}$/i.test(colourWords(v));
@@ -211,7 +212,7 @@ export function ElementHasEditor({ value, onSave, variables = [], remembered = [
       {goneWithMore && <p className="text-danger-fg" data-testid="gone-with-more">Nothing else can be checked of something that is not on the page. Take the other checks out.</p>}
       <label className="flex flex-wrap items-center gap-1.5 text-muted">
         Also check
-        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: startSize(), other: { kind: 'text', op: 'equals', against: 'element' }, whole: { kind: 'state', name: 'wholeInView' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
+        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: startSize(), other: { kind: 'text', op: 'equals', against: 'element' }, whole: { kind: 'state', name: 'wholeInView' }, scrolls: { kind: 'state', name: 'scrolls' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
           <option value="">choose…</option>
           <option value="text">its text</option>
           {others && others.choices.length > 0 && <option value="other">its text, compared with another element’s</option>}
@@ -221,6 +222,7 @@ export function ElementHasEditor({ value, onSave, variables = [], remembered = [
           <option value="style">a style (colour, margin, …)</option>
           <option value="view">whether it can be seen without scrolling</option>
           <option value="whole">whether all of it fits inside the window</option>
+          <option value="scrolls">whether it scrolls</option>
           <option value="property">a property (for people who write code)</option>
         </Select>
       </label>
@@ -229,7 +231,7 @@ export function ElementHasEditor({ value, onSave, variables = [], remembered = [
         <label className="flex items-center gap-1.5 text-muted whitespace-nowrap">
           Wait up to
           <Input type="number" min={0.5} step={0.5} value={waitSeconds} placeholder={rules.some(r => r.kind === 'state' && r.name === 'absent') ? '3' : '5'} onChange={e => { setWaitSeconds(e.target.value); setDirty(true); }} aria-label="Seconds to wait for the rules" className="!w-16 text-xs" />
-          s for the rules to hold
+          s for this to become true
         </label>
         <SaveStep dirty={dirty} onSave={save} disabled={rules.length === 0 || goneWithMore || named.some(Boolean) || rules.some(r => (r.kind === 'style' && (!r.name || String(r.value ?? '').trim() === '')) || (r.kind === 'property' && !r.name))} />
       </div>

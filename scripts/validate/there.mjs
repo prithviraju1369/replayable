@@ -57,7 +57,7 @@ try {
     await add.click(); await dialog.waitFor({ state: 'hidden' });
     return reads;
   };
-  const kind = dialog.getByLabel('What should be true', { exact: true });
+  const kind = dialog.getByLabel('What to check', { exact: true });
   let reads = await addAfter(3, async () => { await kind.selectOption('notSays'); await shot('3-not-says'); await kind.selectOption('textGone'); await dialog.getByLabel('The words the page should not have').fill('Preferences'); }, '4-text-gone');
   check(/“Preferences” is not on the page at all/.test(reads), 'Add step says how a text reads', reads); await stepsNow(5);
   reads = await addAfter(4, async () => { await kind.selectOption('thing'); await dialog.getByLabel('The words on it').fill('Preferences'); await dialog.getByLabel('What should be true of it').selectOption('notShown'); });

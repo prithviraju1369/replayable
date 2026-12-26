@@ -56,6 +56,21 @@ export function stepTarget(r) {
   return r.selector_used || r.locator_value_1 || r.value || '';
 }
 
+/** A run's steps with the values it remembered put into the plain texts they check: "Lowest price: $89", not
+ *  "Lowest price: ${{LOWEST}}". Only what the page shows of a remembering step anyway. */
+export function withRemembered(results) {
+  const kept = {};
+  return results.map(r => {
+    if (r.action_type === 'remember') {
+      try { const { name } = JSON.parse(r.value || '{}'), v = r.visual_comparison?.value; if (name && r.status === 'passed' && v != null && typeof v !== 'object') kept[name] = String(v); } catch { /* said by its name */ }
+      return r;
+    }
+    if (!/^assert-(text|url)-/.test(r.action_type || '') || typeof r.value !== 'string' || !r.value.includes('{{')) return r;
+    const value = r.value.replace(/\{\{\s*([A-Z][A-Z0-9_]*)\s*\}\}/g, (all, n) => (Object.hasOwn(kept, n) ? kept[n] : all));
+    return value === r.value ? r : { ...r, value };
+  });
+}
+
 /** What the step was meant to do, as a sentence. */
 export function stepExpectation(r) {
   const t = r.action_type;
@@ -91,7 +106,7 @@ export function stepExpectation(r) {
     case 'assert-compare': { try { const s = compareSentence(JSON.parse(r.value || '{}')); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The values compare as expected'; } }
     case 'assert-looks-same': { try { const s = looksSentence(JSON.parse(r.value || '{}'), r.selector_used ? 'this part' : ''); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'It looks the same as last time'; } }
     case 'assert-list': { try { const s = listSentence(JSON.parse(r.value || '{}'), { all: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The list meets its rules'; } }
-    case 'remember': { try { const spec = JSON.parse(r.value || '{}'); return `${spec.from === 'js' ? `“${spec.js || ''}”` : spec.target ? spec.target.charAt(0).toUpperCase() + spec.target.slice(1) : 'The element'} has a value to remember as ${spec.name || 'a name'}`; } catch { return 'There is a value to remember'; } }
+    case 'remember': { try { const s = rememberSentence(JSON.parse(r.value || '{}')); return `There is a value to remember: ${s}`; } catch { return 'There is a value to remember'; } }
     case 'wait': return r.value ? `Wait ${waitWords(r.value)}` : 'Wait';
     case 'visual-check': return 'It looks like its Figma design';
     case 'spacing-check': return `${spacingSentence(r.visual_check_data).replace(/^Check the space/, 'The space')} is as it was when the check was made`;

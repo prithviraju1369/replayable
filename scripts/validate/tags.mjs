@@ -28,7 +28,7 @@ try {
   let steps = 1;
   const make = async (wants, fill, name) => {
     await p.getByRole('button', { name: `Actions for step ${steps}` }).click(); await p.getByRole('menuitem', { name: 'Add a step after this' }).click();
-    await F('What should be true').selectOption('tag'); await fill(); if (name) await shot(name);
+    await F('What to check').selectOption('tag'); await fill(); if (name) await shot(name);
     const reads = await d.getByTestId('check-reads').innerText(); await add.click(); await d.waitFor({ state: 'hidden' }); steps++;
     await p.waitForFunction(k => document.querySelectorAll('[data-testid="step-sentence"]').length === k, steps);
     check(reads.includes(wants), wants, reads);
@@ -59,7 +59,7 @@ try {
   bad = true;
   const h = await runHosted(sessionId); judge(h, 'hosted', false); judge(await runBrowser(x, sessionId), 'this browser', false);
   await p.goto(`http://localhost:3000/runs/${h.run.id}/results#step-3`); await sleep(2000); await shot('8-run');
-  await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`http://localhost:3000/sessions/${sessionId}`); await p.getByRole('button', { name: 'Add step', exact: true }).first().click(); await F('What should be true').selectOption('tag'); await F('Which tag').selectOption('meta'); await sleep(300); await shot('9-phone');
+  await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`http://localhost:3000/sessions/${sessionId}`); await p.getByRole('button', { name: 'Add step', exact: true }).first().click(); await F('What to check').selectOption('tag'); await F('Which tag').selectOption('meta'); await sleep(300); await shot('9-phone');
   check(await d.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'fits on a phone');
 } catch (e) { check(false, 'the script ran to its end', e.stack); } finally { await x.ctx.close(); server.close(); }
 console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0);

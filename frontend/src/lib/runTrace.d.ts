@@ -83,3 +83,6 @@ export declare function runVerdict(o: {
 export declare function failureLine(o: Parameters<typeof runVerdict>[0]): string | null;
 /** The step after which the page did not move on in this run (its number), or null. */
 export declare function didNotMoveOnStep(results: RunResult[] | null | undefined): number | null;
+
+/** The remembered values put into the plain texts a run checked. */
+export declare function withRemembered<T extends { action_type?: string | null; status?: string | null; value?: string | null }>(results: T[]): T[];

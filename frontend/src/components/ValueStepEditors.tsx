@@ -123,7 +123,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
           <Input id="remember-name" value={name} onChange={e => setName(normalizeName(e.target.value))} spellCheck={false} aria-label="Name of the remembered value" className="!w-56 max-w-full text-xs font-mono" />
           {nameProblem ? <div className="text-danger-fg mt-0.5">{nameProblem}</div> : <div className="text-subtle mt-0.5">Later steps use it as <span className="font-mono text-ink">{`{{${name}}}`}</span>.</div>}
         </div>
-        <label htmlFor="remember-from" className="text-muted self-start pt-1.5">Keep</label>
+        <label htmlFor="remember-from" className="text-muted self-start pt-1.5">{page ? 'Which value' : 'What to remember'}</label>
         {page ? (
           <div className="min-w-0">
             <Input id="remember-from" value={js} onChange={e => setJs(e.target.value)} spellCheck={false} aria-label="The value’s name in the browser’s console" placeholder="window.innerHeight" className="!w-64 max-w-full text-xs font-mono" />
@@ -145,12 +145,12 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
         </div>
       </div>
       {usedBy.length > 0 && (
-        <p className={renamed ? 'text-warning-fg' : 'text-muted'}>
-          {renamed ? `Step${usedBy.length === 1 ? '' : 's'} ${usedBy.join(', ')} still use${usedBy.length === 1 ? 's' : ''} {{${parsed.name}}}: change ${usedBy.length === 1 ? 'it' : 'them'} too, or the run will not start.` : `Used by step${usedBy.length === 1 ? '' : 's'} ${usedBy.join(', ')}.`}
+        <p className="text-muted">
+          {renamed ? `Step${usedBy.length === 1 ? '' : 's'} ${usedBy.join(', ')} use${usedBy.length === 1 ? 's' : ''} it: the new name is put in there too when you save.` : `Used by step${usedBy.length === 1 ? '' : 's'} ${usedBy.join(', ')}.`}
         </p>
       )}
       {!same && unsaid && <p className="text-danger-fg" data-testid="keep-problem">{unsaid}</p>}
-      {better && usedBy.length > 0 && name === parsed.name && <p className="text-warning-fg" data-testid="name-says-old">The name still says {name}. Later steps use it, so it is not changed for you.</p>}
+      {better && usedBy.length > 0 && name === parsed.name && <p className="text-warning-fg" data-testid="name-says-old">The name still says {name}. Change it above if you like: the steps that use it follow.</p>}
       {usedBy.length === 0 && parsed.name && <p className="text-muted">No later step uses it yet. To check it, open this step’s menu and choose “Compare it with another value”, or write <span className="font-mono text-ink">{`{{${name || parsed.name}}}`}</span> in a later step.</p>}
       <SaveStep dirty={!same} onSave={save} disabled={!!nameProblem || (page && !!pageValueProblem(js)) || (takesPart && !!patternProblem) || !!unsaid} />
     </div>

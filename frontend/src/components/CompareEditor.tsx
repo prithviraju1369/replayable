@@ -70,7 +70,7 @@ export function CompareEditor({ value, onSave, remembered = [] }: { /** the name
         ))}
       </ul>
       {as === 'number' && right.length + 1 < COMPARE_MAX_VALUES && (
-        <button type="button" className="text-brand-700 hover:underline inline-flex items-center gap-1" onClick={() => { setRight(rs => [...rs, { kind: 'value', label: '1', value: '1', sign: '+' }]); touch(); }}><Plus className="w-3 h-3" aria-hidden /> A number</button>
+        <button type="button" className="text-brand-700 hover:underline inline-flex items-center gap-1" onClick={() => { setRight(rs => [...rs, { kind: 'value', label: '', value: '', sign: '+' }]); touch(); }}><Plus className="w-3 h-3" aria-hidden /> A number</button>
       )}
       {dirty && problems.length > 0 && <ul className="text-danger-fg space-y-0.5">{problems.map(p => <li key={p}>{p}</li>)}</ul>}
       <div className="flex items-center gap-2">

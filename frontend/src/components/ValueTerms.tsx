@@ -15,7 +15,9 @@ export function ValueTerms({ terms, names, sums, onChange }: {
 }) {
   const set = (i: number, patch: Partial<Term>) => onChange(terms.map((t, k) => (k === i ? ({ ...t, ...patch } as Term) : t)));
   const free = names.filter(n => !terms.some(t => t.kind === 'name' && t.name === n));
-  const room = sums || terms.length === 0;
+  // A box nobody wrote in yet: a remembered value chosen now takes its place.
+  const last = terms[terms.length - 1], emptyLast = !!last && last.kind !== 'name' && !String(last.value).trim();
+  const room = sums || terms.length === 0 || (terms.length === 1 && emptyLast && free.length > 0);
   return (
     <div className="space-y-1.5" data-testid="value-terms">
       {terms.length > 0 && (
@@ -31,19 +33,21 @@ export function ValueTerms({ terms, names, sums, onChange }: {
               {t.kind === 'name'
                 ? <span className="font-mono text-[11px] bg-card border border-line rounded px-1.5 py-0.5 text-ink" title="A value the test remembered">{t.name}</span>
                 : <Input value={t.value} onChange={e => set(i, { value: e.target.value })} placeholder={sums ? 'a number' : 'a text'} aria-label={sums ? 'A number' : 'What it should be'} className={`${sums ? '!w-24' : '!w-48'} text-xs`} />}
-              <IconButton size="sm" tone="danger" label="Leave this value out" onClick={() => onChange(terms.filter((_, k) => k !== i).map((x, k) => (k === 0 ? { ...x, sign: '+' } : x)))}><X /></IconButton>
+              {(terms.length > 1 || t.kind === 'name') && <IconButton size="sm" tone="danger" label="Leave this value out" onClick={() => onChange(terms.filter((_, k) => k !== i).map((x, k) => (k === 0 ? { ...x, sign: '+' } : x)))}><X /></IconButton>}
             </li>
           ))}
         </ul>
       )}
       {room && (
         <div className="flex flex-wrap items-center gap-1.5">
+          {sums && !emptyLast && terms.length > 0 && <span className="text-xs text-muted">Add to it, if you like:</span>}
+          {emptyLast && free.length > 0 && <span className="text-xs text-muted">Or a value remembered in this test:</span>}
           {free.map(n => (
             <button key={n} type="button" className="inline-flex items-center gap-1 font-mono text-[11px] bg-card border border-line rounded px-1.5 py-0.5 text-brand-700 hover:border-brand-300"
-              onClick={() => onChange([...terms, { kind: 'name', name: n, sign: '+' }])}><Plus className="w-3 h-3" aria-hidden />{n}</button>
+              onClick={() => onChange([...(emptyLast ? terms.slice(0, -1) : terms), { kind: 'name', name: n, sign: emptyLast ? terms[terms.length - 1].sign : '+' }])}><Plus className="w-3 h-3" aria-hidden />{n}</button>
           ))}
-          <button type="button" className="text-brand-700 hover:underline inline-flex items-center gap-1 text-xs"
-            onClick={() => onChange([...terms, sums ? { kind: 'number', value: '1', sign: '+' } : { kind: 'text', value: '', sign: '+' }])}><Plus className="w-3 h-3" aria-hidden /> {sums ? 'A number' : 'A text'}</button>
+          {!emptyLast && <button type="button" className="text-brand-700 hover:underline inline-flex items-center gap-1 text-xs"
+            onClick={() => onChange([...terms, sums ? { kind: 'number', value: '', sign: '+' } : { kind: 'text', value: '', sign: '+' }])}><Plus className="w-3 h-3" aria-hidden /> {sums ? 'A number' : 'A text'}</button>}
         </div>
       )}
     </div>

@@ -264,6 +264,12 @@ router.delete('/actions/:actionId', async (req, res) => {
 
 router.put('/actions/:actionId', async (req, res) => {
   try {
+    // A remembered value under another name: the later steps that use it follow (sessionService.saveRemembered).
+    if (req.body?.renameUses === true && typeof req.body.value === 'string') {
+      const saved = await sessionService.saveRemembered(req.params.actionId, req.body.value);
+      if (!saved) return res.status(404).json({ ok: false, error: 'Action not found or nothing to update' });
+      return res.json({ ok: true, ...saved });
+    }
     // A "Looks the same" step whose picture is of something else after this edit starts
     // over: its accepted pictures are forgotten (services/lookService.js).
     const touchesPicture = req.body && (req.body.value !== undefined || req.body.which !== undefined || req.body.locator_value_1 !== undefined);

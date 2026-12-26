@@ -25,7 +25,7 @@ export function faultWordsProblem(raw) {
 }
 
 // ── The test page ─────────────────────────────────────────────────────────────
-export const MARK_LABEL = 'A known issue: let the run pass until it is fixed';
+export const MARK_LABEL = 'Mark as a known issue…';
 export const FIELD_LABEL = 'Why is this a known issue?';
 export const FIELD_PLACEHOLDER = 'Sorting does nothing for problem_user (BUG-123)';
 export const FIELD_HINT = 'Name the bug, with its ID if it has one. The run passes while this step fails. On the day this step passes, the run fails, so you hear that the issue is fixed. Any other step that fails still fails the run.';

@@ -1337,6 +1337,16 @@ export function SessionDetail() {
     catch (err: any) { toast.error(err?.message || 'The change could not be saved. Try again.'); }
   }
 
+  // A remembered value: under another name, the later steps that use it follow (the server changes them together).
+  async function handleSaveRemembered(actionId: string, value: string) {
+    try {
+      const { action: updated, alsoChanged = [] } = await updateAction(actionId, { value, renameUses: true }) as { action: any; alsoChanged?: string[] };
+      setActions(prev => prev.map(a => a.id === actionId ? { ...a, ...updated } : a));
+      if (alsoChanged.length) reloadSteps();
+      toast.success(alsoChanged.length ? `${SAVED_TOAST}. ${alsoChanged.length === 1 ? 'The step that uses it says' : `The ${alsoChanged.length} steps that use it say`} the new name too.` : SAVED_TOAST);
+    } catch (err) { toast.error((err as Error).message || 'The change could not be saved. Try again.'); }
+  }
+
   async function handleUpdateAction(actionId: string, field: string, value: string | number | null) {
     try {
       const { action: updated } = await updateAction(actionId, { [field]: value });
@@ -2130,6 +2140,17 @@ export function SessionDetail() {
                               buttonClassName="inline-grid place-items-center w-8 h-8 mt-px rounded-md text-muted hover:text-ink hover:bg-raised focus-visible:ring-2 focus-visible:ring-brand-300"
                               trigger={<MoreHorizontal className="w-4 h-4" aria-hidden />}>
                               {close => <>
+                                {/* What this step's own element, or its value, can be used for: first, where it is seen (2026-12-26). */}
+                                {!isBlock && elementOfStep(a) && (
+                                  <>
+                                    <MenuItem icon={<ListChecks />} onClick={() => { close(); openAddStep(a.sequence, { check: a.id }); }}>Add a check of this element</MenuItem>
+                                    <MenuItem icon={<Bookmark />} onClick={() => { close(); openAddStep(a.sequence, { keep: a.id }); }}>Remember a value from this element</MenuItem>
+                                  </>
+                                )}
+                                {comparableNamesOf(a).length > 0 && (
+                                  <MenuItem icon={<Equal />} onClick={() => { close(); openCompare(a.sequence, comparableNamesOf(a)); }}>Compare it with another value</MenuItem>
+                                )}
+                                {((!isBlock && elementOfStep(a)) || comparableNamesOf(a).length > 0) && <MenuDivider />}
                                 <MenuItem icon={<Plus />} onClick={() => { close(); openAddStep(a.sequence); }}>Add a step after this</MenuItem>
                                 <MenuItem icon={<ClipboardPaste />} onClick={() => { close(); setPasteAt({ after: a.sequence, text: null }); }}>Paste a copied step after this</MenuItem>
                                 <MenuItem icon={<History />} onClick={() => { close(); setFromRecordingAt(a.sequence); }}>Paste from a recording</MenuItem>
@@ -2159,15 +2180,6 @@ export function SessionDetail() {
                                 )}
                                 {EITHER_OR.has(a.action_type) && EITHER_OR.has(functionalActions[functionalActions.findIndex(x => x.id === a.id) - 1]?.action_type || '') && (
                                   <MenuItem icon={<Scale />} onClick={() => { close(); handleEitherOr(a.id); }}>{EITHER_MENU_LABEL}</MenuItem>
-                                )}
-                                {!isBlock && elementOfStep(a) && (
-                                  <>
-                                    <MenuItem icon={<ListChecks />} onClick={() => { close(); openAddStep(a.sequence, { check: a.id }); }}>Add a check of this element</MenuItem>
-                                    <MenuItem icon={<Bookmark />} onClick={() => { close(); openAddStep(a.sequence, { keep: a.id }); }}>Remember a value from this element</MenuItem>
-                                  </>
-                                )}
-                                {comparableNamesOf(a).length > 0 && (
-                                  <MenuItem icon={<Equal />} onClick={() => { close(); openCompare(a.sequence, comparableNamesOf(a)); }}>Compare it with another value</MenuItem>
                                 )}
                                 {a.action_type === 'navigate' && idx > 0 && (
                                   <MenuItem icon={<RefreshCw />} onClick={() => { close(); handleToggleLoadAgain(a.id, LOADS_AGAIN.has(a.value || '')); }}>{LOADS_AGAIN.has(a.value || '') ? 'Skip it when the page is open' : 'Load the page even if it is open'}</MenuItem>
@@ -2203,9 +2215,10 @@ export function SessionDetail() {
                           </p>
                         ); })()}
                         {editable && faultFor === a.id && <KnownFaultField passedLast={!failedLast} onSave={why => handleSetKnownFault(a.id, why)} onCancel={() => setFaultFor(null)} />}
-                        {open && !reorderMode && (
+                        {/* Closed with a change in it that is not saved: kept, out of sight, and still said (its Save waits at the foot of the window). */}
+                        {(open || hasUnsaved(a.id)) && !reorderMode && (
                           <UnsavedContext.Provider value={reporterFor(a.id)}><StepNameContext.Provider value={`step ${a.sequence}`}>
-                          <fieldset id={`step-details-${a.id}`} disabled={viewOnly} className={`min-w-0 border-t border-line pt-2 ${viewOnly ? '[&_button]:hidden' : ''}`} data-testid="step-details">
+                          <fieldset id={`step-details-${a.id}`} hidden={!open} disabled={viewOnly} className={`min-w-0 border-t border-line pt-2 ${viewOnly ? '[&_button]:hidden' : ''}`} data-testid="step-details">
                             {outcome && outcome.status !== 'skipped' && outcome.ms != null && (
                               <p className="px-4 pb-1 text-xs text-subtle">In the latest run this step took {(outcome.ms / 1000).toFixed(1)} s.</p>
                             )}
@@ -2390,11 +2403,11 @@ export function SessionDetail() {
                             )}
                             {isRemember && (() => {
                               const own = rememberedByStep(a)[0];
-                              const usedBy = own ? functionalActions.filter(o => o.sequence > a.sequence && typeof o.value === 'string' && new RegExp(`\\{\\{\\s*${own}\\s*\\}\\}`).test(o.value)).map(o => o.sequence) : [];
+                              const usedBy = own ? functionalActions.filter(o => o.sequence > a.sequence && new RegExp(`\\{\\{\\s*${own}\\s*\\}\\}`).test(`${o.value || ''} ${o.url || ''} ${JSON.stringify(o.extra_headers || '')}`)).map(o => o.sequence) : [];
                               const taken = rememberedInTest(functionalActions).filter(r => r.sequence !== a.sequence).map(r => r.name);
                               return (
                                 <div className="px-4 pb-3 -mt-1">
-                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} usedBy={usedBy} taken={taken} others={othersOfTest(actions, a.id)} frame={a.frame_chain} />
+                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleSaveRemembered(a.id, v)} usedBy={usedBy} taken={taken} others={othersOfTest(actions, a.id)} frame={a.frame_chain} />
                                 </div>
                               );
                             })()}

@@ -17,7 +17,7 @@ const PAGE = `<!doctype html><meta name=viewport content="width=device-width,ini
 <form><input type=hidden><input id=pw type=password value=hunter2Secret></form><script>window.longText='x'.repeat(30000);window.digitalData={page:{name:'cart'},user:{token:'abc123'}};window.shop={empty:'',run(){}};localStorage.setItem('k','v');document.cookie='sid=1';setTimeout(()=>{window.late='here'},600)</script>`;
 before(async () => {
   ({ executeJob } = await import('./testExecutor.js'));
-  server = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(q.url === '/frames' ? `<!doctype html><body style="margin:0"><div style="height:500px"></div><iframe id=own src="/" style="border:0;width:900px;height:1200px"></iframe><iframe id=other src="http://127.0.0.1:${server.address().port}/" style="border:0;width:900px;height:1200px"></iframe>` : q.url === '/wide' ? PAGE.replace('width:200px', 'width:900px') : PAGE); });
+  server = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); if (q.url.startsWith('/html?')) return r.end(`<!doctype html><title>x</title>${decodeURIComponent(q.url.slice(6))}`); r.end(q.url === '/frames' ? `<!doctype html><body style="margin:0"><div style="height:500px"></div><iframe id=own src="/" style="border:0;width:900px;height:1200px"></iframe><iframe id=other src="http://127.0.0.1:${server.address().port}/" style="border:0;width:900px;height:1200px"></iframe>` : q.url === '/wide' ? PAGE.replace('width:200px', 'width:900px') : PAGE); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   base = `http://localhost:${server.address().port}`;
 });
@@ -99,4 +99,35 @@ test('the words, and a window that could not be measured', () => {
   assert.match(ruleFailure({ ...height, op: 'notEquals' }, 'x'), /height should not be the window’s height/);
   assert.equal(evaluateElementRule(height, { size: facts.size }).passed, false);
   assert.equal(evaluateElementRule({ kind: 'state', name: 'wholeInView' }, { ...facts, visible: false }).actual, 'it is hidden');
+});
+
+test('a box scrolls when there is more in it than fits and a person can get there; a failure says what is so instead', async () => {
+  const box = (id, style, inner) => `<div id=${id} style="width:200px;height:100px;${style}">${inner}</div>`, tall = '<div class=in style="height:400px">much</div>', low = '<p style="margin:0">little</p>';
+  const page = box('yes', 'overflow-y:auto', tall) + box('fits', 'overflow-y:auto', low) + box('cut', 'overflow:hidden', tall) + `<div id=wrap>${box('part', 'overflow:auto', tall)}</div>` + box('gone', 'overflow:auto;visibility:hidden', tall)
+    + '<div id=late style="width:200px;height:100px;overflow:auto"></div>';
+  const show = { action_type: 'navigate', url: `${base}/html?${encodeURIComponent(page + `<script>setTimeout(()=>{late.innerHTML='${tall}'},300)</script>`)}` };
+  const rule = (sel, name) => has(sel, { kind: 'state', name });
+  const out = (await run([show, rule('#yes', 'scrolls'), rule('#late', 'scrolls'), rule('#fits', 'notScrolls'), rule('body', 'scrolls'), rule('#fits', 'scrolls'), rule('#cut', 'scrolls'), rule('#wrap', 'scrolls'), rule('#yes .in', 'scrolls'), rule('#gone', 'scrolls'), rule('#yes', 'notScrolls')])).slice(1);
+  assert.deepEqual(out.slice(0, 3).map(x => x.status), ['passed', 'passed', 'passed'], JSON.stringify(out));
+  assert.equal(out[3].status, 'passed', `the page itself: ${out[3].said}`);
+  assert.match(out[4].said, /it should scroll up and down \(it does not: everything in it fits\)/);
+  assert.match(out[5].said, /300 pixels of what is in it do not fit, but it has no way to scroll/);
+  assert.match(out[6].said, /The box inside it scrolls: check that one/);
+  assert.match(out[7].said, /The box around it scrolls: check that one/);
+  assert.match(out[8].said, /it is hidden/);
+  assert.match(out[9].said, /should not scroll up and down \(300 more pixels can be scrolled to\)/);
+});
+
+test('what scrolls when it is the page, its body, a frame, or inside a shadow root', async () => {
+  const tall = '<div style="height:3000px">much</div>', rule = (sel, name) => has(sel, { kind: 'state', name });
+  const at = (html) => ({ action_type: 'navigate', url: `${base}/html?${encodeURIComponent(html)}` });
+  const out = await run([
+    at(`<style>html{overflow:hidden;height:100%}body{height:100%;margin:0;overflow:auto}</style>${tall}`), rule('body', 'scrolls'),
+    at(`<style>html{overflow-y:scroll}body{overflow:hidden}</style>${tall}`), rule('html', 'scrolls'),
+    at(`<style>body{overflow:hidden}</style>${tall}`), rule('html', 'notScrolls'),
+    at(`<iframe id=f srcdoc='${tall}' style="width:300px;height:200px"></iframe><div id=host style="width:200px;height:100px"></div><script>host.attachShadow({mode:'open'}).innerHTML='<div style="height:100px;overflow:auto">${tall}</div>'</script>`), rule('#f', 'scrolls'), rule('#host', 'scrolls'),
+  ]);
+  const said = out.filter((_, i) => [1, 3, 5, 7, 8].includes(i));
+  assert.deepEqual(said.slice(0, 4).map(x => x.status), ['passed', 'passed', 'passed', 'passed'], JSON.stringify(out));
+  assert.match(said[4].said, /The box inside it scrolls: check that one/);
 });

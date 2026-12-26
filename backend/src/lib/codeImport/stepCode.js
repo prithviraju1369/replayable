@@ -4,7 +4,7 @@
 import { locatorProblems, locatorCode, locatorWords } from './format.js';
 import { fingerprint } from './compile.js';
 import { written } from './written.js';
-import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere, checksTag, usesWindowOrPageValue, usesElementValue } from '../stepVersions.js';
+import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere, checksTag, usesWindowOrPageValue, checksScrolls, usesElementValue } from '../stepVersions.js';
 import { placeNames } from '../selectorVariables.js';
 import { rememberedByStep } from '../variables.js';
 
@@ -179,11 +179,14 @@ export const RECORDER_9 = '1.0.44';
 export const RECORDER_10 = '1.0.47';
 // A size against the window, "fits wholly inside the window", a size remembered (stepVersions.js usesWindowOrPageValue).
 export const RECORDER_11 = '1.0.51';
+// "Scrolls up and down" (stepVersions.js checksScrolls).
+export const RECORDER_12 = '1.0.53';
 const laterInPlace = (a, remembered) => [...placeNames(a)].some(n => remembered.has(n));
 export function recorderNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The newest first: the sentence names the recorder that can do the whole step.
   if (turnedOff(action)) return RECORDER_6;
+  if (checksScrolls(action)) return RECORDER_12;
   if (usesWindowOrPageValue(action)) return RECORDER_11;
   if (checksTag(action)) return RECORDER_10;
   if (checksThere(action)) return RECORDER_9;
