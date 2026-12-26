@@ -38,8 +38,8 @@ test('the names offered to compare: never one kept from a cookie, a token or a p
 
 test('"Compare it with another value": the step it makes reads and judges as the engine does', () => {
   const spec = compareSpecOf('TOTAL_AFTER', 'equals', [name('TOTAL_BEFORE'), num('1', '-')]);
-  assert.equal(stepSentence({ action_type: 'assert-compare', value: JSON.stringify(spec) }), 'Check total after is total before − 1');
-  assert.equal(compareSentence(spec), 'total after is total before − 1');
+  assert.equal(stepSentence({ action_type: 'assert-compare', value: JSON.stringify(spec) }), 'Check TOTAL_AFTER is TOTAL_BEFORE − 1');
+  assert.equal(compareSentence(spec), 'TOTAL_AFTER is TOTAL_BEFORE − 1');
   assert.ok(!JSON.stringify(spec).includes('{{TOTAL_BEFORE}} - 1'), 'each value is its own row, never a typed sum');
   // What the engine makes of it, with the run's remembered values filled in.
   const filled = parseCompareSpec(JSON.stringify(spec).replace('{{TOTAL_AFTER}}', '41').replace('{{TOTAL_BEFORE}}', '42'));

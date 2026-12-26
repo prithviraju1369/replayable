@@ -15,6 +15,7 @@ import './safePattern.js';   // patterns written into checks get a time limit in
 import { readPageHealth, parseHealthSpec, healthReadOptions, needsErrors, needsLoad, evaluateHealthRules, healthFailureMessage, healthWarningMessage, HEALTH_LOAD_WAIT_MS } from './pageHealth.js';
 import { readListItems, parseListSpec, listReadOptions, listPageLimit, sameItems, evaluateListRules, listFailureMessage, listSummary, LIST_TIMEOUT_MS, LIST_PAGE_WAIT_MS, LIST_MAX_ITEMS, listIsEach, eachLabel } from './listCheck.js';
 import { resolveSubject } from './networkAssertEvaluator.js';
+import { remembersElementValue, rememberElementValue, othersOf } from './elementValues.js';
 import { withOtherSiteNote } from './otherSite.js';
 // A failure sentence starts with a capital, whatever the check's own name for the thing starts with.
 const sentenceStart = (t) => { const s = String(t == null ? '' : t); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; };
@@ -149,10 +150,12 @@ export async function assertElementHas(page, action) {
   let found = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, state: 'attached', words: wordsOf(action, locatorsOf(action)) });
   const options = factOptionsOf(spec.rules);
   const timeoutMs = checkWaitOf(action, Number.isFinite(Number(spec.timeoutMs)) ? Number(spec.timeoutMs) : ELEMENT_HAS_TIMEOUT_MS);
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
   // How many there are of what code names: counted as the code counts them, shown or not,
   // in a frame or a shadow root as well.
   const byCode = spec.rules.filter(r => r && r.kind === 'count' && r.code);
+  const others = await othersOf(page, action, spec.rules, ASSERT_TIMEOUT_MS);
+  if (others.any) deadline = Date.now() + timeoutMs;
   let results = [];
   for (;;) {
     try {
@@ -162,6 +165,7 @@ export async function assertElementHas(page, action) {
       const facts = await (found.handle || found.locator).evaluate(readElementFacts, options);
       for (const rule of byCode) facts.counts[codeCountKey(rule)] = await countByCode(page, rule.code, action);
       results = evaluateElementRules(spec.rules, facts);
+      if (others.any) results = await Promise.all(results.map(async (r, i) => (await others.judge(spec.rules[i], facts)) || r));
       if (results.every(r => r.passed)) {
         return { selectorUsed: found.selectorUsed, locatorLog: found.locatorLog, visualComparison: { kind: 'element', target: spec.target || null, results } };
       }
@@ -394,8 +398,9 @@ export async function assertList(page, action) {
 // name, and later steps use it as {{NAME}} (testExecutor adds `remembered` to the run's
 // variables). Read again until there is something to remember or the step's time runs out:
 // an order number often arrives a moment after the page.
-export async function handleRemember(page, action) {
+export async function handleRemember(page, action, ctx = {}) {
   const spec = parseRememberSpec(action.value);
+  if (remembersElementValue(spec)) return rememberElementValue(page, action, spec, ctx);
   // How many there are now of what the code names.
   if (spec.from === 'count') {
     const n = action.code?.locator ? await countByCode(page, action.code.locator, action) : null;

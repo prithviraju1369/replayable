@@ -37,7 +37,8 @@ try {
   // 1. from the click's own menu: it has the class
   await p.getByRole('button', { name: 'Actions for step 2' }).click();
   await sleep(350); await shot('1-menu');
-  await p.getByRole('menuitem', { name: 'Check its class or attribute' }).click();
+  await p.getByRole('menuitem', { name: 'Add a check of this element' }).click();
+  await dialog.getByLabel('What should be true of it').selectOption('class');
   await add.click();
   check(await dialog.getByText('Write the class name, such as is-active').count() === 1, 'an empty class name is refused in words');
   await dialog.getByLabel('Class name').fill('btn primary');

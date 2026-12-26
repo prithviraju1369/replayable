@@ -2,6 +2,7 @@
 // as it looked, how the step found its element, the requests made during it, and the
 // result of a design, spacing or network check when the step is one.
 import { requestSentence, answerWords } from '../../lib/stepWords.js';
+import { withUnit } from '../../lib/rememberStep';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from 'react-router';
@@ -73,6 +74,9 @@ function StepRequests({ entries, startedAt, refusedHere, current }: { entries: N
     </ul>
   );
 }
+
+// The unit of a remembered value, from the step that kept it.
+const unitOf = (r: { value?: string | null; visual_comparison?: any }) => { try { return withUnit(JSON.parse(r.value || '{}'), String(r.visual_comparison?.value)); } catch { return { unit: '' } as ReturnType<typeof withUnit>; } };
 
 export function StepDetail({
   result: r, prevSequence, index, count, lastStep, startMs, execution, network, sites, refusedCalls, blocked, sessionId, workerAddress, computer = null, made = null,
@@ -240,7 +244,7 @@ export function StepDetail({
             <p className="text-ink">{String(r.visual_comparison.left?.label || 'The value')}: <span className="font-mono">{String(r.visual_comparison.left?.shown ?? 'not read')}</span></p>
             <ul className="space-y-0.5 text-muted">
               {(Array.isArray(r.visual_comparison.terms) ? r.visual_comparison.terms as { label?: string; sign?: string; shown?: string | null }[] : []).map((t, i) => (
-                <li key={i}>{t.sign === '-' ? '− ' : i ? '+ ' : ''}{t.label}: <span className="font-mono text-ink">{t.shown ?? 'not read'}</span></li>
+                t.label === t.shown && (r.visual_comparison.terms as unknown[]).length === 1 ? null : <li key={i}>{t.sign === '-' ? '− ' : i ? '+ ' : ''}{t.label}: <span className="font-mono text-ink">{t.shown ?? 'not read'}</span></li>
               ))}
             </ul>
             {r.visual_comparison.total != null && Array.isArray(r.visual_comparison.terms) && r.visual_comparison.terms.length > 1 && <p className="text-muted">Together: <span className="font-mono text-ink">{String(r.visual_comparison.total)}</span></p>}
@@ -325,8 +329,11 @@ export function StepDetail({
         {/* "Remember a value": what this run kept, and under which name */}
         {r.visual_comparison?.kind === 'remember' && r.visual_comparison.value != null && (
           <p className="-mt-2 text-sm text-ink break-words" data-testid="remembered-value">
-            Remembered <span className="font-mono text-xs bg-raised border border-line rounded px-1 py-0.5">{String(r.visual_comparison.name || '')}</span> = <span className="font-medium">“{String(r.visual_comparison.value)}”</span>
-            <span className="text-muted"> for the steps after this one.</span>
+            Remembered <span className="font-mono text-xs bg-raised border border-line rounded px-1 py-0.5">{String(r.visual_comparison.name || '')}</span> = <span className="font-medium">“{String(r.visual_comparison.value)}”</span>{unitOf(r).unit}
+            <span className="text-muted"> for the steps after this one.{unitOf(r).more ? ` ${unitOf(r).more}` : ''}</span>
+            {/* A value of several alike: which ones were read, so a wrong one is seen */}
+            {Array.isArray(r.visual_comparison.of) && r.visual_comparison.of.length > 0 && <span className="block mt-0.5 text-xs text-muted" data-testid="read-of-many">Read from {r.visual_comparison.count} like it: {(r.visual_comparison.of as string[]).map(t => `“${t}”`).join(', ')}{Number(r.visual_comparison.count) > r.visual_comparison.of.length ? ', …' : ''}{r.visual_comparison.numbers != null && r.visual_comparison.numbers < r.visual_comparison.count ? `. ${r.visual_comparison.numbers} of them have a number.` : ''}</span>}
+            {r.visual_comparison.changing === true && <span className="block mt-0.5 text-xs text-warning-fg">It was still changing when the wait ended.</span>}
           </p>
         )}
         {/* A network check that kept values of the call it passed on */}

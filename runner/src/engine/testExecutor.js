@@ -49,6 +49,7 @@ import { connectGrid, gridSessionDetails, setGridSessionStatus, notCheckedMessag
 import { browserChannel, localeOptions, siteAllowances, grantAllowances, refusedAllowancesNote } from './browserIdentity.js';
 import { buildNetworkLog } from './networkInspector.js';
 import { scopeForStep, frameChainOf } from './frames.js';
+import { countsTime, watchShown } from './elementValues.js';
 import { onlyIfShownApplies, probeShown, notShownResult } from './onlyIfShown.js';
 import { isTurnedOff, turnedOffResult, withoutTurnedOff } from './turnedOff.js';
 
@@ -510,6 +511,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   // Set at the end when the group's next test goes on from here: the browser then stays open.
   let keepNext = null;
   let contextRef = null;
+  let stopTimeWatch = () => {};
   // Every value ever remembered (a name may be remembered twice), and the parts of the
   // recorded addresses, both for what is shown of where a step ended (pageAddress.js).
   const everRemembered = new Set();
@@ -703,6 +705,9 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     // Whether each `condition` step of this run held (conditions.js), by its key.
     const conditions = {};
     const stepTimeline = [];
+    let timeWatch = null;
+    stopTimeWatch = () => timeWatch?.stop();
+    let stepBefore = null;   // the number of the step done last, a check too
     const stepStarts = [];   // every step, checks included: which step a request belongs to
     capture = networkCapture ? { networkLog, stepStarts, startedAt: Date.now() } : null;
     // Once the site has served a bot-protection block page, every later step would just
@@ -749,6 +754,10 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       let stepResult;
       // A dialog blocks the page, so the answers of the `dialog` steps that follow this
       // step are in place before it runs.
+      // "How many seconds until it is shown", right after this step: watched for from before this one acts.
+      if (timeWatch && timeWatch.sequence !== action.sequence) { timeWatch.stop(); timeWatch = null; }
+      const after = timeWatch ? null : live[live.indexOf(actions[stepIndex]) + 1];
+      if (after && countsTime(after)) timeWatch = watchShown(() => page, Object.keys(remembered).length ? substituteVariables([after], remembered)[0] : after);
       if (action.action_type !== 'dialog') dialogs.arm(dialogLookahead(live, live.indexOf(actions[stepIndex])), { fail: watch.questions });
 
       if (sessionEnded) {
@@ -888,7 +897,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
                 // is found first, and a frame that is not there fails the step with that reason.
                 const { scope, frames } = await scopeForStep(page, action);
                 const out = CONTEXT_AWARE.has(action.action_type)
-                  ? await handler(scope, action, { networkLog, stepTimeline, context, dialogs, tabs: openedPages, pageErrors, downloads, forced, conditions, looks, runId, runStartedAt, mailRun, signal, lookPlace: lookPlace({ engine, grid, headless }), onGrid: !!grid, runHeaders: { headers: ownHeaders, sites: ownSites }, proxy,
+                  ? await handler(scope, action, { networkLog, stepTimeline, stepBefore, timeWatch, context, dialogs, tabs: openedPages, pageErrors, downloads, forced, conditions, looks, runId, runStartedAt, mailRun, signal, lookPlace: lookPlace({ engine, grid, headless }), onGrid: !!grid, runHeaders: { headers: ownHeaders, sites: ownSites }, proxy,
                       // for a step that binds its own values (dbQuery.js): the step as written, and the run's values
                       rawAction: (job.actions || [])[stepIndex], variables: { ...(job.variables || {}), ...remembered } })
                   : await handler(scope, action);
@@ -1004,12 +1013,15 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       stepResult = outcome.result;
       if (outcome.early) { await report.stepResult(runId, stepResult); continue; }
 
+      stepBefore = action.sequence;
       // Record timeline for non-assertion action steps so network assertions can find the right window.
       if (!action.action_type.startsWith('assert-')) {
         stepTimeline.push({
           sequence: action.sequence,
           actionType: action.action_type,
           startTs: startTime,
+          // when it acted: once its element was found (elementValues.js `time`)
+          actedTs: startTime + (Number(stepResult?.locatorLog?.durationMs) || 0),
           endTs: Date.now(),
           noop: stepResult?.noop === true, // navigate that found the page already loaded
         });
@@ -1079,6 +1091,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     }
     throw err;
   } finally {
+    stopTimeWatch();
     if (keepNext && !closing) {
       // Only this test's window closes; the browser waits for the group's next test.
       await Promise.race([Promise.resolve().then(() => contextRef?.close()).catch(() => {}), new Promise(r => setTimeout(r, closeMs))]);

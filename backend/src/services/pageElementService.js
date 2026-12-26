@@ -224,12 +224,37 @@ export async function rename(orgId, id, name) {
 // locator; and the accepted pictures of a "Looks the same" step that looks at something else are forgotten.
 async function writeSteps(db, ids, locators, frameChain) {
   if (!ids.length) return;
+  const { rows: before } = await db.query(`SELECT session_id, frame_chain, ${LOCATOR_COLUMNS.join(', ')} FROM actions WHERE id = ANY($1::uuid[])`, [ids]);
   await db.query(`DELETE FROM step_looks l USING actions a WHERE a.id = ANY($1::uuid[]) AND l.action_id::text = a.id::text AND a.action_type = 'assert-looks-same' AND a.locator_value_1 IS DISTINCT FROM $2`, [ids, locators[0]]);
   await db.query(
     `UPDATE actions SET ${LOCATOR_COLUMNS.map((c, i) => `${c} = $${i + 2}`).join(', ')}, locator_type = $9, frame_chain = $10::jsonb,
             code = CASE WHEN code ? 'locator' THEN (code - 'always') || '{"learned":["edited"]}'::jsonb ELSE code END
       WHERE id = ANY($1::uuid[])`,
     [ids, ...LOCATOR_COLUMNS.map((_, i) => locators[i] ?? null), kindOfSelector(locators[0]), frameChain ? JSON.stringify(frameChain) : null]);
+  await followOthers(db, before, locators, frameChain);
+}
+// A check against one of these elements, or a gap to one (`other`, runner elementValues.js), holds its selectors itself: it
+// finds it the new way too, in every test where no step uses the old ones any more.
+async function followOthers(db, before, locators, frameChain) {
+  const { rows } = await db.query(
+    `SELECT id, session_id, value FROM actions WHERE session_id = ANY($1::uuid[]) AND action_type IN ('assert-element-has', 'assert-any', 'remember') AND value LIKE '%"other"%' FOR NO KEY UPDATE`, [[...new Set(before.map((r) => r.session_id))]]);
+  for (const r of rows) {
+    let value;
+    try { value = JSON.parse(r.value); } catch { continue; }
+    const followed = [];
+    const look = (v) => {
+      if (!v || typeof v !== 'object') return;
+      const o = v.other;
+      if (Array.isArray(o?.locatorValues) && before.some((b) => b.session_id === r.session_id && JSON.stringify(locatorsOf(b)) === JSON.stringify(o.locatorValues) && sameFrame(b.frame_chain, o.frameChain ?? null))) followed.push(o);
+      for (const x of Object.values(v)) look(x);
+    };
+    look(value);
+    if (!followed.length) continue;
+    const { rows: [still] } = await db.query(`SELECT 1 FROM actions WHERE session_id = $1 AND to_jsonb(ARRAY_REMOVE(ARRAY[${LOCATOR_COLUMNS.join(', ')}]::text[], NULL)) = $2::jsonb LIMIT 1`, [r.session_id, JSON.stringify(followed[0].locatorValues)]);
+    if (still) continue;
+    for (const o of followed) { o.locatorValues = [...locators]; o.locatorType = kindOfSelector(locators[0]); delete o.code; if (frameChain) o.frameChain = frameChain; else delete o.frameChain; }
+    await db.query('UPDATE actions SET value = $2 WHERE id = $1', [r.id, JSON.stringify(value)]);
+  }
 }
 
 // Tests among `steps` in which a variable the new selectors name has no value that we can see.

@@ -36,7 +36,8 @@ import { LOCATOR_FIELDS, type LocatorField } from '../lib/selectorVariables';
 import { StepLocators } from '../components/StepLocators';
 import { wrongInStep } from '../lib/selectorVariables';
 import { AddStepDialog } from '../components/AddStepDialog';
-import { elementOfStep, keepsItsWords } from '../lib/classAttributeRules';
+import { sizesAmong } from '../lib/rememberStep';
+import { elementOfStep, keepsItsWords, othersOfTest } from '../lib/classAttributeRules';
 import { SessionLiveIndicator } from '../components/SessionLiveIndicator';
 import { SplitSessionDrawer } from '../components/SplitSessionDrawer';
 import { LineagePanel } from '../components/LineagePanel';
@@ -52,7 +53,7 @@ import { PaddingSidesEditor } from '../components/CheckOptions';
 import { isPaddingCheck } from '../lib/checkOptions';
 import { DesignChecksPanel } from '../components/designChecks/DesignChecksPanel';
 import { designStepLabel } from '../lib/designThings';
-import { Play, Code2, Download, Pencil, Check, X, Shield, Trash2, Plus, Eye, Ruler, Scissors, Database, ArrowRight, ChevronDown, ChevronRight, Globe, Layers, GripVertical, AlertTriangle, Copy, Flag, Sparkles, ArrowUp, ArrowDown, Braces, FileJson, FileSpreadsheet, Settings2, ListOrdered, Monitor, CircleCheck, CircleAlert, CircleX, CircleDashed, Tag, KeyRound, ClipboardPaste, History, CircleDot, ScanEye, MoreHorizontal, Keyboard, TextCursorInput, RotateCcw, RefreshCw, Scale, Bug, Equal, CopyPlus, Undo2 } from 'lucide-react';
+import { Play, Bookmark, ListChecks, Download, Pencil, Check, X, Shield, Trash2, Plus, Eye, Ruler, Scissors, Database, ArrowRight, ChevronDown, ChevronRight, Globe, Layers, GripVertical, AlertTriangle, Copy, Flag, Sparkles, ArrowUp, ArrowDown, Braces, FileJson, FileSpreadsheet, Settings2, ListOrdered, Monitor, CircleCheck, CircleAlert, CircleX, CircleDashed, Tag, KeyRound, ClipboardPaste, History, CircleDot, ScanEye, MoreHorizontal, Keyboard, TextCursorInput, RotateCcw, RefreshCw, Scale, Bug, Equal, CopyPlus, Undo2 } from 'lucide-react';
 import { CopyStepsDrawer } from '../components/CopyStepsDrawer';
 import { TestLinksPanel } from '../components/TestLinksPanel';
 import { ElementHasEditor } from '../components/ElementHasEditor';
@@ -1096,8 +1097,9 @@ export function SessionDetail() {
   const [changingElement, setChangingElement] = useState<{ element: PageElement; actionId: string; startWith?: string[]; paste?: boolean } | null>(null);
   const [showAddStep, setShowAddStep] = useState(false);
   const [addStepAfter, setAddStepAfter] = useState<number | null>(null);
-  // "Check its class or attribute": Add step opened set to a check of what that step finds.
+  // "Add a check of this element" and "Remember a value from this element": Add step opened set to what that step finds.
   const [checkOf, setCheckOf] = useState<string | null>(null);
+  const [keepOf, setKeepOf] = useState<string | null>(null);
   // "Compare it with another value": Add step opened set to a comparison of what that step remembers.
   const [compareFrom, setCompareFrom] = useState<{ names: string[] } | null>(null);
   const [projectEnvironments, setProjectEnvironments] = useState<{ id: string; name: string }[]>([]);
@@ -1694,10 +1696,9 @@ export function SessionDetail() {
   const passedRuns = finishedRuns.filter(countsAsPassed).length;
   const defaultEnvName = projectEnvironments.find(e => e.id === session.default_environment_id)?.name;
 
-  function openAddStep(after: number | null) { setCompareFrom(null); setCheckOf(null); setAddStepAfter(after); setShowAddStep(true); }
-  // "Check its class or attribute": Add step, set to a check of the element that step finds.
-  function openCheckOf(step: Action) { setCompareFrom(null); setCheckOf(step.id); setAddStepAfter(step.sequence); setShowAddStep(true); }
-  function openCompare(after: number, names: string[]) { setCheckOf(null); setCompareFrom({ names }); setAddStepAfter(after); setShowAddStep(true); }
+  // Add step, as it is or set to something: a check of a step's element, a value saved from it, a comparison of what a step remembers.
+  function openAddStep(after: number | null, set: { check?: string; keep?: string; names?: string[] } = {}) { setCompareFrom(set.names ? { names: set.names } : null); setCheckOf(set.check ?? null); setKeepOf(set.keep ?? null); setAddStepAfter(after); setShowAddStep(true); }
+  const openCompare = (after: number, names: string[]) => openAddStep(after, { names });
   const lastSequence = actions.length ? Math.max(...actions.map(a => a.sequence)) : 0;
   // Where "Record steps here" starts: the page of the nearest step at or before the place.
   function startUrlFor(after: number): string | null {
@@ -1764,9 +1765,10 @@ export function SessionDetail() {
           timeZone={sessionVariables.timeZone}
           afterSequence={addStepAfter}
           onConfirm={handleInsertAction}
-          onClose={() => { setShowAddStep(false); setCompareFrom(null); setCheckOf(null); }}
+          onClose={() => { setShowAddStep(false); setCompareFrom(null); setCheckOf(null); setKeepOf(null); }}
           compare={compareFrom}
           checkOf={checkOf}
+          keepOf={keepOf}
           environmentNames={sessionVariables.plainEnvironmentNames}
         />
       )}
@@ -2159,7 +2161,10 @@ export function SessionDetail() {
                                   <MenuItem icon={<Scale />} onClick={() => { close(); handleEitherOr(a.id); }}>{EITHER_MENU_LABEL}</MenuItem>
                                 )}
                                 {!isBlock && elementOfStep(a) && (
-                                  <MenuItem icon={<Code2 />} onClick={() => { close(); openCheckOf(a); }}>Check its class or attribute</MenuItem>
+                                  <>
+                                    <MenuItem icon={<ListChecks />} onClick={() => { close(); openAddStep(a.sequence, { check: a.id }); }}>Add a check of this element</MenuItem>
+                                    <MenuItem icon={<Bookmark />} onClick={() => { close(); openAddStep(a.sequence, { keep: a.id }); }}>Remember a value from this element</MenuItem>
+                                  </>
                                 )}
                                 {comparableNamesOf(a).length > 0 && (
                                   <MenuItem icon={<Equal />} onClick={() => { close(); openCompare(a.sequence, comparableNamesOf(a)); }}>Compare it with another value</MenuItem>
@@ -2304,7 +2309,7 @@ export function SessionDetail() {
                             )}
                             {isElementHas && (
                               <div className="px-4 pb-3 -mt-1">
-                                <ElementHasEditor remembered={rememberedHere} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} variables={[...rememberedHere, ...sessionVariables.environmentNames.filter(n => !rememberedHere.includes(n)), 'TODAY', 'TOMORROW', 'YESTERDAY']} />
+                                <ElementHasEditor others={othersOfTest(actions, a.id)} frame={a.frame_chain} remembered={sizesAmong(functionalActions, rememberedHere)} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} variables={[...rememberedHere, ...sessionVariables.environmentNames.filter(n => !rememberedHere.includes(n)), 'TODAY', 'TOMORROW', 'YESTERDAY']} />
                               </div>
                             )}
                             {a.action_type === 'block-start' && (
@@ -2360,7 +2365,7 @@ export function SessionDetail() {
                             )}
                             {isCompare && (
                               <div className="px-4 pb-3 -mt-1">
-                                <CompareEditor key={a.value || ''} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} />
+                                <CompareEditor key={a.value || ''} remembered={rememberedHere} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} />
                               </div>
                             )}
                             {isLooksSame && (
@@ -2389,7 +2394,7 @@ export function SessionDetail() {
                               const taken = rememberedInTest(functionalActions).filter(r => r.sequence !== a.sequence).map(r => r.name);
                               return (
                                 <div className="px-4 pb-3 -mt-1">
-                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} usedBy={usedBy} taken={taken} />
+                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} usedBy={usedBy} taken={taken} others={othersOfTest(actions, a.id)} frame={a.frame_chain} />
                                 </div>
                               );
                             })()}

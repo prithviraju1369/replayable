@@ -102,15 +102,11 @@ export const COMPARE_IT_OPS: { op: string; label: string }[] = [
 
 /** The "Compare values" step it makes: `left` is the remembered name, the rows what it should be. */
 export const COMPARE_TEXT_OPS: { op: string; label: string }[] = [{ op: 'equals', label: 'is' }, { op: 'notEquals', label: 'is not' }, { op: 'contains', label: 'contains' }];
-/** Is what this step remembers a text for certain? Then the comparison starts as one of texts. */
-export function remembersText(step: StepLike | undefined): boolean {
-  try { const s = JSON.parse(step?.value || '{}'); return step?.action_type === 'remember' && s.from === 'js' && /(^|\.)(title|URL|href|host|hostname|pathname|language|userAgent)$/.test(String(s.js)); } catch { return false; }
-}
 export function compareSpecOf(left: string, op: string, terms: Term[], as: 'number' | 'text' = 'number') {
   const value = (t: Term) => (t.kind === 'name'
-    ? { kind: 'value' as const, label: labelOfName(t.name), value: `{{${t.name}}}`, sign: t.sign }
+    ? { kind: 'value' as const, label: t.name, value: `{{${t.name}}}`, sign: t.sign }
     : { kind: 'value' as const, label: String(t.value).trim(), value: String(t.value).trim(), sign: t.sign });
-  return { left: { kind: 'value' as const, label: labelOfName(left), value: `{{${left}}}` }, op, right: terms.map(value), as };
+  return { left: { kind: 'value' as const, label: left, value: `{{${left}}}` }, op, right: terms.map(value), as };
 }
 
 /** The names a comparison or a condition uses. */

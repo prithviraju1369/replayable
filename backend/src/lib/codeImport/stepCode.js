@@ -4,7 +4,7 @@
 import { locatorProblems, locatorCode, locatorWords } from './format.js';
 import { fingerprint } from './compile.js';
 import { written } from './written.js';
-import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere, checksTag, usesWindowOrPageValue } from '../stepVersions.js';
+import { olderThan, failsWhen, usesValueCondition, remembersStatus, plainMark5, turnedOff, checksThere, checksTag, usesWindowOrPageValue, usesElementValue } from '../stepVersions.js';
 import { placeNames } from '../selectorVariables.js';
 import { rememberedByStep } from '../variables.js';
 
@@ -124,13 +124,16 @@ function pageRuleNever(type, action) {
   return isObject(spec) && spec.what !== 'tag' && (!!spec.part || PAGE_OPS_NEVER.includes(spec.op));
 }
 const isWindowSize = (action) => /"windowSize"/.test(String(action?.value)) && parsed(action.value)?.do === 'windowSize';
+// What the recorder's replay does not read of an element (it knows its text, field, attribute and size).
+const NOT_THERE = new Set(['js', 'property', 'style']);
 export function browserNeeds(action) {
   const type = action?.action_type ?? action?.actionType;
   // The size of the window is the one thing of the browser a run there can set (from recorder
   // 1.0.40: recorderNeeds); cookies, storage, the clock, the location and new tabs it cannot.
   if (type === 'browser' && isWindowSize(action)) return null;
   // The page's own scripts are out of the recorder's reach, to check (assert-browser) and to remember.
-  if (type === 'remember' && parsed(action?.value)?.from === 'js') return 'never';
+  if (type === 'remember' && NOT_THERE.has(parsed(action?.value)?.from)) return 'never';
+  if (usesElementValue(action)) return 'never';
   if (['browser', 'assert-browser', 'assert-any'].includes(type) || action?.code?.how || action?.code?.status != null || action?.code?.seen === true || pageRuleNever(type, action)) return 'never';
   if (usesCode(action) && !(locatorsOf(action).length && action.code.always === true && !JSON.stringify(action.code.locator).includes('{{'))) return action.code.always === true ? 'never' : 'first';
   if (type === 'assert-element-has' || type === 'assert-list') {
@@ -226,6 +229,8 @@ function neverSays(action) {
   const type = action?.action_type ?? action?.actionType;
   if (NEVER_SAYS[type]) return NEVER_SAYS[type];
   if (type === 'remember' && parsed(action?.value)?.from === 'js') return 'remembers a JavaScript value of the page';
+  if (type === 'remember' && !action?.code) return 'saves a kind of value';
+  if (usesElementValue(action)) return 'compares one element with another';
   if (type === 'hover' && (action?.input_type ?? action?.inputType) === 'style-only') return 'points at something that only the page’s style shows';
   if (isObject(action?.code)) return 'is done the way your code does it';
   // A rule a person chose on the test page.

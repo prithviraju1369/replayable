@@ -329,6 +329,19 @@ export function usesWindowOrPageValue(a) {
   return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(usesWindowOrPageValue) : Array.isArray(s?.rules) && s.rules.some(newRule);
 }
 
+// 1.1.58: a value of the ones like an element, yes or no, a gap, a time (runner elementValues.js), and a rule set against
+// another element. 1.1.57 keeps the element's text in place of the value, and compares with nothing.
+export const VALUES_APP = '1.1.58';
+const NEW_VALUES = new Set(['state', 'like', 'gap', 'time']);
+export function usesElementValue(a) {
+  const type = a?.action_type ?? a?.actionType;
+  if (!['assert-element-has', 'assert-any', 'remember'].includes(type)) return false;
+  let s;
+  try { s = typeof a.value === 'string' ? JSON.parse(a.value) : a.value; } catch { return false; }
+  if (type === 'remember') return NEW_VALUES.has(s?.from);
+  return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(usesElementValue) : Array.isArray(s?.rules) && s.rules.some(r => r?.against === 'element');
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -367,6 +380,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (!turnedOff(a) && checksThere(a)) take(THERE_APP);
     if (!turnedOff(a) && checksTag(a)) take(TAG_APP);
     if (!turnedOff(a) && usesWindowOrPageValue(a)) take(WINDOW_APP);
+    if (!turnedOff(a) && usesElementValue(a)) take(VALUES_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

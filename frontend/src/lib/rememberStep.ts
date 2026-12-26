@@ -2,6 +2,8 @@
 // rememberPageValue): from the window or the page, by a name as the browser's console takes it, or from an element.
 import { isPageValueName } from './pageValueName.ts';
 import { isGeneratedName } from './generatedValues.ts';
+import { OTHER_FRAME, sameFrame } from './sizeRule.ts';
+import { NUMBER_PART, type OtherElement, type RememberSpec } from './stepWords.js';
 
 /** The values of the window and the page most tests want: chosen, not typed. '' is any other, by its name. */
 export const PAGE_VALUES: { js: string; label: string; name: string }[] = [
@@ -12,11 +14,53 @@ export const PAGE_VALUES: { js: string; label: string; name: string }[] = [
   { js: 'document.title', label: 'The page’s title', name: 'PAGE_TITLE' },
   { js: '', label: 'Another value of window or document…', name: '' },
 ];
-/** What to keep of an element. */
-export const KEEPS: { value: string; label: string; name: string }[] = [
-  { value: 'text', label: 'The text it shows', name: 'TEXT' }, { value: 'height', label: 'Its height', name: 'HEIGHT' }, { value: 'width', label: 'Its width', name: 'WIDTH' },
-  { value: 'value', label: 'What the field holds', name: 'VALUE' }, { value: 'attribute', label: 'One of its attributes…', name: 'ATTRIBUTE' },
+/** What to keep of an element, in groups, and how the step says it (runner elementFacts.js rememberFrom, elementValues.js). */
+type Saved = Pick<RememberSpec, 'from' | 'size' | 'property' | 'style' | 'state' | 'of' | 'order' | 'attribute'>;
+export interface Keep { value: string; label: string; name: string; group: string; spec: Saved; hint?: string }
+const keepOf = (group: string, rows: [string, string, string, Saved, string?][]): Keep[] => rows.map(([value, label, name, spec, hint]) => ({ value, label, name, group, spec, hint }));
+const LIKE = 'All the ones like it that are shown: the same place in every card or row.';
+export const KEEPS: Keep[] = [
+  ...keepOf('Text', [
+    ['text', 'The text it shows', 'TEXT', { from: 'text' }], ['value', 'What the field holds', 'VALUE', { from: 'value' }],
+    ['link', 'Its link', 'LINK', { from: 'attribute', attribute: 'href' }], ['image', 'Its image address', 'IMAGE', { from: 'attribute', attribute: 'src' }],
+    ['attribute', 'One of its attributes…', 'ATTRIBUTE', { from: 'attribute' }]]),
+  ...keepOf('This one and the ones like it', [
+    ['count', 'How many there are', 'COUNT', { from: 'like', of: 'count' }, LIKE], ['texts', 'All their texts, in the order shown', 'TEXTS', { from: 'like', of: 'texts' }, LIKE],
+    ['textsAny', 'All their texts, whatever the order', 'TEXTS', { from: 'like', of: 'texts', order: 'any' }, 'Kept in alphabetical order, so the same texts in another order compare as the same.'],
+    ['lowest', 'The lowest number', 'LOWEST', { from: 'like', of: 'lowest' }, LIKE], ['highest', 'The highest number', 'HIGHEST', { from: 'like', of: 'highest' }, LIKE], ['total', 'Their numbers added up', 'TOTAL', { from: 'like', of: 'total' }, LIKE]]),
+  ...keepOf('Size and place, in pixels', [
+    ['height', 'Its height', 'HEIGHT', { from: 'size', size: 'height' }], ['width', 'Its width', 'WIDTH', { from: 'size', size: 'width' }],
+    ['content', 'The height of all its content', 'CONTENT_HEIGHT', { from: 'property', property: 'scrollHeight' }, 'With the part that has to be scrolled to. More than its height means that it scrolls.'],
+    ['scrolled', 'How far it is scrolled down', 'SCROLLED', { from: 'property', property: 'scrollTop' }], ['top', 'Its distance from the top of the window', 'TOP', { from: 'size', size: 'y' }], ['left', 'Its distance from the left of the window', 'LEFT', { from: 'size', size: 'x' }],
+    ['gap', 'The gap to another element…', 'GAP', { from: 'gap' }, 'Below 0 when the two overlap.']]),
+  ...keepOf('Yes or no', [
+    ['shown', 'Whether it is shown', 'SHOWN', { from: 'state', state: 'shown' }, 'Keeps yes or no. Not being there is “no”, and the step passes.'], ['ticked', 'Whether it is ticked', 'TICKED', { from: 'state', state: 'ticked' }, 'Keeps yes or no.'],
+    ['enabled', 'Whether it can be clicked', 'ENABLED', { from: 'state', state: 'enabled' }, 'Keeps yes or no.'], ['inView', 'Whether it can be seen without scrolling', 'IN_VIEW', { from: 'state', state: 'inView' }, 'Keeps yes or no.']]),
+  ...keepOf('Look', [
+    ['color', 'Its text colour', 'COLOR', { from: 'style', style: 'color' }], ['background', 'Its background colour', 'BACKGROUND', { from: 'style', style: 'background-color' }], ['fontSize', 'Its text size', 'FONT_SIZE', { from: 'style', style: 'font-size' }],
+    ['style', 'Another style…', 'STYLE', { from: 'style' }]]),
+  ...keepOf('Time', [['time', 'How many seconds until it is shown', 'SECONDS', { from: 'time' }, 'Counted from the last click, typing or page the test opened. Put it right after that step, with no wait between.']]),
 ];
+/** The ones that ask for a name of their own, and what the field is called. */
+export const KEEP_NAMES: Record<string, { label: string; example: string; missing: string }> = {
+  attribute: { label: 'Attribute name', example: 'data-id', missing: 'Write the attribute’s name, such as data-id' },
+  style: { label: 'Style name', example: 'border-radius', missing: 'Write the style’s name, such as border-radius' },
+};
+/** The ones a part can be taken of. */
+export const KEEPS_WITH_PART = new Set(['text', 'value', 'link', 'image', 'attribute', 'texts', 'textsAny', 'lowest', 'highest', 'total', 'other']);
+/** What a choice still needs, or null. */
+export function keepProblem(keep: string, more: { called: string; other?: OtherElement }, frame?: unknown[] | null): string | null {
+  if (KEEP_NAMES[keep] && !more.called.trim()) return KEEP_NAMES[keep].missing;
+  if (keep !== 'gap') return null;
+  return !more.other ? 'Choose the other element.' : sameFrame(frame, more.other.frameChain) ? null : OTHER_FRAME;
+}
+/** Which of them a step keeps; 'other' for what only a step from code asks. */
+export function keptBy(s: RememberSpec): string {
+  if (!s.from || s.from === 'content') return 'text';
+  if (s.from === 'raw') return 'value';
+  const same = (k: Keep) => (Object.keys(k.spec) as (keyof Saved)[]).every(f => k.spec[f] === s[f]) && !(k.value === 'texts' && s.order);
+  return KEEPS.find(k => !KEEP_NAMES[k.value] && same(k))?.value ?? (s.from === 'attribute' || s.from === 'style' ? s.from : 'other');
+}
 export const normalizeName = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^[_0-9]+/, '');
 
 /** A name no other step has: WINDOW_HEIGHT, then WINDOW_HEIGHT_2. */
@@ -39,6 +83,39 @@ export function pageValueProblem(js: string): string | null {
   return v.includes('[*]') ? 'Write which entry, such as dataLayer[0].event: one value is remembered.' : v.includes('{{') || !isPageValueName(v) ? 'Write only the name of the value, such as window.innerHeight or digitalData.page.name: no brackets ( ), no = and no spaces.' : null;
 }
 /** The step's value for what an element keeps. */
-export function elementSpec(name: string, keep: string, attribute: string, target: string) {
-  return { name, ...(keep === 'height' || keep === 'width' ? { from: 'size' as const, size: keep as 'height' | 'width' } : keep === 'attribute' ? { from: 'attribute' as const, attribute: attribute.trim() } : { from: keep as 'text' | 'value' }), target };
+export function elementSpec(name: string, keep: string, called: string, target: string, more: Partial<RememberSpec> = {}): RememberSpec {
+  const spec = KEEPS.find(k => k.value === keep)?.spec ?? { from: 'text' as const };
+  return { name, ...spec, ...(keep === 'attribute' ? { attribute: called.trim() } : keep === 'style' ? { style: called.trim().toLowerCase() } : {}), ...more, target };
+}
+
+/** What kind of value a step keeps, to offer it only where it fits: pixels, a number, yes or no, a text, or not known before a run. */
+export function keptKind(step: { action_type?: string | null; value?: string | null } | undefined): 'pixels' | 'number' | 'yesno' | 'text' | 'unknown' {
+  let s: RememberSpec;
+  try { s = JSON.parse(step?.value || '{}'); } catch { return 'unknown'; }
+  if (step?.action_type !== 'remember') return 'unknown';
+  if (s.from === 'state') return 'yesno';
+  if (s.from === 'size' || s.from === 'gap' || (s.from === 'property' && /^(scroll|client|offset)(Height|Width|Top|Left)$/.test(s.property || ''))) return 'pixels';
+  if (s.from === 'time' || s.from === 'count' || (s.from === 'like' && s.of !== 'texts')) return 'number';
+  if (s.from === 'js') return /(^|\.)(title|URL|href|host|hostname|pathname|language|userAgent)$/.test(s.js || '') ? 'text' : /(Height|Width|scrollX|scrollY)$/.test(s.js || '') ? 'pixels' : 'unknown';
+  if (s.from === 'like' || s.from === 'style' || (s.from === 'attribute' && /^(href|src)$/.test(s.attribute || ''))) return s.from === 'style' && s.pattern ? 'unknown' : 'text';
+  return s.pattern === NUMBER_PART ? 'number' : 'unknown';
+}
+/** The remembered names a size can be set against: not a price, a time, a yes or no. */
+export const sizesAmong = (steps: { action_type?: string | null; value?: string | null }[], names: string[]) => names.filter(n => {
+  const step = steps.find(s => { try { return s.action_type === 'remember' && JSON.parse(s.value || '{}').name === n; } catch { return false; } });
+  return !step || ['pixels', 'unknown'].includes(keptKind(step));
+});
+/** The name offered when what is kept changes: HEIGHT becomes GAP, CARD_HEIGHT becomes CARD_GAP. Null when the name says nothing of what it kept. */
+export function renamedFor(name: string, was: string, now: string, taken: string[]): string | null {
+  const from = KEEPS.find(k => k.value === was)?.name, to = KEEPS.find(k => k.value === now)?.name;
+  const stem = from && to && from !== to ? name.match(new RegExp(`^(.*?_)?${from}(_\\d+)?$`)) : null;
+  return stem ? freeName(`${stem[1] || ''}${to}`, taken.filter(t => t !== name)) : null;
+}
+/** A remembered value as a run shows it: “336” and its unit, and what a gap below 0 means. */
+export function withUnit(spec: RememberSpec, value: string): { unit: string; more?: string } {
+  const n = Number(value);
+  if (!Number.isFinite(n) || spec.pattern) return { unit: '' };
+  if (spec.from === 'time') return { unit: value === '1' ? ' second' : ' seconds' };
+  if (spec.from === 'gap' && n < 0) return { unit: ' pixels', more: `The two overlap by ${String(-n)} pixels.` };
+  return { unit: keptKind({ action_type: 'remember', value: JSON.stringify(spec) }) === 'pixels' && spec.from !== 'js' ? ' pixels' : '' };
 }

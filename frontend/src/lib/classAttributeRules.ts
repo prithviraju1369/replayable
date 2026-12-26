@@ -84,7 +84,7 @@ export function elementOfStep(step: StepRow): { target: string; locatorType: str
   const c = step.code && typeof step.code === 'object' ? step.code as Record<string, unknown> : null;
   if (!locatorValues.length && !c?.locator) return null;
   let target = '';
-  if (step.action_type === 'assert-element-has') { try { target = String(JSON.parse(step.value || '{}').target || ''); } catch { target = ''; } }
+  if (['assert-element-has', 'remember', 'assert-accessible', 'assert-looks-same'].includes(step.action_type)) { try { target = String(JSON.parse(step.value || '{}').target || ''); } catch { target = ''; } }
   if (!target) target = capturedName(step) || '';
   if (!target) { const name = plainTarget(step); target = name ? `“${name}”` : `the element of step ${step.sequence}`; }
   return {
@@ -110,6 +110,14 @@ export function elementsOfTest(steps: StepRow[]): { id: string; label: string }[
   return out;
 }
 
+/** The elements of a test to compare another one with, by the step that finds each (`not`: the step of the one compared). */
+export function othersOfTest(steps: StepRow[], not?: string | null) {
+  const own = steps.find(s => s.id === not), at = own ? elementOfStep(own) : null, first = JSON.stringify(at?.locatorValues[0] ?? at?.code);
+  return {
+    choices: elementsOfTest(steps).filter(k => { const el = elementOfStep(steps.find(s => s.id === k.id)!); return !at || JSON.stringify(el?.locatorValues[0] ?? el?.code) !== first; }),
+    find: (id: string) => { const s = steps.find(x => x.id === id); return s ? elementOfStep(s) : null; },
+  };
+}
 /** Whether a step says a name of its own for its element (kept when it was recorded), so that changing the
  *  selector alone would leave the old name standing (backend lib/pageElements.js saidOf). */
 export function keepsItsWords(step: StepRow): boolean {

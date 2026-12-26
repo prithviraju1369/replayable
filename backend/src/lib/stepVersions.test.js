@@ -240,3 +240,24 @@ test('a size against the window, "fits wholly inside the window" and the new way
   assert.equal(browserNeeds(size), null);
   assert.equal(recorderNeeds(size), RECORDER_11);
 });
+
+test('a value of several, yes or no, a gap, a time and a rule set against another element need 1.1.58', async () => {
+  const { VALUES_APP } = await import('./stepVersions.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const { browserNeeds, browserRefusal } = await import('./codeImport/stepCode.js');
+  const at = { locator_value_1: '#a' }, other = { target: 'b', locatorType: 'css', locatorValues: ['#b'] };
+  const has = (rule) => ({ action_type: 'assert-element-has', ...at, value: JSON.stringify({ rules: [rule] }) });
+  const keep = (spec) => ({ action_type: 'remember', ...at, value: JSON.stringify({ name: 'V', ...spec }) });
+  const good = [has({ kind: 'size', name: 'height', op: 'lt', against: 'element', other }), has({ kind: 'text', op: 'equals', against: 'element', other }), keep({ from: 'state', state: 'shown' }), keep({ from: 'like', of: 'lowest' }), keep({ from: 'gap', other }), keep({ from: 'time' })];
+  for (const a of good) {
+    assert.equal(neededApp([a]), VALUES_APP, a.value);
+    assert.equal(problemOfStep(a), null, a.value);
+    assert.equal(browserNeeds(a), 'never', a.value);
+    assert.match(browserRefusal([a]).message, /compares one element|saves a kind of value/);
+  }
+  assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [good[0], good[1]] }) }]), VALUES_APP);
+  assert.equal(browserNeeds(keep({ from: 'style', style: 'color' })), 'never');
+  assert.equal(neededApp([{ ...good[0], turned_off: true }]) === VALUES_APP, false);
+  for (const bad of [has({ kind: 'size', name: 'height', op: 'lt', against: 'element' }), has({ kind: 'class', name: 'x', against: 'element', other }), keep({ from: 'gap' }), keep({ from: 'gap', other: { locatorValues: [] } })]) assert.match(problemOfStep(bad), /which other element/);
+  for (const bad of [keep({ from: 'like' }), keep({ from: 'state', state: 'big' })]) assert.match(problemOfStep(bad), /what of the element/);
+});

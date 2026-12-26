@@ -334,3 +334,20 @@ test('people moving steps while everything is linked and changed: nobody gets an
   await el.linkSteps(w.org);
   assert.equal((await query('SELECT count(*)::int AS n FROM actions WHERE session_id = ANY($1) AND element_id IS NULL', [tests.map((t) => t.id)])).rows[0].n, 0);
 });
+
+test('a check against another element, and a gap to one, find it the new way when its selectors change', async () => {
+  const w = await workspace(), p = await w.project('P'), other = (l) => ({ target: 'the pop-up', locatorType: 'css', locatorValues: l });
+  const steps = [{ l: ['#pop', '.pop'] }, { type: 'assert-element-has', l: ['#list'], value: JSON.stringify({ rules: [{ kind: 'size', name: 'height', op: 'lt', against: 'element', other: other(['#pop', '.pop']) }] }) },
+    { type: 'remember', l: ['#list'], value: JSON.stringify({ name: 'GAP', from: 'gap', other: other(['#else']) }) }];
+  const a = await w.testOf(p, 'A', steps), b = await w.testOf(p, 'B', [...steps, steps[0]]);
+  const held = async (id) => { const v = JSON.parse((await query('SELECT value FROM actions WHERE id = $1', [id])).rows[0].value); return (v.other || v.rules[0].other).locatorValues; };
+  const pop = (await el.list(w.org)).find((e) => e.locators[0] === '#pop');
+  // One of B's two steps alone: its other step still finds the pop-up the old way, and so does the check.
+  await el.change(w.org, pop.id, { locators: ['#only'], scope: 'step', actionId: b.steps[3] });
+  assert.deepEqual(await held(b.steps[1]), ['#pop', '.pop']);
+  const out = await el.change(w.org, pop.id, { locators: ["//div[@id='deals']"] });
+  assert.deepEqual([await held(a.steps[1]), await held(b.steps[1])], [["//div[@id='deals']"], ["//div[@id='deals']"]]);
+  assert.deepEqual(await held(a.steps[2]), ['#else'], 'another element is left alone');
+  await el.restore(w.org, pop.id, out.before, { version: out.element.version });
+  assert.deepEqual(await held(a.steps[1]), ['#pop', '.pop'], 'undone with the change');
+});

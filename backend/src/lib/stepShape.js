@@ -48,8 +48,12 @@ const tagProblem = (s) => (!/^[a-z][a-z0-9-]{0,60}$/i.test(String(s.tag || '')) 
 const PAGE_VALUE = /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.(?:[\p{L}_$][\p{L}\p{N}_$]*|\d+)|\[(?:\d+|"[^"\\]*"|'[^'\\]*')\])*$/u;
 const isPageValue = (v) => typeof v === 'string' && v.trim().length <= 300 && PAGE_VALUE.test(v.trim());
 const SIZES = new Set(['width', 'height', 'x', 'y']);
+// The other element of a step (runner elementValues.js otherAction): found by its own locators, or as code wrote it.
+const hasOther = (o) => (Array.isArray(o?.locatorValues) && o.locatorValues.some(filled)) || !!o?.code?.locator;
+const VALUE_PARTS = { state: ['state', new Set(['shown', 'ticked', 'enabled', 'inView'])], like: ['of', new Set(['count', 'texts', 'lowest', 'highest', 'total'])] };
+const valueProblem = (s) => (VALUE_PARTS[s.from] && !VALUE_PARTS[s.from][1].has(s[VALUE_PARTS[s.from][0]]) ? 'it does not say what of the element to remember' : s.from === 'gap' && !hasOther(s.other) ? 'it does not say which other element the gap is to' : null);
 const SPEC_RULES = {
-  'assert-element-has': (_a, s) => (Array.isArray(s?.rules) && s.rules.length > 1 && s.rules.some(r => r?.kind === 'state' && r.name === 'absent') ? 'a check that something is not on the page at all cannot check anything else about it' : !Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : null),
+  'assert-element-has': (_a, s) => (Array.isArray(s?.rules) && s.rules.length > 1 && s.rules.some(r => r?.kind === 'state' && r.name === 'absent') ? 'a check that something is not on the page at all cannot check anything else about it' : !Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : s.rules.some(r => r.against === 'element' && (!['size', 'text'].includes(r.kind) || !hasOther(r.other))) ? 'it does not say which other element to compare with' : null),
   'assert-list': (_a, s) => (Array.isArray(s?.rules) && s.rules.some(r => !KNOWN_LIST_RULES.has(r?.kind)) ? 'it has a rule this version does not know'
     : Array.isArray(s?.each) && s.each.length ? null : !filled(s?.items?.selector) && !s?.items?.code ? 'it does not say which items to look at' : null),
   'assert-page': (_a, s) => (s?.what === 'tag' ? tagProblem(s) : !['address', 'title', 'text'].includes(s?.what) || !(PAGE_OPS.has(s?.op) || ((s?.op === 'present' || s?.op === 'absent') && s.what === 'text')) || (!filled(s?.value) && !/mpty$/.test(s?.op)) ? 'it does not say what the page\'s address or title should be' : null),
@@ -57,7 +61,7 @@ const SPEC_RULES = {
   'assert-compare': (_a, s) => (!s?.left || !Array.isArray(s?.right) || !s.right.length ? 'it does not say which values to compare' : null),
   'assert-network-request': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),
   'assert-network-not-called': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),
-  'remember': (_a, s) => (!/^[A-Z][A-Z0-9_]*$/.test(String(s?.name || '')) ? 'it does not say under which name to remember the value' : s.from === 'js' && !isPageValue(s.js) ? 'it does not say which JavaScript value of the page to remember' : s.from === 'size' && !SIZES.has(s.size) ? 'it does not say which size to remember' : null),
+  'remember': (_a, s) => (!/^[A-Z][A-Z0-9_]*$/.test(String(s?.name || '')) ? 'it does not say under which name to remember the value' : s.from === 'js' && !isPageValue(s.js) ? 'it does not say which JavaScript value of the page to remember' : s.from === 'size' && !SIZES.has(s.size) ? 'it does not say which size to remember' : valueProblem(s)),
   'api-call': (_a, s) => (!filled(s?.url) ? 'it has no address to call' : null),
   'force-response': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which requests to answer' : null),
   'db-query': (_a, s) => (!filled(s?.query) || !filled(s?.connection) ? 'it has no query, or does not say which database to ask' : null),
