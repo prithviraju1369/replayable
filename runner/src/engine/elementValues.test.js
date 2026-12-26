@@ -5,7 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ofMany, otherAction } from './elementValues.js';
+import { ofMany, otherAction, patternClock, LIKE_READ, PATTERNS_MS } from './elementValues.js';
+import { withPatternBudget } from './safePattern.js';
 
 const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'element-values-'));
 process.env.SCREENSHOTS_DIR = shots;
@@ -79,6 +80,20 @@ test('too much is not cut, and a pattern takes the number of each', () => {
   assert.match(ofMany(like('texts'), Array(501).fill('x')).reason, /too much/);
   assert.equal(ofMany(like('lowest', { pattern: '\\$(\\d+)' }), ['2 nights $90', '3 nights $80']).value, '80');
 });
+test('a pattern has one time limit for the whole list, over every reading; too long a list is refused, but counted', () => withPatternBudget(() => {
+  // Slow, but each use may be under its own limit: together they would hold up a shared runner for a long time.
+  const spec = like('texts', { pattern: '^(a|a)*$' }), texts = Array.from({ length: 400 }, (_, i) => 'a'.repeat(19) + 'b' + i), clock = patternClock();
+  let at = performance.now();
+  assert.match(ofMany(spec, texts, clock).reason, /took too long/);
+  assert.ok(performance.now() - at < PATTERNS_MS + 1500, String(performance.now() - at));
+  at = performance.now();
+  for (let i = 0; i < 20; i++) assert.match(ofMany(spec, texts, clock).reason, /took too long/);
+  assert.ok(performance.now() - at < 500, 'read again: no more time is given');
+  const many = Array(LIKE_READ + 1).fill('$5');
+  assert.match(ofMany(like('lowest'), many).reason, /too many to read/);
+  assert.equal(ofMany(like('count'), many).value, String(LIKE_READ + 1));
+  assert.equal(ofMany(like('lowest', { pattern: '\\$(\\d+)' }), Array.from({ length: LIKE_READ }, (_, i) => `$${i + 7}`)).value, '7', 'an honest pattern has time enough');
+}));
 test('an element drawn anew while it is read is read anew: how many, and the other element of a rule', async () => {
   const draw = (ms, js) => ({ action_type: 'navigate', url: `${base}/?${encodeURIComponent(`setTimeout(()=>{${js}},${ms})`)}` });
   const out = await run(draw(900, "const g=document.querySelector('.grid');g.outerHTML='<div class=grid>'+extra+extra+extra+extra+'</div>'"), keep('.grid .card:first-child h3', like('count')),

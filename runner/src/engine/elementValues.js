@@ -17,6 +17,27 @@ import { parseNumber, addNumbers, showNumber, execPattern, clipText } from './va
 
 const POLL_MS = 200, STILL_MS = 1000, SHOWN_MS = 5000, LIST_MS = 10000, TIME_MS = 30000, LONGEST_MS = 120000;
 export const LIKE_MAX = 500, LIKE_CHARS = 8000;
+// How long a list is, the page decides: no more than this many texts are read, and a pattern gets this long for all of
+// them together, over every reading of the step. Each use alone has a limit, but thousands of uses just under it would
+// hold up the other runs of a shared runner.
+export const LIKE_READ = 5000, PATTERNS_MS = 1000;
+export const patternClock = () => ({ ms: 0, tried: new Map() });
+function patternOver(pattern, texts, clock) {
+  const out = [];
+  for (const t of texts) {
+    let r = clock.tried.get(t);
+    if (!r) {
+      if (clock.ms >= PATTERNS_MS) return { bad: 'took too long to run on all of them' };
+      const from = performance.now();
+      r = execPattern(pattern, t);
+      clock.ms += performance.now() - from;
+      if (!r.ok) return { bad: r.reason };
+      clock.tried.set(t, r);
+    }
+    out.push(r);
+  }
+  return { out };
+}
 const KINDS = new Set(['state', 'like', 'gap', 'time']);
 export const remembersElementValue = (spec) => !!spec && KINDS.has(spec.from);
 
@@ -29,7 +50,9 @@ const said = (t) => (String(t).length <= 80 ? String(t) : `a text of ${String(t)
 // What each shows: only what a person can see, never a password. Runs in the page.
 function readsOf(all) {
   const shown = (e) => { const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return cs.visibility !== 'hidden' && cs.display !== 'none' && r.width > 0 && r.height > 0; };
-  return all.filter(shown).map(e => {
+  // 5000 is LIKE_READ: past it only how many there are is said.
+  return all.filter(shown).map((e, i) => {
+    if (i >= 5000) return '';
     const secret = e.tagName === 'INPUT' && String(e.type).toLowerCase() === 'password';
     const field = !secret && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName);
     return String(secret ? '' : field ? (e.tagName === 'SELECT' ? (e.selectedOptions[0] || {}).text || '' : e.value) : e.innerText || e.getAttribute('aria-label') || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
@@ -39,14 +62,15 @@ function readsOf(all) {
 const ALIKE = new Function(`return ${alikeReads}`)();
 
 /** What a list of texts comes to: { ok, value } or { ok: false, reason }. */
-export function ofMany(spec, reads) {
+export function ofMany(spec, reads, clock = patternClock()) {
   if (spec.of === 'count') return { ok: true, value: String(reads.length) };
   if (!reads.length) return { ok: false, reason: 'none of them is shown' };
+  if (reads.length > LIKE_READ) return { ok: false, reason: `there are too many to read (${reads.length} of them)` };
   let texts = reads.filter(t => t !== '');
   if (spec.pattern) {
-    const ran = texts.map(t => execPattern(spec.pattern, t)), bad = ran.find(r => !r.ok);
-    if (bad) return { ok: false, reason: `the pattern “${clipText(spec.pattern, 60)}” ${bad.reason}` };
-    texts = ran.filter(r => r.match).map(r => (r.match[1] != null ? r.match[1] : r.match[0]).trim()).filter(Boolean);
+    const { out, bad } = patternOver(spec.pattern, texts, clock);
+    if (bad) return { ok: false, reason: `the pattern “${clipText(spec.pattern, 60)}” ${bad}` };
+    texts = out.filter(r => r.match).map(r => (r.match[1] != null ? r.match[1] : r.match[0]).trim()).filter(Boolean);
   }
   if (!texts.length) return { ok: false, reason: spec.pattern ? `the pattern ${clipText(spec.pattern, 60)} was found in none of them` : 'they show no text' };
   if (spec.of === 'texts') {
@@ -212,6 +236,7 @@ export async function rememberElementValue(page, action, spec, { stepTimeline = 
   // `like`: read until it has stayed the same for a moment, since a list fills bit by bit.
   const until = startedAt + waitOf(spec, LIST_MS), all = spec.which === 'locator' && !usesCode(action);
   const it = all ? null : live(() => findElement(page, action, { timeoutMs: Math.max(1000, until - Date.now()) }));
+  const clock = patternClock();
   let reads = null, since = Date.now(), last = null, why = 'they could not be read';
   for (;;) {
     let now = null;
@@ -221,7 +246,7 @@ export async function rememberElementValue(page, action, spec, { stepTimeline = 
     }
     if (now?.unclear) { reads = null; why = 'the ones like it are built in different ways, so they cannot be told apart. Add the step again and find them by a CSS locator that fits all of them, such as .price'; }
     if (now) { const s = JSON.stringify(now); if (s !== last) { last = s; since = Date.now(); } if (now.items) reads = now.items; }
-    const still = last != null && Date.now() - since >= STILL_MS, over = Date.now() >= until, got = reads && ofMany(spec, reads);
+    const still = last != null && Date.now() - since >= STILL_MS, over = Date.now() >= until, got = reads && ofMany(spec, reads, clock);
     if (got?.ok && (over || (still && reads.length > 0))) return done(got.value, all ? {} : await it.found(), { count: reads.length, ...(got.numbers != null ? { numbers: got.numbers } : {}), of: reads.slice(0, 10).map(said), ...(still ? {} : { changing: true }) });
     if (over) throw fail(got?.reason || why, all ? {} : { locatorLog: (await it.found()).locatorLog });
     await pause();

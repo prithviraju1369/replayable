@@ -154,8 +154,8 @@ export function shareableReason(raw, otherwise = 'It did not run to its end. The
 // Checks of words the page shows to everybody: what was found may be said to the person who
 // reads the text before it goes anywhere (a bug), never in a file that is sent as it is.
 const SHOWN = new Set(['assert-text-visible', 'assert-text-not-visible', 'assert-element-visible', 'assert-element-not-visible', 'assert-list', 'assert-page', 'assert-element-has', 'assert-accessible', 'visual-check', 'spacing-check', 'assert-looks-same', 'click', 'dblclick', 'rightclick', 'hover', 'check', 'navigate', 'wait-for-url', 'assert-url-contains', 'download']);
-/** May what this step found and expected be said at all? Not where a value was filled in, typed or kept, and not what a field holds. */
+/** May what this step found and expected be said at all? Not where a value was filled in, typed or kept, and not what a field holds (a text set against another element: either may be a field). */
 export function mayTell(r) {
   if (!SHOWN.has(r?.action_type) || /\{\{/.test(String(r?.value ?? ''))) return false;
-  return r.action_type !== 'assert-element-has' || !(Array.isArray(spec(r.value).rules) && spec(r.value).rules.some(x => x && !['text', 'count', 'state', 'class', 'style', 'size'].includes(x.kind)));
+  return r.action_type !== 'assert-element-has' || !(Array.isArray(spec(r.value).rules) && spec(r.value).rules.some(x => x && (!['text', 'count', 'state', 'class', 'style', 'size'].includes(x.kind) || (x.kind === 'text' && x.against === 'element'))));
 }

@@ -126,6 +126,9 @@ test('why a step failed is one of our own sentences; a step about what is privat
   assert.equal(shareableStep({ action_type: 'navigate', url: 'https://x.com/a?t=1' }), 'Go to https://x.com/a …'); assert.equal(shareableStep({ action_type: 'constructor' }), 'constructor'); assert.equal(shareableStep({ action_type: '<b>' }), 'Step');
   const has = (kind) => ({ action_type: 'assert-element-has', value: JSON.stringify({ rules: [{ kind, value: 'x' }] }) });
   assert.deepEqual([mayTell(has('text')), mayTell(has('value')), mayTell(has('property')), mayTell({ action_type: 'assert-text-visible', value: 'a {{X}}' }), mayTell({ action_type: 'assert-cookie' }), mayTell({ action_type: 'fill', value: 'x' }), mayTell({ action_type: 'assert-text-visible', value: 'Paid' })], [true, false, false, false, false, false, true]);
+  // A text set against another element: that one may be a field, whose content is quoted when the two differ.
+  const against = (kind) => ({ action_type: 'assert-element-has', value: JSON.stringify({ rules: [{ kind, op: 'equals', against: 'element', other: { target: 'Name' } }] }), error_message: '“Guest” text should be the text of Name, but it reads “a”, Name holds “LEAK”' });
+  assert.deepEqual([mayTell(against('text')), mayTell(against('size'))], [false, true]); assert.doesNotMatch(shareableError(against('text')), /LEAK/);
 });
 test('why a run ended is one of our own sentences, and the one that is true', () => {
   const other = 'It did not run to its end. The run says why.';
