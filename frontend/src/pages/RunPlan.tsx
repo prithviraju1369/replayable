@@ -12,12 +12,12 @@ import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus
 import { Page, PageHeader, usePageTitle, Button, IconButton, Field, Input, Select, Callout, Badge, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
-import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, addPlanEnvironment, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type OwnRow, fetchDatasetRows, type DeviceProfile, type LocalEngine , apiFetch } from '../lib/api';
+import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, addPlanEnvironment, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type OwnRow, fetchDatasetRows, type DeviceProfile, type LocalEngine, type GridBrowser , apiFetch } from '../lib/api';
 import { EntryEditor } from '../components/TestDataList';
 import { CopyButton, Prompt } from '../components/fromCode/parts';
 import { shellWord } from '../lib/shellWord';
 import { isGroup, planIsEmpty, usePlanStarter, follows, planTests, planPath, tabName } from '../components/RunPlans';
-import { engineName, engineNames, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
+import { engineName, engineNames, browserWords, GRID_NAMES, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
 import { useJira } from '../lib/jira';
 import { DateTime } from '../ui/format';
@@ -276,7 +276,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
             When this plan runs, <strong className="font-semibold">{groups > 0 && `${groups} ${groups === 1 ? 'group' : 'groups'}`}{groups > 0 && alone > 0 && ' and '}{alone > 0 && `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`}</strong> {starts === 1 ? 'starts, in its own browser.' : 'start at the same time, each in its own browser.'}
             {groups > 0 && ' A group runs its tests one after another in the same browser.'}
             {withRows && ' What has a dataset runs once for each of its rows.'}
-            {(plan.engines?.length || 0) > 1 && ` All of it runs once in each of ${engineNames(plan.engines!)}.`}
+            {(plan.engines?.length || 0) > 1 ? ` All of it runs once in each of ${engineNames(plan.engines!)}.` : plan.engines?.length === 1 && plan.engines[0] !== 'chromium' && ` All of it runs in ${engineName(plan.engines[0])}.`}
             {inAll > 1 && <> That is {units.every(u => u.known) ? '' : 'at least '}<strong className="font-semibold">{inAll} {inAll === 1 ? 'test run' : 'test runs'}</strong> in all.</>}
           </>}
         </p>
@@ -384,18 +384,25 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
 function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; environments: Environment[]; save: (c: SavedBatchInput) => Promise<boolean>; onRead: (p: SavedBatch) => void }) {
   const [devices, setDevices] = useState<DeviceProfile[]>([]);
   const [engines, setEngines] = useState<LocalEngine[]>([]);
+  // The browsers of the workspace's own BrowserStack account, the same list as in the "Run test" window.
+  const [grid, setGrid] = useState<GridBrowser[]>([]);
+  const [connected, setConnected] = useState(false);
   const jira = useJira();
   const [reading, setReading] = useState(false);
   useEffect(() => {
     fetchDevices().then(d => setDevices(d.devices)).catch(() => {});
-    fetchGridBrowsers().then(d => { setEngines(d.engines || []); }).catch(() => {});
+    fetchGridBrowsers().then(d => { setEngines(d.engines || []); setGrid(d.browsers || []); setConnected(!!d.configured); }).catch(() => {});
   }, []);
   const picked = plan.engines?.length ? plan.engines : ['chromium'];
-  const other = picked.some(e => e !== 'chromium');
+  const extra = picked.some(e => e === 'firefox' || e === 'webkit');
+  const remote = picked.filter(e => GRID_NAMES[e]);
+  // A phone's or tablet's screen needs Chrome's engine, which Edge has too.
+  const chromes = (id: string) => id === 'chromium' || grid.find(b => b.id === id)?.engine === 'chromium';
+  const other = picked.some(e => !chromes(e));
   const phone = !!devices.find(d => d.id === plan.device)?.playwright;
   function toggleEngine(id: string) {
-    const next = picked.includes(id) ? picked.filter(x => x !== id) : engines.map(e => e.id as string).filter(e => e === id || picked.includes(e));
-    if (!next.length) return; // at least one browser
+    const next = picked.includes(id) ? picked.filter(x => x !== id) : [...engines, ...grid].map(e => e.id as string).filter(e => e === id || picked.includes(e));
+    if (!next.length) { toast('At least one browser stays ticked. Tick another one first.'); return; }
     save({ engines: next.length === 1 && next[0] === 'chromium' ? null : next });
   }
   async function readAgain() {
@@ -442,9 +449,35 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
               );
             })}
           </div>
-          {phone && !other ? <p className="text-xs text-muted mt-1.5">Phones and tablets run in Chrome only. Choose a desktop screen size to add Firefox or Safari.</p>
-            : other && <p className="text-xs text-muted mt-1.5">A group runs once in each browser, in a browser window of its own. Firefox and Safari run on a computer of yours that is online and has them (desktop app: Where tests run, then Browsers on this computer), otherwise in the cloud. Checks on what the page sent and received are made in Chrome only.</p>}
-          {other && <p className="text-[11px] text-subtle mt-1" data-testid="engine-small-print">{ENGINE_SMALL_PRINT}</p>}
+          {phone && !other ? <p className="text-xs text-muted mt-1.5">Phones and tablets run in Chrome{connected || remote.length > 0 ? ' and Edge' : ''} only. Choose a desktop screen size to add Firefox or Safari.</p>
+            : extra && <p className="text-xs text-muted mt-1.5">Firefox and Safari run on a computer of yours that is online and has them (desktop app: Where tests run, then Browsers on this computer), otherwise in the cloud.</p>}
+          {extra && <p className="text-[11px] text-subtle mt-1" data-testid="engine-small-print">{ENGINE_SMALL_PRINT}</p>}
+          {grid.length > 0 && (
+            <div className="mt-3" data-testid="run-plan-grid">
+              <span className="block text-xs font-medium text-muted mb-1">More browsers, on real computers (BrowserStack)</span>
+              {(connected || remote.length > 0) && (
+                <div className="flex flex-wrap gap-1.5 mb-1.5">
+                  {grid.filter(b => connected || picked.includes(b.id)).map(b => {
+                    const locked = !picked.includes(b.id) && phone && !chromes(b.id);
+                    return (
+                      <label key={b.id} className={chip(picked.includes(b.id), locked)}>
+                        <input type="checkbox" disabled={locked} checked={picked.includes(b.id)} onChange={() => toggleEngine(b.id)} /> <span>{browserWords(b.label)} <span className="text-muted">· {b.os} {b.osVersion}</span></span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {!connected
+                ? remote.length > 0
+                  ? <p className="text-xs text-danger-fg" data-testid="run-plan-grid-missing">This plan cannot start: no BrowserStack account is connected. Connect it in <Link to="/settings#browserstack" className="underline">Settings</Link>, or untick {remote.length === 1 ? 'this browser' : 'these browsers'}.</p>
+                  : <p className="text-xs text-muted">To add real Edge on Windows and other browsers, connect your BrowserStack account in <Link to="/settings#browserstack" className="underline">Settings</Link>.</p>
+                : remote.length > 0
+                  ? <p className="text-xs text-muted">These run on your BrowserStack account and BrowserStack bills them. Only as many run at once as your BrowserStack plan allows; the others wait their turn. They cannot open a site on your own network.</p>
+                  : <p className="text-xs text-muted">Tick one to run this plan on your own BrowserStack account too.</p>}
+            </div>
+          )}
+          {picked.length > 1 && <p className="text-xs text-muted mt-2">A group runs once in each browser, from its first test to its last.</p>}
+          {picked.some(e => !chromes(e)) && <p className="text-xs text-muted mt-1">Checks on what the page sent and received are made in Chrome and Edge only; in Firefox and Safari they are reported as not checked.</p>}
         </div>
       )}
       <label className="flex items-start gap-2 text-sm text-ink mt-3 cursor-pointer">
@@ -460,7 +493,7 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
       <div className="mt-3 pt-3 border-t border-line" data-testid="run-plan-pipeline">
         <p className="text-xs font-medium text-ink mb-1">From your pipeline, on the pipeline’s own machine</p>
         <Prompt>{`npx qa-runner run-batch --here --plan ${shellWord(plan.name)}${plan.parent_id && plan.environment_name ? ` --env ${shellWord(plan.environment_name)}` : ''} --junit results.xml`}</Prompt>
-        <p className="text-xs text-muted mt-1">Run it from a checkout of the Replayable repository (after npm install at its root). That machine needs Node.js 20 and the test browser (npx playwright@1.62.1 install --with-deps chromium), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.</p>
+        <p className="text-xs text-muted mt-1">Run it from a checkout of the Replayable repository (after npm install at its root). That machine needs Node.js 20 and the test browser (npx playwright@1.62.1 install --with-deps chromium), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.{remote.length > 0 && ' The BrowserStack browsers are opened from the server’s runner, not from that machine.'}</p>
       </div>
       <p className="text-xs text-muted mt-3" data-testid="run-plan-elsewhere">
         {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}”{only} started from your pipeline, the command line or a schedule runs by this plan.</>

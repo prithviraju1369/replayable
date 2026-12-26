@@ -1,4 +1,5 @@
-import { handleBrowser, handleElement, assertBrowser, assertAny } from './browserSteps.js';
+import { handleBrowser, handleElement, assertBrowser, assertAny, rememberPageValue, remembersPageValue } from './browserSteps.js';
+import { parseRememberSpec } from './elementFacts.js';
 import { pageAddress, knownParts } from './pageAddress.js';
 import { chromium, firefox, webkit } from 'playwright';
 import {
@@ -173,7 +174,7 @@ const ACTION_HANDLERS = {
   'assert-page-health': assertPageHealth,
   'assert-compare': assertCompare,
   // Keeps what an element shows under a name; later steps use it as {{NAME}}.
-  'remember': handleRemember,
+  'remember': (page, action, ctx) => (/"js"/.test(String(action.value)) && remembersPageValue(parseRememberSpec(action.value)) ? rememberPageValue(page, action, ctx) : handleRemember(page, action, ctx)),
   'assert-network-request': assertNetworkRequest,
   'assert-network-not-called': assertNetworkNotCalled,
   press: handlePress,
@@ -198,7 +199,7 @@ const ACTION_HANDLERS = {
 };
 
 // Handlers that need access to the network log + step timeline via a context arg.
-const CONTEXT_AWARE = new Set(['assert-page', 'assert-network-request', 'assert-network-not-called', 'assert-cookie', 'switch-tab', 'close-tab', 'dialog', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'condition', 'assert-looks-same', 'email', 'browser', 'assert-browser', 'assert-any']);
+const CONTEXT_AWARE = new Set(['remember', 'assert-page', 'assert-network-request', 'assert-network-not-called', 'assert-cookie', 'switch-tab', 'close-tab', 'dialog', 'assert-page-health', 'download', 'api-call', 'force-response', 'db-query', 'condition', 'assert-looks-same', 'email', 'browser', 'assert-browser', 'assert-any']);
 
 // Post-step settling for steps that can load a page.
 //  'full':  a navigation may start only after an API round trip (async form submit), so
@@ -453,6 +454,8 @@ function abortableSleep(ms, signal) {
 export function executeJob(job, options = {}) {
   return withPatternBudget(() => runJob(job, options));
 }
+// How long a group's kept BrowserStack session may take to open the next test's window.
+const GROUP_SESSION_ANSWER_MS = 30000;
 // `looks`: where accepted pictures are kept for "Looks the same as last time" steps
 // (looksSame.js): given by whoever runs the engine for the platform; without it those
 // steps say they were not compared.
@@ -499,8 +502,9 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   const handedValues = job.handover ? startFrom(job.handover, new Set()).values : {};
   Object.assign(remembered, handedValues);
   // A test of a batch plan's group (groupSession.js): it goes on in the browser the group's test
-  // before it ran in, from everything that test ended with. Not on BrowserStack.
-  const group = job.keep && job.keep.key && !(job.grid && job.grid.provider === 'browserstack') ? job.keep : null;
+  // before it ran in, from everything that test ended with. On BrowserStack that is one session for
+  // the group; when BrowserStack ended it in between, a new one goes on from the same state.
+  const group = job.keep && job.keep.key ? job.keep : null;
   const carried = group ? takeKept(group.key) : null;
   if (carried?.state?.remembered) Object.assign(remembered, carried.state.remembered);
   // Set at the end when the group's next test goes on from here: the browser then stays open.
@@ -528,6 +532,8 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
   let closing = null;
   const closeBrowser = () => (closing ||= closeInTime(browser, closeMs));
   let gridPage = null;   // the page to send browserstack_executor commands to at the end
+  // A group's BrowserStack session is one session for all its tests: once one failed, it stays failed.
+  let gridFailed = false;
 
   let hasFailure = false;
   // Until the first page exists a failure means the browser never started: the run's
@@ -568,6 +574,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       if (carried?.browser) await closeInTime(carried.browser, closeMs);
       browser = await launchBrowser({ job, grid, proxy, headless });
     } else if (grid) {
+      if (carried?.browser) await closeInTime(carried.browser, closeMs);
       browser = await connectGrid(grid, { runId, log: console });
       console.log(`[run ${runId}] BrowserStack session: ${grid.browser} ${grid.browserVersion} on ${grid.os} ${grid.osVersion}`);
     } else {
@@ -581,7 +588,9 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       else if (engine !== 'chromium') console.log(`[run ${runId}] ${ENGINE_LABELS[engine]} ${browser.version()}`);
     }
     if (proxy && !grid) console.log(`[run ${runId}] browser traffic via proxy ${proxy.server}`);
-    browser.on?.('disconnected', () => { sessionEnded = true; });
+    const noticeItsEnd = (b) => b.on?.('disconnected', () => { if (b === browser) sessionEnded = true; });
+    noticeItsEnd(browser);
+    gridFailed = !!grid && browser === carried?.browser && carried.failed === true;
     const contextOptions = {
       // Device emulation (viewport, user agent, touch, scale) from the run's profile;
       // the historical 1920x1080 desktop when the job carries none. A desktop run keeps
@@ -621,7 +630,25 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     else if (handedState) {
       console.log(`[run ${runId}] starts from the run before it: ${handedState.cookies.length} cookie(s), stored values of ${handedState.origins.length} site address(es)`);
     }
-    const context = await browser.newContext(contextOptions);
+    let context;
+    try {
+      const opened = browser.newContext(contextOptions);
+      // A session that ended without telling this side never answers.
+      context = grid && browser === carried?.browser
+        ? await Promise.race([opened, new Promise((_, no) => { setTimeout(() => no(new Error('The BrowserStack session did not answer')), GROUP_SESSION_ANSWER_MS).unref?.(); })])
+        : await opened;
+    } catch (err) {
+      // The group's BrowserStack session looked open and was not (it ends by itself when nothing is
+      // asked of it for a while): the test goes on in a new one, from the same state.
+      if (!grid || browser !== carried?.browser) throw err;
+      console.log(`[run ${runId}] the group's BrowserStack session had ended: a new one is opened`);
+      const gone = browser;
+      browser = null; sessionEnded = false; gridFailed = false;
+      await closeInTime(gone, closeMs).catch(() => {});
+      browser = launchBrowser ? await launchBrowser({ job, grid, proxy, headless }) : await connectGrid(grid, { runId, log: console });
+      noticeItsEnd(browser);
+      context = await browser.newContext(contextOptions);
+    }
     contextRef = context;
     if (carried?.state?.session?.length) await restoreSessionStorage(context, carried.state.session);
     // What the site may do without asking (the environment's BROWSER_ALLOW). What this
@@ -1007,7 +1034,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     }
 
     throwIfAborted();
-    if (gridPage && !sessionEnded && hung == null) await setGridSessionStatus(gridPage, hasFailure ? 'failed' : 'passed', hasFailure ? 'A step failed; see the Replayable run for details' : 'All steps passed').catch(() => {});
+    if (gridPage && !sessionEnded && hung == null) await setGridSessionStatus(gridPage, hasFailure || gridFailed ? 'failed' : 'passed', hasFailure || gridFailed ? 'A step failed; see the Replayable run for details' : 'All steps passed').catch(() => {});
     await sendNetworkLog();
     // A run that the next one starts from hands on its remembered values and sign-in state,
     // before it says it passed (so the next run never starts without them). A failed run
@@ -1025,7 +1052,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
     }
     // The group's next test goes on from here, passed or failed (it runs in any case: owner 2026-12-14).
     if (group && !group.last && !sessionEnded && hung == null) {
-      try { keepNext = { browser, engine, state: await stateToKeep({ context, page, remembered }) }; }
+      try { keepNext = { browser, engine, ...(grid ? { failed: hasFailure || gridFailed } : {}), state: await stateToKeep({ context, page, remembered }) }; }
       catch (err) { console.error(`[run ${runId}] what the next test of the group starts from could not be kept: ${String(err?.message || err).split('\n')[0]}`); }
     }
     await report.runStatus(runId, hasFailure ? 'failed' : 'completed');

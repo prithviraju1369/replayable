@@ -22,7 +22,7 @@ import { query } from '../db/connection.js';
 import * as jobService from '../services/jobService.js';
 import * as usageService from '../services/usageService.js';
 import { randomUUID } from 'node:crypto';
-import { requireGridTargets, gridJobPayload, gridRunColumn, gridLabel, fetchSession, markSession, requireEngines, enginesNeedCrossBrowser, engineRunColumn, firstAddress, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE } from '../lib/browserstack.js';
+import { requireGridTargets, gridJobPayload, gridRunColumn, gridLabel, fetchSession, markSession, requireEngines, requirePlanBrowsers, enginesNeedCrossBrowser, engineRunColumn, firstAddress, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE } from '../lib/browserstack.js';
 import { gridCredentials } from './grid.js';
 import { requireStepDelay, requireStepDelayTarget } from '../lib/stepDelay.js';
 import { namesCarried, refusalReason, refusal as browserRunRefusal } from '../lib/browserRunSecrets.js';
@@ -393,7 +393,7 @@ router.post('/runs/batch', async (req, res) => {
         if (!environment || (environment.org_id && environment.org_id !== orgId)) return res.status(404).json({ ok: false, code: 'ENVIRONMENT_NOT_FOUND', error: `There is no environment called “${String(environmentName || req.body.environmentId).slice(0, 120)}”.` });
       } else if (req.body.asRecorded === true) environment = null;
       // Browsers named here are used instead of the plan's own (`engines`); none named = the plan's.
-      const asked = req.body.engines != null ? requireEngines(req.body.engines) : undefined;
+      const asked = req.body.engines != null ? requirePlanBrowsers(req.body.engines) : undefined;
       const result = await runBatchService.runSavedBatch(saved, orgId, { triggeredBy, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body), onWorker: onWorker?.id || null, device: device.id, recordedSize: !req.body.device, github, aiAnalysis: aiAnalysis === true, jiraBugs, environment, ...(asked !== undefined ? { engines: asked } : {}) });
       if (jiraBugs) await audit.record(req, { action: 'jira.batch_bugs', target: { type: 'batch', id: result.batchId }, details: { space: jiraBugs.space } }).catch(() => {});
       return res.status(201).json({ ok: true, ...result, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
@@ -427,7 +427,7 @@ router.post('/runs/batch', async (req, res) => {
     const status = err.status || (err.code === 'TAG_REQUIRED' || err.code === 'ENVIRONMENT_NAME_REQUIRED' || err.code === 'MATCH_AMBIGUOUS' ? 400 : 500);
     // Of Jira's errors only our own sentence and code are said (routes/jira.js publicError).
     if (/^JIRA_[A-Z_]+$/.test(err.code || '') && Number.isInteger(err.status)) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
-    res.status(status).json({ ok: false, error: err.message, ...(['DEVICE_ENGINE', 'TOO_MANY_RUNS', 'TOO_MANY_ROWS', 'EMPTY_BATCH', 'ROW_GONE', 'ENVIRONMENT_GONE'].includes(err.code) ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
+    res.status(status).json({ ok: false, error: err.message, ...(['DEVICE_ENGINE', 'TOO_MANY_RUNS', 'TOO_MANY_ROWS', 'EMPTY_BATCH', 'ROW_GONE', 'ENVIRONMENT_GONE', 'GRID_NOT_CONFIGURED'].includes(err.code) ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
   }
 });
 

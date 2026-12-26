@@ -523,6 +523,70 @@ test('a plan for every test of a project, and for a story; a batch of that selec
   assert.equal(re.length, 2); assert.ok(re.every(r => r.grid?.engine === 'firefox'));
 });
 
+test('BrowserStack browsers in a plan: each test and group once in each, driven by the cloud, within the account\'s parallels, and again in the browser it ran in', async () => {
+  const G = await workspace('grid');
+  const orgId = (await query('SELECT org_id FROM projects WHERE id = $1', [G.projectId])).rows[0].org_id;
+  const one = await newTest(G, 'First', [step(1, 'navigate')]), two = await newTest(G, 'Second', [step(1, 'navigate')]), alone = await newTest(G, 'Alone', [step(1, 'navigate')]);
+  const plan = (await api('/saved-batches', { method: 'POST', token: G.token, body: { name: `Grid ${stamp}`, lines: [[one, two], [alone]], groupNames: ['Pair', null] } })).data.savedBatch;
+  const set = (engines, extra = {}) => api(`/saved-batches/${plan.id}`, { method: 'PUT', token: G.token, body: { engines, ...extra } });
+  assert.match((await set(['netscape'])).data.error, /Unknown browser "netscape"/);
+  assert.equal((await set(['chromium', 'webkit-mac'], { device: 'pixel-7' })).status, 400, 'a phone cannot be emulated in WebKit there either');
+  const saved = await set(['chromium', 'edge-win11']);
+  assert.equal(saved.status, 200, saved.text); assert.deepEqual(saved.data.savedBatch.engines, ['chromium', 'edge-win11']);
+
+  // No account connected: nothing starts, and it says why.
+  const start = () => api('/runs/batch', { method: 'POST', token: G.token, body: { savedBatch: plan.id } });
+  const none = await start();
+  assert.equal(none.status, 409, none.text); assert.equal(none.data.code, 'GRID_NOT_CONFIGURED'); assert.match(none.data.error, /Settings/);
+  const { encrypt } = await import('../lib/crypto.js');
+  await query('UPDATE organizations SET settings = COALESCE(settings, \'{}\'::jsonb) || $2::jsonb WHERE id = $1', [orgId, JSON.stringify({ browserstack_username: 'their-name', browserstack_access_key_enc: encrypt('their-key'), browserstack_plan: { parallelsMax: 1 } })]);
+
+  const ran = await start();
+  assert.equal(ran.status, 201, ran.text);
+  const jobsOf = async (batchId) => (await query(`SELECT j.id, j.status, j.kind_required, j.payload, j.pinned_worker_id, r.id AS run_id, r.grid, r.group_ref, r.group_pos, s.title FROM jobs j JOIN runs r ON r.id = j.run_id JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1 ORDER BY r.group_pos NULLS LAST`, [batchId])).rows;
+  let all = [];
+  for (let i = 0; i < 50 && all.length < 6; i++) { all = await jobsOf(ran.data.batchId); if (all.length < 6) await new Promise(r => setTimeout(r, 100)); }
+  assert.equal(all.length, 6, 'three tests, twice');
+  const edge = all.filter(j => j.grid.provider === 'browserstack');
+  assert.equal(edge.length, 3);
+  assert.ok(edge.every(j => j.kind_required === 'hosted' && j.payload.grid.accessKey === 'their-key' && !j.payload.engine), 'the cloud drives them: the key reaches no computer');
+  assert.ok(all.filter(j => j.grid.provider === 'local').every(j => !j.payload.grid && j.kind_required !== 'hosted'));
+  assert.ok(!(await api(`/runs/batch/${ran.data.batchId}`, { token: G.token })).text.includes('their-key'));
+  const pair = edge.filter(j => j.group_ref).sort((a, b) => a.group_pos - b.group_pos), single = edge.find(j => !j.group_ref);
+  assert.deepEqual(pair.map(j => [j.title, j.group_ref.engine, j.payload.keep.pos]), [['First', 'edge-win11', 0], ['Second', 'edge-win11', 1]]);
+
+  // One parallel: a begun group keeps it between its tests, and never waits for itself.
+  const { rows: [cloud] } = await query("INSERT INTO workers (name, kind, last_seen_at, org_id) VALUES ($1, 'hosted', NOW(), NULL) RETURNING *", [`cloud-${stamp}`]);
+  const take = (j) => jobs.leaseNext(cloud, { runId: j.run_id });
+  try {
+    assert.ok(await take(pair[0]));
+    assert.equal(await take(single), null, 'the one parallel is in use');
+    // Its cloud machine lost the first test: it can be taken again although the group's next test is held for that machine.
+    await query("UPDATE jobs SET status = 'queued' WHERE id = $1", [pair[0].id]);
+    assert.ok(await take(pair[0]), 'the group does not wait for its own session');
+    await query("UPDATE jobs SET status = 'done' WHERE id = $1", [pair[0].id]).catch(() => query("UPDATE jobs SET status = 'completed' WHERE id = $1", [pair[0].id]));
+    await query("UPDATE jobs SET status = 'queued' WHERE id = $1", [pair[1].id]);
+    assert.equal(await take(single), null, 'between two tests of the group its session is still open');
+    assert.ok(await take(pair[1]));
+    await query("UPDATE jobs SET status = 'cancelled' WHERE id = $1", [pair[1].id]);
+    assert.ok(await take(single));
+  } finally { await query("UPDATE jobs SET status = 'cancelled' WHERE run_id = ANY($1::uuid[])", [all.map(j => j.run_id)]); await query('UPDATE runs SET worker_id = NULL WHERE worker_id = $1', [cloud.id]); await query('UPDATE jobs SET worker_id = NULL, pinned_worker_id = NULL WHERE worker_id = $1 OR pinned_worker_id = $1', [cloud.id]); await query('DELETE FROM workers WHERE id = $1', [cloud.id]); }
+
+  // The list names both; the group and the whole batch run again where they ran.
+  await query("UPDATE runs SET status = 'failed' WHERE batch_id = $1", [ran.data.batchId]);
+  await query("UPDATE run_batches SET status = 'failed', completed_at = NOW() WHERE id = $1", [ran.data.batchId]);
+  const listed = (await api('/runs/batches', { token: G.token })).data.batches?.find(b => b.id === ran.data.batchId);
+  if (listed) assert.deepEqual(listed.browsers, ['chromium', 'edge-win11']);
+  const key = (await query('SELECT group_key FROM runs WHERE id = $1', [pair[0].run_id])).rows[0].group_key;
+  const again = await api(`/runs/batch/${ran.data.batchId}/rerun-group`, { method: 'POST', token: G.token, body: { group: key } });
+  assert.equal(again.status, 201, again.text);
+  const re = (await api(`/runs/batch/${again.data.batchId}`, { token: G.token })).data.runs;
+  assert.equal(re.length, 2); assert.ok(re.every(r => r.grid.id === 'edge-win11'));
+  const whole = await api(`/runs/batch/${ran.data.batchId}/rerun-failed`, { method: 'POST', token: G.token, body: {} });
+  assert.equal(whole.status, 201, whole.text);
+  assert.equal((await api(`/runs/batch/${whole.data.batchId}`, { token: G.token })).data.runs.filter(r => r.grid.id === 'edge-win11').length, 3);
+});
+
 test('a tag by project: the smoke tests of one project are a plan of their own, beside the tag\'s plan for every project', async () => {
   const D = await workspace('sigma');
   const second = (await api('/projects', { method: 'POST', token: D.token, body: { name: 'Second' } })).data.project.id;

@@ -93,7 +93,7 @@ export function stepExpectation(r) {
     case 'assert-compare': { try { const s = compareSentence(JSON.parse(r.value || '{}')); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The values compare as expected'; } }
     case 'assert-looks-same': { try { const s = looksSentence(JSON.parse(r.value || '{}'), r.selector_used ? 'this part' : ''); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'It looks the same as last time'; } }
     case 'assert-list': { try { const s = listSentence(JSON.parse(r.value || '{}'), { all: true }); return s.charAt(0).toUpperCase() + s.slice(1); } catch { return 'The list meets its rules'; } }
-    case 'remember': { try { const spec = JSON.parse(r.value || '{}'); return `${spec.target ? spec.target.charAt(0).toUpperCase() + spec.target.slice(1) : 'The element'} has a value to remember as ${spec.name || 'a name'}`; } catch { return 'There is a value to remember'; } }
+    case 'remember': { try { const spec = JSON.parse(r.value || '{}'); return `${spec.from === 'js' ? `“${spec.js || ''}”` : spec.target ? spec.target.charAt(0).toUpperCase() + spec.target.slice(1) : 'The element'} has a value to remember as ${spec.name || 'a name'}`; } catch { return 'There is a value to remember'; } }
     case 'wait': return r.value ? `Wait ${waitWords(r.value)}` : 'Wait';
     case 'visual-check': return 'It looks like its Figma design';
     case 'spacing-check': return `${spacingSentence(r.visual_check_data).replace(/^Check the space/, 'The space')} is as it was when the check was made`;
@@ -168,6 +168,9 @@ export function stepOutcome(r, about = null) {
     const { gone = 0, stayed = 0 } = again;
     return { tone: 'success', summary: !gone && !stayed ? 'Closed and opened again. The site had set no cookies.' : `Closed and opened again. ${gone ? `${n(gone)} meant to last only until then ${gone === 1 ? 'is' : 'are'} gone` : 'No cookie was lost'}, ${stayed ? `${n(stayed)} with an end date stayed` : 'and none stayed'}.`, detail: null };
   }
+  // A size that held: what was measured, so that a person sees how close it was.
+  const sizes = r.visual_comparison?.kind === 'element' && Array.isArray(r.visual_comparison.results) ? r.visual_comparison.results.filter((x) => x?.passed && x.rule?.kind === 'size' && x.actual) : [];
+  if (r.status === 'passed' && sizes.length) return { tone: 'success', summary: `As expected: ${sizes.map((x) => (sizes.length > 1 ? `${x.words}, ${x.actual}` : x.actual)).join('; ')}`, detail: null };
   return { tone: 'success', summary: 'As expected', detail: null };
 }
 

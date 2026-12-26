@@ -18,6 +18,8 @@ import { COMPARE_CHOICES, OPS_WITHOUT_EXPECTED, DATE_OPS } from '../lib/compareC
 import { withState } from '../lib/stateRule';
 import { ATTRIBUTE_CHOICES, ATTRIBUTE_OPS_WITHOUT_VALUE, classAttributeProblem, withCleanNames } from '../lib/classAttributeRules';
 import { SaveStep } from './SaveStep';
+import { SizeFields } from './SizeFields';
+import { sizeProblem, startSize } from '../lib/sizeRule';
 
 const STATES: { value: string; label: string }[] = [
   { value: 'enabled', label: 'can be clicked' }, { value: 'disabled', label: 'cannot be clicked' },
@@ -26,13 +28,14 @@ const STATES: { value: string; label: string }[] = [
   { value: 'present', label: 'is on the page (shown or hidden)' }, { value: 'absent', label: 'is not on the page at all' },
   { value: 'focused', label: 'has keyboard focus' }, { value: 'notFocused', label: 'does not have keyboard focus' },
   { value: 'inView', label: 'can be seen without scrolling' }, { value: 'notInView', label: 'cannot be seen without scrolling' },
+  { value: 'wholeInView', label: 'fits wholly inside the window' },
 ];
-const LONG_CONTROLS = new Set(['text', 'value', 'class', 'attribute']);
+const LONG_CONTROLS = new Set(['text', 'value', 'class', 'attribute', 'size']);
 const isColour = (v: unknown) => /^#[0-9a-f]{6,8}$/i.test(colourWords(v));
 
 interface Spec { target?: string; rules?: ElementRule[]; timeoutMs?: number }
 
-export function ElementHasEditor({ value, onSave, variables = [] }: { value: string | null; onSave: (value: string) => void; variables?: string[] }) {
+export function ElementHasEditor({ value, onSave, variables = [], remembered = [] }: { value: string | null; onSave: (value: string) => void; variables?: string[]; /** the names the steps before this one remember */ remembered?: string[] }) {
   const parsed: Spec = (() => { try { return JSON.parse(value || '{}'); } catch { return {}; } })();
   const [rules, setRules] = useState<ElementRule[]>(Array.isArray(parsed.rules) ? parsed.rules : []);
   const [waitSeconds, setWaitSeconds] = useState(parsed.timeoutMs != null ? String(parsed.timeoutMs / 1000) : '');
@@ -71,7 +74,7 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
   const compares = rules.map((r, i) => ({ r, i })).filter(({ r }) => ((r.kind === 'text' || r.kind === 'value') && !OPS_WITHOUT_EXPECTED.has(r.op || 'equals')) || (r.kind === 'attribute' && !ATTRIBUTE_OPS_WITHOUT_VALUE.has(r.op || 'equals')));
   // A class or attribute still without its name, or with one that could never be found.
   // (One the check already had is left alone: it may come from code.)
-  const named = rules.map(r => ((Array.isArray(parsed.rules) ? parsed.rules : []).some(b => b.kind === r.kind && b.name === r.name && b.op === r.op && b.value === r.value) ? null : classAttributeProblem(r)));
+  const named = rules.map(r => sizeProblem(r) ?? ((Array.isArray(parsed.rules) ? parsed.rules : []).some(b => b.kind === r.kind && b.name === r.name && b.op === r.op && b.value === r.value) ? null : classAttributeProblem(r)));
   const insertVariable = (name: string) => {
     const at = lastExpected != null && compares.some(c => c.i === lastExpected) ? lastExpected : compares[0]?.i;
     if (at == null) return;
@@ -186,13 +189,12 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
                 <Input value={String(r.value ?? '')} onChange={e => change(i, { value: e.target.value })} aria-label={`Value of ${r.name}`} className="!w-32 text-xs font-mono" />
               </>
             )}
-            {(r.kind === 'size' || r.kind === 'property') && (
+            {r.kind === 'size' && <SizeFields small rule={r} remembered={remembered} onChange={next => { setRules(rs => rs.map((x, k) => (k === i ? next : x))); setDirty(true); }} />}
+            {r.kind === 'property' && (
               <>
-                {r.kind === 'size'
-                  ? <Select value={r.name || 'width'} onChange={e => change(i, { name: e.target.value })} aria-label="Which measure" className="!w-auto text-xs"><option value="width">width</option><option value="height">height</option><option value="x">distance from the left</option><option value="y">distance from the top</option></Select>
-                  : <Input value={String(r.name ?? '')} onChange={e => change(i, { name: e.target.value.trim() })} aria-label="Which property" placeholder="naturalWidth" className="!w-36 text-xs font-mono" />}
+                <Input value={String(r.name ?? '')} onChange={e => change(i, { name: e.target.value.trim() })} aria-label="Which property" placeholder="naturalWidth" className="!w-36 text-xs font-mono" />
                 <Select value={r.op || 'equals'} onChange={e => changeOp(i, e.target.value)} aria-label="How it should compare" className="!w-auto text-xs">
-                  {(r.kind === 'size' ? COMPARE_CHOICES.filter(c => ['equals', 'notEquals', 'gt', 'gte', 'lt', 'lte'].includes(c.op)) : [...COMPARE_CHOICES.filter(c => !DATE_OPS.has(c.op)), { op: 'exists', label: 'is there' }, { op: 'notExists', label: 'is not there' }]).map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
+                  {([...COMPARE_CHOICES.filter(c => !DATE_OPS.has(c.op)), { op: 'exists', label: 'is there' }, { op: 'notExists', label: 'is not there' }]).map(c => <option key={c.op} value={c.op}>{c.label}</option>)}
                 </Select>
                 {!OPS_WITHOUT_EXPECTED.has(r.op || 'equals') && !['exists', 'notExists'].includes(r.op || '') && <Input value={String(r.value ?? '')} onChange={e => change(i, { value: e.target.value })} aria-label="What you expect" className="!w-28 text-xs" />}
               </>
@@ -207,7 +209,7 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
       {goneWithMore && <p className="text-danger-fg" data-testid="gone-with-more">Nothing else can be checked of something that is not on the page. Take the other checks out.</p>}
       <label className="flex flex-wrap items-center gap-1.5 text-muted">
         Also check
-        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: { kind: 'size', name: 'width', op: 'gt', value: '0' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
+        <Select value="" aria-label="Add a rule" className="!w-auto text-xs" onChange={e => { const add = ({ size: startSize(), whole: { kind: 'state', name: 'wholeInView' }, style: { kind: 'style', name: 'background-color', value: '' }, property: { kind: 'property', name: '', op: 'equals', value: '' }, view: { kind: 'state', name: 'inView' }, text: { kind: 'text', op: 'contains', value: '' }, class: { kind: 'class', name: '', present: true }, attribute: { kind: 'attribute', name: '', op: 'equals', value: '' } } as Record<string, ElementRule>)[e.target.value]; if (add) { setRules(rs => [...rs, add]); setDirty(true); } }}>
           <option value="">choose…</option>
           <option value="text">its text</option>
           <option value="class">a class name</option>
@@ -215,6 +217,7 @@ export function ElementHasEditor({ value, onSave, variables = [] }: { value: str
           <option value="size">its size or place</option>
           <option value="style">a style (colour, margin, …)</option>
           <option value="view">whether it can be seen without scrolling</option>
+          <option value="whole">whether all of it fits inside the window</option>
           <option value="property">a property (for people who write code)</option>
         </Select>
       </label>

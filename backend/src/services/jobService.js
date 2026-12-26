@@ -365,10 +365,14 @@ const HOSTED_LEASE_LOCK = 471100021; // arbitrary constant naming the hosted-lea
 // saved: organizations.settings.browserstack_plan.parallelsMax; 1 when unknown). Without
 // this a comparison across four browsers on a one-parallel plan started four sessions at
 // once, three were queued by BrowserStack and timed out. Applies to every kind of worker.
-// A finished job's scrubbed payload keeps `grid.provider`, but only leased/running count.
+// A finished job's scrubbed payload keeps `grid.provider`, but only leased/running count, and a batch
+// plan's group that has begun: its session stays open between its tests (one session a group). A
+// group never waits for its own session.
 export const GRID_PARALLEL_SQL = `(
   COALESCE(jobs.payload->'grid'->>'provider', '') <> 'browserstack'
-  OR (SELECT COUNT(*) FROM jobs g WHERE g.org_id = jobs.org_id AND g.status IN ('leased','running') AND g.payload->'grid'->>'provider' = 'browserstack')
+  OR (SELECT COUNT(DISTINCT COALESCE(g.payload->'keep'->>'key', g.id::text)) FROM jobs g WHERE g.org_id = jobs.org_id AND g.payload->'grid'->>'provider' = 'browserstack'
+        AND (NOT jobs.payload ? 'keep' OR g.payload->'keep'->>'key' IS DISTINCT FROM jobs.payload->'keep'->>'key')
+        AND (g.status IN ('leased','running') OR (g.status IN ('queued','waiting') AND g.pinned_worker_id IS NOT NULL AND g.payload ? 'keep')))
      < (SELECT CASE WHEN (o.settings->'browserstack_plan'->>'parallelsMax') ~ '^[0-9]{1,6}$'
                     THEN GREATEST((o.settings->'browserstack_plan'->>'parallelsMax')::int, 1) ELSE 1 END
         FROM organizations o WHERE o.id = jobs.org_id)

@@ -51,6 +51,26 @@ export function requireEngines(engines) {
   });
 }
 
+// ── The browsers of a batch plan ────────────────────────────
+// A plan keeps one list of ids (saved_batches.engines): built-in engines ("chromium") and BrowserStack
+// browsers ("edge-win11") side by side, as the "Run test" window offers them. No id is in both lists.
+export function planBrowser(id) {
+  const key = String(id ?? '').toLowerCase();
+  return localEngine(key) || gridBrowser(key);
+}
+export const isGridBrowser = (b) => !!b && !!gridBrowser(b.id);
+export function requirePlanBrowsers(list) {
+  if (list === undefined || list === null) return null;
+  if (!Array.isArray(list)) throw Object.assign(new Error('engines must be a list, for example ["chromium", "firefox", "edge-win11"]'), { status: 400 });
+  const unique = [...new Set(list.map(x => String(x).toLowerCase()))];
+  if (!unique.length) throw Object.assign(new Error('Pick at least one browser'), { status: 400 });
+  return unique.map(id => {
+    const b = planBrowser(id);
+    if (!b) throw Object.assign(new Error(`Unknown browser "${id.slice(0, 60)}". Known: ${[...LOCAL_ENGINES, ...GRID_BROWSERS].map(x => x.id).join(', ')}`), { status: 400 });
+    return b;
+  });
+}
+
 // Whether a list of engines is more than the plain Chromium run every plan has: it then
 // needs the `crossBrowser` plan feature, like a BrowserStack run.
 export function enginesNeedCrossBrowser(engines) {

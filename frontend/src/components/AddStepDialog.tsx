@@ -11,15 +11,19 @@ import { BlockFields, blockProblem, blockToSave, blockExplained, knownElementsOf
 import { plainTarget } from '../lib/stepLabels';
 import { compareSentence, type ElementRule } from '../lib/stepWords.js';
 import { ValueTerms } from './ValueTerms';
-import { COMPARE_IT_OPS, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
+import { COMPARE_IT_OPS, COMPARE_TEXT_OPS, remembersText, termsFor, comparableInTest, compareSpecOf, conditionName, conditionNames, namesUsed, placeAfter, placeProblem, termsProblem, tooManyValues, type Term } from '../lib/valueTerms';
 import { BrowserStepFields, browserStepProblem, startSpec, type Spec as BrowserSpec } from './BrowserStepEditor';
 import { RequestPicker } from './RequestPicker';
 import { TagCheckFields } from './TagCheckFields';
 import { TAG_KINDS, savedTag, startTag, tagProblem, type TagSpec } from '../lib/tagCheck';
 import { beforeFirstPage } from '../lib/firstPage';
+import { SizeFields } from './SizeFields';
+import { sizeAgainst, sizeProblem, startSize } from '../lib/sizeRule';
+import { rememberedInTest } from '../lib/remembered';
+import { KEEPS, PAGE_VALUES, elementSpec, nameProblem, normalizeName, pageValueProblem, suggestedName } from '../lib/rememberStep';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
-type ActionType = 'check' | 'browser' | 'element' | 'assert-browser' | 'page-value' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
+type ActionType = 'check' | 'remember' | 'browser' | 'element' | 'assert-browser' | 'page-value' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
 type LocatorType = 'words' | 'css' | 'xpath';
 
 interface Props {
@@ -47,6 +51,7 @@ interface Props {
 // "Advanced", each with one line that says what it is for.
 const ACTION_TYPES: { value: ActionType; label: string; /** under "Advanced": what it is for, in one line */ example?: string }[] = [
   { value: 'check', label: 'Check something on the page' },
+  { value: 'remember', label: 'Remember a value, to compare or type later' },
   { value: 'wait', label: 'Wait' },
   { value: 'navigate', label: 'Open a page' },
   { value: 'wait-for-url', label: 'Wait until a page opens' },
@@ -85,7 +90,7 @@ const CHECK_KINDS: { value: CheckKind; label: string; field: string; placeholder
   { value: 'thing', label: 'Something on the page…', field: '', placeholder: '', missing: '' },
   { value: 'tag', label: 'A tag in the page’s code (script, meta…)', field: '', placeholder: '', missing: '' },
 ];
-type ThingRule = 'shown' | 'notShown' | 'hidden' | 'present' | 'absent' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute';
+type ThingRule = 'shown' | 'notShown' | 'hidden' | 'present' | 'absent' | 'says' | 'contains' | 'class' | 'noClass' | 'attribute' | 'size' | 'inside';
 // How the thing is found: by its words, as an element a step of this test already finds, or by a locator.
 type ThingBy = LocatorType | 'step';
 
@@ -130,9 +135,21 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const remembered = comparableInTest(actions);
   const [compareLeft, setCompareLeft] = useState<string>(compare?.names[0] ?? '');
   const [compareOp, setCompareOp] = useState('equals');
+  const [compareAs, setCompareAs] = useState<'number' | 'text'>(() => (compare && remembersText(actions.find(a => a.sequence === initialAfter)) ? 'text' : 'number'));
+  const sums = compareAs === 'number';
   const [compareTerms, setCompareTerms] = useState<Term[]>([]);
   // Where the comparison goes follows what it uses, until the person chooses a place.
   const [placeChosen, setPlaceChosen] = useState(false);
+  // "Its height or width…", and "Remember a value": its name follows what is kept until the person writes one.
+  const [sizeRule, setSizeRule] = useState<ElementRule>(startSize);
+  const [keepFrom, setKeepFrom] = useState<'page' | 'thing'>('page');
+  const [pageValue, setPageValue] = useState(PAGE_VALUES[0].js);
+  const [otherValue, setOtherValue] = useState('');
+  const [keep, setKeep] = useState('text');
+  const [keepAttr, setKeepAttr] = useState('');
+  const [ownName, setOwnName] = useState<string | null>(null);
+  const takenNames = rememberedInTest(actions as Parameters<typeof rememberedInTest>[0]).map(r => r.name);
+  const keepName = ownName ?? suggestedName(keepFrom === 'page' ? { js: pageValue || otherValue } : { keep, words: thingBy === 'words' ? thingWords : '' }, takenNames);
   const compareUses = namesUsed(compareLeft, compareTerms);
   // (never before the step it was opened from: that step may remember the value again)
   const comparePlace = Math.max(initialAfter ?? 0, placeAfter(compareUses, remembered) ?? 0) || null;
@@ -175,8 +192,10 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const resolvedAfter = shownAfter === 'end'
     ? (actions.length > 0 ? actions[actions.length - 1].sequence : null)
     : (shownAfter === 'start' ? null : Number(shownAfter));
+  // What the steps before the new one remember: a size can be set against it.
+  const keptBefore = remembered.filter(r => resolvedAfter != null && r.sequence <= resolvedAfter).map(r => r.name);
   const compareProblem = actionType === 'compare'
-    ? (!compareLeft ? 'Choose the value to compare.' : termsProblem(compareTerms, true) || tooManyValues(compareTerms.length) || placeProblem(resolvedAfter, compareUses, remembered))
+    ? (!compareLeft ? 'Choose the value to compare.' : termsProblem(compareTerms, sums) || tooManyValues(compareTerms.length) || placeProblem(resolvedAfter, compareUses, remembered))
     : null;
   // What an "only if" may look at: values remembered before the block's first step, then the environment's.
   const blockStart = Number(blockFrom);
@@ -189,6 +208,31 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
     : { locatorType, locatorValues: [selector.trim()] });
   const missing = locatorType === 'words' ? 'Say the words on it, as the page shows them' : 'Write the locator';
 
+  // The thing "Find it by" names, and how a run finds it.
+  function foundThing(kind: WordsKind): { problem: string } | { target: string; words: string; locatorType: string | null; locatorValues: string[]; frameChain?: unknown[]; code?: Record<string, unknown> } {
+    const words = thingWords.replace(/\s+/g, ' ').trim();
+    if (thingBy === 'step') {
+      const step = actions.find(a => a.id === thingStep), known = step ? elementOfStep(step) : null;
+      return known ? { ...known, words } : { problem: 'Choose which element of the test' };
+    }
+    if (!words) return { problem: thingBy === 'words' ? 'Write the words on it, as the page shows them' : 'Write the locator' };
+    return { target: `“${words}”`, words, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators(kind, words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
+  }
+  // "Remember a value": the step it becomes, or what is still missing.
+  function rememberStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
+    const js = (pageValue || otherValue).trim(), name = keepName.replace(/_+$/, ''), wrongName = nameProblem(name, takenNames);
+    if (keepFrom === 'page') {
+      const problem = pageValueProblem(js) || wrongName;
+      return problem ? { problem } : { action: { actionType: 'remember', value: JSON.stringify({ name, from: 'js', js }) } };
+    }
+    const thing = foundThing('anything');
+    if ('problem' in thing) return { problem: thing.problem };
+    if (keep === 'attribute' && !keepAttr.trim()) return { problem: 'Write the attribute’s name, such as data-id' };
+    if (wrongName) return { problem: wrongName };
+    const { target, words: _w, ...found } = thing;
+    return { action: { actionType: 'remember', ...found, value: JSON.stringify(elementSpec(name, keep, keepAttr, target)) } };
+  }
+
   // The check as the step it becomes; `problem` when a field is still empty.
   function checkStep(): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
     if (checkKind === 'tag') {
@@ -196,15 +240,15 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       return problem ? { problem } : { action: { actionType: 'assert-page', value: JSON.stringify(savedTag(tagSpec)) } };
     }
     if (checkKind === 'thing') {
-      const words = thingWords.replace(/\s+/g, ' ').trim(), value = thingValue.trim();
-      const step = thingBy === 'step' ? actions.find(a => a.id === thingStep) : null;
-      const known = step ? elementOfStep(step) : null;
-      if (thingBy === 'step' && !known) return { problem: 'Choose which element of the test' };
-      if (thingBy !== 'step' && !words) return { problem: thingBy === 'words' ? 'Write the words on it, as the page shows them' : 'Write the locator' };
+      const value = thingValue.trim(), thing = foundThing(['hidden', 'present', 'absent'].includes(thingRule) ? 'there' : 'anything');
+      if ('problem' in thing) return { problem: thing.problem };
+      const { target, words, ...found } = thing;
       let rule: ElementRule;
       if (thingRule === 'class' || thingRule === 'noClass') rule = { kind: 'class', name: cleanClassName(className), present: thingRule === 'class' };
       else if (thingRule === 'present' || thingRule === 'absent') rule = { kind: 'state', name: thingRule };
       else if (thingRule === 'hidden') rule = withState({ kind: 'state' }, 'hidden');
+      else if (thingRule === 'size') { const from = sizeAgainst(sizeRule), wrong = sizeProblem(sizeRule) || (from === 'window' || from === 'pixels' ? null : placeProblem(resolvedAfter, [from], remembered)); if (wrong) return { problem: wrong }; rule = sizeRule; }
+      else if (thingRule === 'inside') rule = { kind: 'state', name: 'wholeInView' };
       else if (thingRule === 'attribute') rule = savedAttributeRule(attrName, attrOp, attrValue);
       else {
         if (thingRule !== 'shown' && thingRule !== 'notShown' && !value) return { problem: thingRule === 'says' ? 'Write what it should say' : 'Write what it should contain' };
@@ -212,8 +256,6 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       }
       const unnamed = classAttributeProblem(rule);
       if (unnamed) return { problem: unnamed };
-      const { target, ...found } = known
-        ?? { target: `“${words}”`, ...(thingBy === 'words' ? { locatorType: 'xpath', locatorValues: wordsLocators(['hidden', 'present', 'absent'].includes(thingRule) ? 'there' : 'anything', words) } : { locatorType: thingBy, locatorValues: [thingWords.trim()] }) };
       // Not shown: hidden, or not there. The step's value is the thing's name, when it has one.
       if (thingRule === 'notShown') return { action: { actionType: 'assert-element-not-visible', ...found, value: thingBy === 'words' ? words : target.match(/^“([^“”]+)”$/)?.[1] ?? '' } };
       return { action: { actionType: 'assert-element-has', ...found, value: JSON.stringify({ target, rules: [rule] }) } };
@@ -226,13 +268,18 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
     if (checkKind === 'address') return { action: { actionType: 'assert-url-contains', value: text } };
     return { action: { actionType: 'assert-page', value: JSON.stringify({ what: 'title', op: 'equals', value: text }) } };
   }
-  const checkMade = actionType === 'check' ? checkStep().action : undefined;
+  const checkMade = actionType === 'check' ? checkStep().action : actionType === 'remember' ? rememberStep().action : undefined;
 
   function buildAction(): { actionType: string; url?: string; locatorType?: string | null; locatorValues?: string[]; value?: string } | null {
     switch (actionType) {
       case 'check': {
         const made = checkStep();
         if (!made.action) { setError(made.problem || 'Say what should be true'); return null; }
+        return made.action;
+      }
+      case 'remember': {
+        const made = rememberStep();
+        if (!made.action) { setError(made.problem || 'Say what to remember'); return null; }
         return made.action;
       }
       case 'wait': {
@@ -321,7 +368,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       }
       case 'compare': {
         if (compareProblem) { setError(compareProblem); return null; }
-        return { actionType: 'assert-compare', value: JSON.stringify(compareSpecOf(compareLeft, compareOp, compareTerms)) };
+        return { actionType: 'assert-compare', value: JSON.stringify(compareSpecOf(compareLeft, compareOp, compareTerms, compareAs)) };
       }
       case 'api-call': {
         const address = apiUrl.trim();
@@ -376,6 +423,36 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
     : actionType === 'fill' ? (byWords ? 'The field\'s label or placeholder' : 'Locator')
       : actionType === 'press' ? (byWords ? 'Which field or button gets the key: the words on it (optional)' : 'Which field or button gets the key: its locator (optional)') : (byWords ? 'The words on it' : 'Locator');
   const wherePlaceholder = byWords ? (actionType === 'fill' ? 'Username' : actionType === 'select' ? 'Sort by' : 'Add to cart') : locatorType === 'css' ? '#btn' : '';
+
+  // Which thing on the page: for a check of it, and for a value remembered from it.
+  const findFields = (
+    <>
+      <div>
+        <label className="block text-xs font-medium text-muted mb-1">Find it by</label>
+        <Select value={thingBy} aria-label="Find it by" onChange={e => { const by = e.target.value as ThingBy; if ((by === 'words') !== (thingBy === 'words')) setThingWords(''); setThingBy(by); }} className="w-full text-sm">
+          <option value="words">The words on it</option>
+          {thingChoices.length > 0 && <option value="step">An element this test already uses</option>}
+          <option value="css">A CSS locator</option>
+          <option value="xpath">An XPath locator</option>
+        </Select>
+      </div>
+      <div>
+        {thingBy === 'step' ? (
+          <Select value={thingStep} aria-label="Which element" onChange={e => setThingStep(e.target.value)} className="w-full text-sm">
+            <option value="" disabled>Choose an element…</option>
+            {thingChoices.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}
+          </Select>
+        ) : (
+          <input value={thingWords} placeholder={thingBy === 'words' ? 'Total' : thingBy === 'css' ? '.cart-badge' : '//div[@id="cart"]'} aria-label={thingBy === 'words' ? 'The words on it' : 'Locator'} spellCheck={thingBy === 'words'} onChange={e => setThingWords(e.target.value)}
+            className={`w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300 ${thingBy === 'words' ? '' : 'font-mono'}`} />
+        )}
+        {thingBy === 'words' && <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>}
+        {thingBy === 'step' && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it. Then use the words on the new thing, or a locator.</p>}
+        {thingBy === 'words' && (actionType === 'check' ? thingRule === 'size' || thingRule === 'inside' : keep === 'height' || keep === 'width') && <p className="mt-1 text-xs text-subtle" data-testid="measures-words-note">This measures the smallest thing with these words, often one line of text. To measure the card or panel around it, choose a locator, or an element this test already uses.</p>}
+        {actionType === 'check' && thingBy === 'words' && (thingRule === 'class' || thingRule === 'noClass' || thingRule === 'attribute') && <p className="mt-1 text-xs text-subtle" data-testid="innermost-note">This looks at the smallest thing with these words. If the class or attribute is on a box around them, use a locator.</p>}
+      </div>
+    </>
+  );
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onClose}>
@@ -452,29 +529,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               ); })()}
               {checkKind === 'thing' && (
                 <>
-                  <div>
-                    <label className="block text-xs font-medium text-muted mb-1">Find it by</label>
-                    <Select value={thingBy} aria-label="Find it by" onChange={e => { const by = e.target.value as ThingBy; if ((by === 'words') !== (thingBy === 'words')) setThingWords(''); setThingBy(by); }} className="w-full text-sm">
-                      <option value="words">The words on it</option>
-                      {thingChoices.length > 0 && <option value="step">An element this test already uses</option>}
-                      <option value="css">A CSS locator</option>
-                      <option value="xpath">An XPath locator</option>
-                    </Select>
-                  </div>
-                  <div>
-                    {thingBy === 'step' ? (
-                      <Select value={thingStep} aria-label="Which element" onChange={e => setThingStep(e.target.value)} className="w-full text-sm">
-                        <option value="" disabled>Choose an element…</option>
-                        {thingChoices.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}
-                      </Select>
-                    ) : (
-                      <input value={thingWords} placeholder={thingBy === 'words' ? 'Total' : thingBy === 'css' ? '.cart-badge' : '//div[@id="cart"]'} aria-label={thingBy === 'words' ? 'The words on it' : 'Locator'} spellCheck={thingBy === 'words'} onChange={e => setThingWords(e.target.value)}
-                        className={`w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300 ${thingBy === 'words' ? '' : 'font-mono'}`} />
-                    )}
-                    {thingBy === 'words' && <p className="mt-1 text-xs text-subtle">All of its words, or how they begin when the rest changes: for “Total: $32.39” write “Total”.</p>}
-                    {thingBy === 'step' && /click/.test(actions.find(a => a.id === thingStep)?.action_type || '') && <p className="mt-1 text-xs text-subtle" data-testid="after-click-note">If the click takes it away or puts something else in its place, the check will not find it. Then use the words on the new thing, or a locator.</p>}
-                    {thingBy === 'words' && (thingRule === 'class' || thingRule === 'noClass' || thingRule === 'attribute') && <p className="mt-1 text-xs text-subtle" data-testid="innermost-note">This looks at the smallest thing with these words. If the class or attribute is on a box around them, use a locator.</p>}
-                  </div>
+                  {findFields}
                   <div className={['says', 'contains', 'class', 'noClass'].includes(thingRule) ? 'grid grid-cols-2 gap-3' : 'space-y-3'}>
                     <div>
                       <label className="block text-xs font-medium text-muted mb-1">What should be true of it</label>
@@ -489,6 +544,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                         <option value="class">It has the class…</option>
                         <option value="noClass">It does not have the class…</option>
                         <option value="attribute">Its attribute…</option>
+                        <option value="size">Its height or width…</option>
+                        <option value="inside">All of it fits inside the window</option>
                       </Select>
                     </div>
                     {(thingRule === 'class' || thingRule === 'noClass') && (
@@ -496,6 +553,12 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                         <label className="block text-xs font-medium text-muted mb-1">Class name</label>
                         <input value={className} placeholder="is-active" aria-label="Class name" spellCheck={false} onChange={e => setClassName(e.target.value)}
                           className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                      </div>
+                    )}
+                    {thingRule === 'size' && (
+                      <div>
+                        <SizeFields rule={sizeRule} onChange={setSizeRule} remembered={keptBefore} />
+                        <p className="mt-1 text-xs text-subtle">The window is the part of the browser that shows the page. Each run measures it, so the check works at every screen size.</p>
                       </div>
                     )}
                     {thingRule === 'attribute' && (
@@ -532,6 +595,61 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               )}
               {checkMade && <p className="text-xs text-muted" data-testid="check-reads">The step reads: <span className="text-ink">{plainStep({ action_type: checkMade.actionType, value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
               {checkKind !== 'tag' && <p className="text-xs text-subtle">To check something by pointing at it on the real page, record it with the recorder instead.</p>}
+            </div>
+          )}
+
+          {actionType === 'remember' && (
+            <div className="space-y-3" data-testid="remember-value">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">Where the value is</label>
+                <Select value={keepFrom} aria-label="Where the value is" onChange={e => setKeepFrom(e.target.value as 'page' | 'thing')} className="w-full text-sm">
+                  <option value="page">The window or the page (window, document)</option>
+                  <option value="thing">Something on the page</option>
+                </Select>
+              </div>
+              {keepFrom === 'page' ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-muted mb-1">Which value</label>
+                    <Select value={pageValue} aria-label="Which value" onChange={e => setPageValue(e.target.value)} className="w-full text-sm">
+                      {PAGE_VALUES.map(v => <option key={v.js} value={v.js}>{v.label}</option>)}
+                    </Select>
+                  </div>
+                  {pageValue === '' && (
+                    <div>
+                      <label className="block text-xs font-medium text-muted mb-1">Its name, as you would type it in the browser’s console</label>
+                      <input value={otherValue} placeholder="digitalData.page.name" aria-label="Its name in the browser’s console" spellCheck={false} onChange={e => setOtherValue(e.target.value)}
+                        className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                      <p className="mt-1 text-xs text-subtle">A name, not code. Cookies, stored values and anything that looks like a sign-in are not kept.</p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {findFields}
+                  <div>
+                    <label className="block text-xs font-medium text-muted mb-1">What to remember</label>
+                    <Select value={keep} aria-label="What to remember" onChange={e => setKeep(e.target.value)} className="w-full text-sm">
+                      {KEEPS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+                    </Select>
+                  </div>
+                  {keep === 'attribute' && (
+                    <div>
+                      <label className="block text-xs font-medium text-muted mb-1">Attribute name</label>
+                      <input value={keepAttr} placeholder="data-id" aria-label="Attribute name" spellCheck={false} onChange={e => setKeepAttr(e.target.value)}
+                        className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                    </div>
+                  )}
+                </>
+              )}
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">Name to remember it by</label>
+                <input value={keepName} aria-label="Name to remember it by" spellCheck={false} onChange={e => setOwnName(normalizeName(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
+                {keepName && nameProblem(keepName, takenNames) ? <p className="mt-1 text-xs text-danger-fg">{nameProblem(keepName, takenNames)}</p>
+                  : <p className="mt-1 text-xs text-subtle">Then, to compare it: open this step’s menu and choose “Compare it with another value”, or write <span className="font-mono text-ink">{`{{${keepName || 'NAME'}}}`}</span> in a later step.</p>}
+              </div>
+              {checkMade && <p className="text-xs text-muted" data-testid="remember-reads">The step reads: <span className="text-ink">{plainStep({ action_type: 'remember', value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
             </div>
           )}
 
@@ -646,14 +764,18 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                   </Select>
                   : <span className="font-mono text-[11px] bg-card border border-line rounded px-1.5 py-0.5 text-ink">{compareLeft}</span>}
                 <Select value={compareOp} onChange={e => setCompareOp(e.target.value)} aria-label="How it compares" className="!w-auto text-xs">
-                  {COMPARE_IT_OPS.map(o => <option key={o.op} value={o.op}>{o.label}</option>)}
+                  {(sums ? COMPARE_IT_OPS : COMPARE_TEXT_OPS).map(o => <option key={o.op} value={o.op}>{o.label}</option>)}
+                </Select>
+                <Select value={compareAs} onChange={e => { const as = e.target.value as 'number' | 'text'; setCompareAs(as); setCompareOp('equals'); setCompareTerms(ts => termsFor(ts, as === 'number')); }} aria-label="Numbers or texts" className="!w-auto text-xs">
+                  <option value="number">compared as numbers</option>
+                  <option value="text">compared as texts</option>
                 </Select>
               </div>
               <div>
                 <span className="block text-xs font-medium text-muted mb-1">What it should be</span>
-                <ValueTerms terms={compareTerms} names={remembered.map(r => r.name).filter(n => n !== compareLeft)} sums onChange={setCompareTerms} />
+                <ValueTerms terms={compareTerms} names={remembered.map(r => r.name).filter(n => n !== compareLeft)} sums={sums} onChange={setCompareTerms} />
               </div>
-              {compareTerms.length > 0 && !termsProblem(compareTerms, true) && <p className="text-muted">The step reads: <span className="text-ink">Check {compareSentence(compareSpecOf(compareLeft, compareOp, compareTerms))}</span></p>}
+              {compareTerms.length > 0 && !termsProblem(compareTerms, sums) && <p className="text-muted">The step reads: <span className="text-ink">Check {compareSentence(compareSpecOf(compareLeft, compareOp, compareTerms, compareAs))}</span></p>}
               {compareProblem && compareTerms.length > 0 && <p className="text-danger-fg">{compareProblem}</p>}
             </div>
           )}

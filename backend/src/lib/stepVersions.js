@@ -315,6 +315,20 @@ export function checksTag(a) {
   return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(checksTag) : s?.what === 'tag';
 }
 
+// 1.1.57: a size set against the window (`against`) and "fits wholly inside the window" (runner elementFacts.js), and a value
+// remembered from an element's size or from the page's own scripts (browserSteps.js rememberPageValue). 1.1.56 compares with
+// nothing, does not know the state, and keeps an element's text in place of the value.
+export const WINDOW_APP = '1.1.57';
+const newRule = (r) => (r?.kind === 'size' && r.against != null) || (r?.kind === 'state' && r.name === 'wholeInView');
+export function usesWindowOrPageValue(a) {
+  const type = a?.action_type ?? a?.actionType;
+  if (!['assert-element-has', 'assert-any', 'remember'].includes(type)) return false;
+  let s;
+  try { s = typeof a.value === 'string' ? JSON.parse(a.value) : a.value; } catch { return false; }
+  if (type === 'remember') return s?.from === 'js' || s?.from === 'size';
+  return type === 'assert-any' ? Array.isArray(s?.checks) && s.checks.some(usesWindowOrPageValue) : Array.isArray(s?.rules) && s.rules.some(newRule);
+}
+
 const parts = (v) => (/^\d+\.\d+\.\d+$/.test(String(v || '')) ? String(v).split('.').map(Number) : null);
 export function olderThan(a, b) {
   const x = parts(a) || [0, 0, 0], y = parts(b);
@@ -352,6 +366,7 @@ export function neededApp(actions, needs = NEEDS, { filled = false, failWhen = n
     if (!turnedOff(a) && looksAtPageValue(a)) take(PAGE_VALUE_APP);
     if (!turnedOff(a) && checksThere(a)) take(THERE_APP);
     if (!turnedOff(a) && checksTag(a)) take(TAG_APP);
+    if (!turnedOff(a) && usesWindowOrPageValue(a)) take(WINDOW_APP);
     if (type === 'assert-list') {
       let spec = {};
       try { spec = JSON.parse(a.value) || {}; } catch { /* the engine says so */ }

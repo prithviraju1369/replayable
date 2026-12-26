@@ -44,6 +44,10 @@ const tagProblem = (s) => (!/^[a-z][a-z0-9-]{0,60}$/i.test(String(s.tag || '')) 
   : s.op !== 'present' && s.op !== 'absent' && !/^(?::text|:data|[a-z_@:][a-z0-9_.:@-]{0,80})$/i.test(String(s.read || '')) ? 'it does not say what of the tag to look at'
     : !TAG_BARE.has(s.op) && !filled(s.value) ? 'it does not say what the tag should have'
       : filled(s.which) && !/^(?:meta|link)$/i.test(s.tag) ? 'it names one of several tags in a way only a meta or a link tag has' : null);
+// One value by its name, as the browser's console takes it (runner browserSteps.js rememberPageValue): no code, no [*].
+const PAGE_VALUE = /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.(?:[\p{L}_$][\p{L}\p{N}_$]*|\d+)|\[(?:\d+|"[^"\\]*"|'[^'\\]*')\])*$/u;
+const isPageValue = (v) => typeof v === 'string' && v.trim().length <= 300 && PAGE_VALUE.test(v.trim());
+const SIZES = new Set(['width', 'height', 'x', 'y']);
 const SPEC_RULES = {
   'assert-element-has': (_a, s) => (Array.isArray(s?.rules) && s.rules.length > 1 && s.rules.some(r => r?.kind === 'state' && r.name === 'absent') ? 'a check that something is not on the page at all cannot check anything else about it' : !Array.isArray(s?.rules) || !s.rules.length ? 'it has no rules to check' : s.rules.some(r => !ELEMENT_RULES.has(r?.kind)) ? 'it has a rule this version does not know' : null),
   'assert-list': (_a, s) => (Array.isArray(s?.rules) && s.rules.some(r => !KNOWN_LIST_RULES.has(r?.kind)) ? 'it has a rule this version does not know'
@@ -53,7 +57,7 @@ const SPEC_RULES = {
   'assert-compare': (_a, s) => (!s?.left || !Array.isArray(s?.right) || !s.right.length ? 'it does not say which values to compare' : null),
   'assert-network-request': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),
   'assert-network-not-called': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which request it is about' : null),
-  'remember': (_a, s) => (!/^[A-Z][A-Z0-9_]*$/.test(String(s?.name || '')) ? 'it does not say under which name to remember the value' : null),
+  'remember': (_a, s) => (!/^[A-Z][A-Z0-9_]*$/.test(String(s?.name || '')) ? 'it does not say under which name to remember the value' : s.from === 'js' && !isPageValue(s.js) ? 'it does not say which JavaScript value of the page to remember' : s.from === 'size' && !SIZES.has(s.size) ? 'it does not say which size to remember' : null),
   'api-call': (_a, s) => (!filled(s?.url) ? 'it has no address to call' : null),
   'force-response': (_a, s) => (!filled(s?.urlPattern) ? 'it does not say which requests to answer' : null),
   'db-query': (_a, s) => (!filled(s?.query) || !filled(s?.connection) ? 'it has no query, or does not say which database to ask' : null),
@@ -78,7 +82,7 @@ export function problemOfStep(a) {
   if (!type) return 'it does not say what to do';
   if (type === 'condition') return 'a “condition” step exists only in a run; a test holds the start and the end of a block instead';
   if (!KNOWN.has(type) && !Object.prototype.hasOwnProperty.call(NEEDS, type) && !STORED_ONLY.has(type)) return `steps of the kind “${String(type).slice(0, 60)}” do not exist`;
-  if (NEEDS_ELEMENT.has(type) && !locatorsOfStep(a).length && !codeLocator(a) && !(type === 'assert-element-has' && COUNTED(specOf(a)))) return 'it does not say which element it is about';
+  if (NEEDS_ELEMENT.has(type) && !locatorsOfStep(a).length && !codeLocator(a) && !(type === 'assert-element-has' && COUNTED(specOf(a))) && !(type === 'remember' && specOf(a)?.from === 'js')) return 'it does not say which element it is about';
   if (type === 'navigate' && !filled(a.url)) return 'it does not say which address to open';
   if (type === 'wait-for-url' && !filled(a.value) && !filled(a.url)) return 'it does not say which page to wait for';
   if ((type === 'press' || type === 'assert-url-contains' || type === 'assert-text-visible' || type === 'assert-text-not-visible') && !filled(a.value)) return type === 'press' ? 'it does not say which key to press' : 'it does not say what to look for';

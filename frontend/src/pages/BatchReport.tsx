@@ -172,7 +172,7 @@ export function BatchReport() {
       {/* One line that says how it went (the usability review of 2026-12-06, B10): how many tests passed and how long
           it took. A batch in which nothing could run is not "Failed": nothing was tested, and the box below says why. */}
       <p className={`text-sm font-medium mb-1 ${statusColor}`} data-testid="batch-headline">
-        {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${runs.length === 1 ? 'test has' : 'tests have'} finished`
+        {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${new Set(runs.map(r => r.session_id)).size < runs.length ? 'test runs have' : runs.length === 1 ? 'test has' : 'tests have'} finished`
           : nothingRan ? NOTHING_RAN
           : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length)].filter(Boolean).join(' · ')}
       </p>
@@ -348,7 +348,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
             <div key={key} className="border border-line rounded-md bg-card" data-testid="batch-group">
               <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line bg-raised/60 rounded-t-md">
                 <span className="text-sm font-semibold text-ink">{ref?.copy || ref?.name || 'Group'}</span>
-                {ref?.engine && <Badge tone="neutral" title="The plan runs in several browsers: this group ran once in each, in a browser window of its own.">{engineName(ref.engine)}</Badge>}
+                {ref?.engine && <Badge tone="neutral" title="The plan runs in several browsers: this group ran once in each, from its first test to its last.">{engineName(ref.engine)}</Badge>}
                 {ref?.copy && <Badge tone="info" title={`The group “${ref.name}” with a row of its dataset`}>{row ? `Data row: ${row}` : 'With data'}</Badge>}
                 {!busy && runsTookMs(ordered) != null && <span className="text-xs text-muted tabular-nums" data-testid="batch-group-took">Took {formatDuration(runsTookMs(ordered))}</span>}
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>

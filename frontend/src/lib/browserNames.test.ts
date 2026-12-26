@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BROWSER_NAMES, ENGINE_SMALL_PRINT, DEFAULT_BROWSER, DEVICE_LABEL, engineName, engineNames, browserWords, gridLabel, browserOfRun } from './browserNames.ts';
+import { GRID_BROWSERS } from '../../../backend/src/lib/browserstack.js';
+import { GRID_NAMES, BROWSER_NAMES, ENGINE_SMALL_PRINT, DEFAULT_BROWSER, DEVICE_LABEL, engineName, engineNames, browserWords, gridLabel, browserOfRun } from './browserNames.ts';
 
 // The QA-terms review of 2026-12-07 (N11): the batch form, the run dialog and the run page each had
 // their own names for the three built-in browsers.
@@ -14,6 +15,12 @@ test('one list of browser names: the name people know; the engine only in the sm
   // no engine name in a browser's name (the third look of 2026-12-07); what really runs is said once, small
   for (const name of Object.values(BROWSER_NAMES)) assert.doesNotMatch(name, /Chromium|WebKit|\(/);
   assert.match(ENGINE_SMALL_PRINT, /Chromium/); assert.match(ENGINE_SMALL_PRINT, /WebKit/); assert.match(ENGINE_SMALL_PRINT, /not Apple’s own app/);
+});
+
+test('every BrowserStack browser a batch plan may name has a name, the one its runs show', () => {
+  assert.deepEqual(Object.keys(GRID_NAMES).sort(), GRID_BROWSERS.map((b: any) => b.id).sort());
+  for (const b of GRID_BROWSERS as any[]) assert.equal(engineName(b.id), gridLabel({ provider: 'browserstack', ...b }).replace(' · ', ' on '));
+  assert.equal(engineNames(['chromium', 'edge-win11']), 'Chrome and Edge on Windows 11');
 });
 
 test('a run names its browser from the same list, whatever was stored with it', () => {

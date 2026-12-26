@@ -21,10 +21,16 @@ export const DEFAULT_BROWSER = BROWSER_NAMES.chromium;
 /** The built-in engines, in the order they are offered. */
 export const BROWSER_ENGINES = ['chromium', 'firefox', 'webkit'] as const;
 
-/** The name of a built-in engine by its id; an id that is not one stays as it is. */
+/** The browsers of BrowserStack a batch plan may name (backend lib/browserstack.js GRID_BROWSERS), in a list of names. */
+export const GRID_NAMES: Record<string, string> = {
+  'edge-win11': 'Edge on Windows 11', 'firefox-win11': 'Firefox on Windows 11', 'webkit-mac': 'Safari on OS X Sonoma',
+  'chrome-win11': 'Chrome on Windows 11', 'chrome-mac': 'Chrome on OS X Sonoma',
+};
+
+/** The name of a browser by its id, built in or BrowserStack's; an id that is neither stays as it is. */
 export function engineName(id: string | null | undefined): string {
   const key = String(id ?? '').toLowerCase();
-  return BROWSER_NAMES[key] || String(id ?? '');
+  return BROWSER_NAMES[key] || GRID_NAMES[key] || String(id ?? '');
 }
 
 /** "Chrome, Firefox and Safari" */

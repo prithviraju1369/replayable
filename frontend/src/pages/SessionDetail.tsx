@@ -529,7 +529,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                 <p className="order-4 sm:col-span-2 text-xs text-muted -mt-1.5">The run behaves like that phone or tablet: its screen size and touch. Design checks still compare against the frames the steps were recorded with.</p>
               )}
               {mobileBlocked && execution !== 'browser' && (
-                <p className="order-5 sm:col-span-2 text-xs text-warning-fg -mt-1.5">Phones and tablets cannot be chosen with {noMobile.join(', ')}: phone and tablet emulation needs Chrome. Desktop sizes work in every browser.</p>
+                <p className="order-5 sm:col-span-2 text-xs text-warning-fg -mt-1.5">Phones and tablets cannot be chosen with {[...new Set(noMobile)].join(', ')}: a phone’s or tablet’s screen needs Chrome or Edge. Desktop sizes work in every browser.</p>
               )}
             </div>
 
@@ -545,7 +545,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
                     </label>
                   ))}
                 </div>
-                {extraEngines && <p className="text-xs text-muted mt-1.5">{engineSaid ? `${engineSaid} ` : ''}Checks of what the page sent or received are made in Chrome only; in Firefox and Safari they are reported as not checked.</p>}
+                {extraEngines && <p className="text-xs text-muted mt-1.5">{engineSaid ? `${engineSaid} ` : ''}Checks of what the page sent or received are made in Chrome and Edge only; in Firefox and Safari they are reported as not checked.</p>}
                 {extraEngines && <p className="text-[11px] text-subtle mt-1" data-testid="engine-small-print">{ENGINE_SMALL_PRINT}</p>}
                 {runCount === 0 && <p className="text-xs text-danger-fg mt-1.5">Pick at least one browser.</p>}
               </div>
@@ -2304,7 +2304,7 @@ export function SessionDetail() {
                             )}
                             {isElementHas && (
                               <div className="px-4 pb-3 -mt-1">
-                                <ElementHasEditor value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} variables={[...rememberedHere, ...sessionVariables.environmentNames.filter(n => !rememberedHere.includes(n)), 'TODAY', 'TOMORROW', 'YESTERDAY']} />
+                                <ElementHasEditor remembered={rememberedHere} value={a.value} onSave={v => handleUpdateAction(a.id, 'value', v)} variables={[...rememberedHere, ...sessionVariables.environmentNames.filter(n => !rememberedHere.includes(n)), 'TODAY', 'TOMORROW', 'YESTERDAY']} />
                               </div>
                             )}
                             {a.action_type === 'block-start' && (

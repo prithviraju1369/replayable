@@ -502,7 +502,7 @@ export type PlanSelection = { kind: 'tag'; tag: string } | { kind: 'story'; stor
 export interface SavedBatch {
   id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null;
   selection: PlanSelection; project_ids: string[] | null; project_names: string[] | null;
-  /** How it runs: the device (null = each test at its recorded size), the browsers (null = Chrome), an AI summary of its batches. */
+  /** How it runs: the device (null = each test at its recorded size), the browsers, BrowserStack's by their id (null = Chrome), an AI summary of its batches. */
   device: string | null; engines: string[] | null; ai_analysis: boolean;
   lines: string[][]; tests: SavedBatchTest[][]; group_names: string[]; group_helpers: Record<string, 'once' | 'each'>[]; group_copies: PlanCopy[][]; /** By place, as `lines`. */ group_rows: (OwnRow | null)[][]; test_copies: Record<string, PlanCopy[]>; loose: SavedBatchTest[];
   left_out: Record<string, string[]>;

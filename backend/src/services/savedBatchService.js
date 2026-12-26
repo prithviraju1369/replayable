@@ -23,7 +23,7 @@
 import * as testData from './testDataService.js';
 import { query } from '../db/connection.js';
 import { getDeviceProfile, requireDeviceForEngines } from '../lib/devices.js';
-import { requireEngines, enginesNeedCrossBrowser } from '../lib/browserstack.js';
+import { requirePlanBrowsers, enginesNeedCrossBrowser } from '../lib/browserstack.js';
 
 export const MAX_LINES = 200, MAX_PER_LINE = 20, MAX_TAG = 100;
 const bad = (message, code = 'INVALID', status = 400) => Object.assign(new Error(message), { status, code });
@@ -123,11 +123,11 @@ async function cleanProjects(orgId, raw) {
   if (rows.length !== ids.length) throw bad('A project of this plan is not one of this workspace\'s projects', 'NOT_FOUND', 404);
   return ids;
 }
-/** How it runs: the device (null = each test at its recorded size), the browsers (null = Chromium). */
+/** How it runs: the device (null = each test at its recorded size), the browsers, BrowserStack's included (null = Chromium). */
 function cleanRunSettings(device, engines) {
   const d = device == null || device === '' ? null : String(device);
   if (d && !getDeviceProfile(d)) throw bad(`There is no device or screen size called “${d.slice(0, 60)}”`);
-  const list = engines == null || (Array.isArray(engines) && !engines.length) ? null : requireEngines(engines);
+  const list = engines == null || (Array.isArray(engines) && !engines.length) ? null : requirePlanBrowsers(engines);
   const e = enginesNeedCrossBrowser(list) ? list : null;
   if (e && d) requireDeviceForEngines(getDeviceProfile(d), e);
   return { device: d, engines: e ? e.map(x => x.id) : null };

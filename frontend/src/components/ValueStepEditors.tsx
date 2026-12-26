@@ -10,6 +10,7 @@ import { PAGE_CHOICES, TEXT_CHOICES, PART_CHOICES, OPS_WITHOUT_EXPECTED } from '
 import { isGeneratedName } from '../lib/generatedValues';
 import type { PageSpec, RememberSpec } from '../lib/stepWords.js';
 import { SaveStep } from './SaveStep';
+import { elementSpec, pageValueProblem } from '../lib/rememberStep';
 import { TagCheckEditor } from './TagCheckFields';
 import type { TagSpec } from '../lib/tagCheck';
 
@@ -77,20 +78,26 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [] }: { val
   const [name, setName] = useState(parsed.name || '');
   // A step that came from code reads the text an element holds, or a field's raw value:
   // shown as the nearest choice, and kept as it is while that choice is not changed.
-  const fromNow = parsed.from === 'value' || parsed.from === 'raw' ? 'value' : parsed.from === 'attribute' ? 'attribute' : 'text';
-  const [from, setFrom] = useState<'text' | 'value' | 'attribute'>(fromNow);
+  type Keep = 'text' | 'value' | 'attribute' | 'height' | 'width' | 'other';
+  const page = parsed.from === 'js';
+  const fromNow: Keep = parsed.from === 'value' || parsed.from === 'raw' ? 'value' : parsed.from === 'attribute' ? 'attribute' : parsed.from === 'size' && (parsed.size === 'height' || parsed.size === 'width') ? parsed.size : parsed.from && !['text', 'content'].includes(parsed.from) ? 'other' : 'text';
+  const [from, setFrom] = useState<Keep>(fromNow);
+  const [js, setJs] = useState(parsed.js || '');
   const [attribute, setAttribute] = useState(parsed.attribute || '');
   const [pattern, setPattern] = useState(parsed.pattern || '');
   const [waitSeconds, setWaitSeconds] = useState(parsed.timeoutMs != null ? String(parsed.timeoutMs / 1000) : '');
-  const same = name === (parsed.name || '') && from === fromNow && attribute === (parsed.attribute || '') && pattern === (parsed.pattern || '')
+  const same = name === (parsed.name || '') && js === (parsed.js || '') && from === fromNow && attribute === (parsed.attribute || '') && pattern === (parsed.pattern || '')
     && waitSeconds === (parsed.timeoutMs != null ? String(parsed.timeoutMs / 1000) : '');
   let patternProblem: string | null = null;
   if (pattern.trim()) { try { const m = pattern.trim().match(/^\/(.+)\/([a-z]*)$/s); new RegExp(m ? m[1] : pattern.trim(), m ? m[2].replace(/[^dimsuy]/g, '') : ''); } catch { patternProblem = 'This pattern is not valid.'; } }
   const nameProblem = !name ? 'Give it a name.' : !NAME.test(name) ? 'Capital letters, digits and _ only, starting with a letter.' : isGeneratedName(name) ? 'That name is one a run fills in by itself.' : taken.includes(name) ? 'Another step of this test remembers a value under this name.' : null;
   const renamed = !!parsed.name && name !== parsed.name && usedBy.length > 0;
   const save = () => {
-    const next: RememberSpec = { name, from: from === fromNow && parsed.from ? parsed.from : from, ...(from === fromNow && parsed.of ? { of: parsed.of } : {}), ...(parsed.target ? { target: parsed.target } : {}) };
-    if (from === 'attribute' && attribute.trim()) next.attribute = attribute.trim();
+    // What is not changed here stays as it was, also what only a step from code has.
+    const { label: _l, sample: _s, attribute: _a, pattern: _p, timeoutMs: _t, ...kept } = parsed;
+    const next: RememberSpec = page ? { ...kept, name, js: js.trim() } : from === fromNow ? { from: 'text', ...kept, name } : { ...elementSpec(name, from, attribute, parsed.target || '') };
+    if (!next.target) delete next.target;
+    if (from === 'attribute' && attribute.trim()) next.attribute = attribute.trim(); else if (from === fromNow && parsed.from !== 'attribute' && parsed.attribute) next.attribute = parsed.attribute;
     if (pattern.trim()) next.pattern = pattern.trim();
     const secs = parseFloat(waitSeconds);
     if (Number.isFinite(secs) && secs > 0) next.timeoutMs = Math.round(secs * 1000);
@@ -99,7 +106,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [] }: { val
   return (
     <div className="rounded-md border border-line bg-raised p-3 text-xs space-y-2" data-testid="remember-editor">
       <div className="text-muted">
-        {parsed.target ? <>Remembers a value from <span className="text-ink font-medium">{parsed.target}</span>. Each run keeps whatever is there then.</> : 'Remembers a value from the element. Each run keeps whatever is there then.'}
+        {page ? 'Remembers a value of the page’s own scripts. Each run keeps whatever it is then.' : parsed.target ? <>Remembers a value from <span className="text-ink font-medium">{parsed.target}</span>. Each run keeps whatever is there then.</> : 'Remembers a value from the element. Each run keeps whatever is there then.'}
       </div>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
         <label htmlFor="remember-name" className="text-muted">Name</label>
@@ -108,14 +115,22 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [] }: { val
           {nameProblem ? <div className="text-danger-fg mt-0.5">{nameProblem}</div> : <div className="text-subtle mt-0.5">Later steps use it as <span className="font-mono text-ink">{`{{${name}}}`}</span>.</div>}
         </div>
         <label htmlFor="remember-from" className="text-muted">Keep</label>
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <Select id="remember-from" value={from} onChange={e => setFrom(e.target.value as 'text' | 'value' | 'attribute')} className="!w-auto text-xs">
+        {page ? (
+          <div className="min-w-0">
+            <Input id="remember-from" value={js} onChange={e => setJs(e.target.value)} spellCheck={false} aria-label="The value’s name in the browser’s console" placeholder="window.innerHeight" className="!w-64 max-w-full text-xs font-mono" />
+            {pageValueProblem(js) && <div className="text-danger-fg mt-0.5">{pageValueProblem(js)}</div>}
+          </div>
+        ) : <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <Select id="remember-from" value={from} onChange={e => setFrom(e.target.value as Keep)} className="!w-auto text-xs">
             <option value="text">the text it shows</option>
             <option value="value">what the field holds</option>
             <option value="attribute">one of its details</option>
+            <option value="height">its height</option>
+            <option value="width">its width</option>
+            {fromNow === 'other' && <option value="other">what the code reads</option>}
           </Select>
           {from === 'attribute' && <Input value={attribute} onChange={e => setAttribute(e.target.value)} placeholder="href, data-id…" aria-label="The detail (attribute) to keep" className="!w-36 text-xs font-mono" />}
-        </div>
+        </div>}
         <label htmlFor="remember-pattern" className="text-muted">Only a part</label>
         <div className="min-w-0">
           <Input id="remember-pattern" value={pattern} onChange={e => setPattern(e.target.value)} placeholder="Order #(\S+)" spellCheck={false} className="!w-64 max-w-full text-xs font-mono" />
@@ -133,7 +148,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [] }: { val
         </p>
       )}
       {usedBy.length === 0 && parsed.name && <p className="text-muted">No later step uses it yet: put <span className="font-mono text-ink">{`{{${parsed.name}}}`}</span> into a step's value, or pick it under "Use a variable".</p>}
-      <SaveStep dirty={!same} onSave={save} disabled={!!nameProblem || !!patternProblem || (from === 'attribute' && !attribute.trim())} />
+      <SaveStep dirty={!same} onSave={save} disabled={!!nameProblem || (page && !!pageValueProblem(js)) || !!patternProblem || (from === 'attribute' && !attribute.trim())} />
     </div>
   );
 }

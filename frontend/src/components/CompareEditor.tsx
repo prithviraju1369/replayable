@@ -13,7 +13,7 @@ import { SaveStep } from './SaveStep';
 
 const OP_WORDS: Record<string, string> = { equals: 'is', notEquals: 'is not', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most', before: 'is before', after: 'is after', contains: 'contains' };
 const AS_WORDS: Record<string, string> = { number: 'numbers', date: 'dates', text: 'text' };
-const whatIs = (v: CompareValue) => (v.kind === 'list' ? (v.agg === 'count' ? 'how many there are in a list' : 'a list added up') : v.kind === 'value' ? (/\{\{/.test(String(v.value)) ? 'a value remembered earlier' : 'a number') : v.from === 'value' ? 'what a field holds' : 'a value on the page');
+const whatIs = (v: CompareValue) => (v.kind === 'list' ? (v.agg === 'count' ? 'how many there are in a list' : 'a list added up') : v.kind === 'value' ? (/\{\{/.test(String(v.value)) ? 'a value remembered earlier' : Number.isFinite(Number(v.value)) ? 'a number' : 'a text') : v.from === 'value' ? 'what a field holds' : 'a value on the page');
 
 export function CompareEditor({ value, onSave }: { value: string | null; onSave: (value: string) => void }) {
   const parsed: Partial<CompareSpec> = (() => { try { return JSON.parse(value || '{}') || {}; } catch { return {}; } })();
@@ -27,7 +27,7 @@ export function CompareEditor({ value, onSave }: { value: string | null; onSave:
   const now: CompareSpec = { ...(parsed as CompareSpec), left, op, right, as };
   const problems = [
     right.length === 0 ? 'There is nothing to compare the value with.' : null,
-    right.some(t => t.kind === 'value' && String(t.value ?? '').trim() === '') ? 'A number is missing.' : null,
+    right.some(t => t.kind === 'value' && String(t.value ?? '').trim() === '') ? (as === 'number' ? 'A number is missing.' : 'A text is missing.') : null,
     tooManyValues(right.length),
   ].filter(Boolean) as string[];
   const nameField = (v: CompareValue, onChange: (label: string) => void, aria: string) => (
@@ -37,7 +37,7 @@ export function CompareEditor({ value, onSave }: { value: string | null; onSave:
   return (
     <div className="rounded-md border border-line bg-raised p-3 text-xs space-y-2" data-testid="compare-editor">
       <div className="text-ink font-medium" data-testid="compare-words">{compareSentence(now)}</div>
-      <div className="text-muted">The values are read as {AS_WORDS[as]}, each where it was clicked in the recorder.</div>
+      <div className="text-muted">The values are read as {AS_WORDS[as]}{[left, ...right].some(v => v.kind !== 'value') ? ', each where it was clicked in the recorder' : ''}.</div>
       <div className="flex flex-wrap items-center gap-1.5">
         {nameField(left, label => { setLeft(v => ({ ...v, label })); touch(); }, 'What the judged value is called')}
         <span className="text-subtle">({whatIs(left)})</span>
@@ -48,14 +48,14 @@ export function CompareEditor({ value, onSave }: { value: string | null; onSave:
       <ul className="space-y-1.5">
         {right.map((t, i) => (
           <li key={i} className="flex flex-wrap items-center gap-1.5" data-testid="compare-term">
-            {as === 'number' && (
+            {as === 'number' && (right.length > 1 || t.sign === '-') && (
               <Select value={t.sign === '-' ? '-' : '+'} onChange={e => setTerm(i, { sign: e.target.value as '+' | '-' })} aria-label="Added or taken away" className="!w-auto text-xs">
                 <option value="+">plus</option>
                 <option value="-">minus</option>
               </Select>
             )}
             {t.kind === 'value' && !/\{\{/.test(String(t.value))
-              ? <Input value={String(t.value ?? '')} onChange={e => setTerm(i, { value: e.target.value, label: e.target.value })} placeholder="a number" aria-label="A number" className="!w-28 text-xs" />
+              ? <Input value={String(t.value ?? '')} onChange={e => setTerm(i, { value: e.target.value, label: e.target.value })} placeholder={as === 'number' ? 'a number' : 'a text'} aria-label={as === 'number' ? 'A number' : 'A text'} className={as === 'number' ? '!w-28 text-xs' : '!w-56 max-w-full text-xs'} />
               : nameField(t, label => setTerm(i, { label }), 'What this value is called')}
             <span className="text-subtle">({whatIs(t)})</span>
             {right.length > 1 && <IconButton size="sm" tone="danger" label="Leave this value out" onClick={() => { setRight(rs => rs.filter((_, k) => k !== i)); touch(); }}><X /></IconButton>}

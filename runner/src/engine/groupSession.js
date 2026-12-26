@@ -4,7 +4,8 @@
 // values it remembered. Nothing of it leaves this computer (the platform gives the group's next test
 // only to the computer that ran the one before: backend jobService.leaseNext, `pinned_worker_id`).
 // `job.keep` = { key, pos, last } (backend runService.dispatchRun). Desktop app 1.1.44
-// (backend lib/stepVersions.js GROUP_APP): an older one does not take such a job.
+// (backend lib/stepVersions.js GROUP_APP): an older one does not take such a job. On BrowserStack
+// (2026-12-24, our cloud's runner only) the group's tests share one session of theirs the same way.
 
 const kept = new Map();        // key → { browser, engine, state, timer }
 // A group whose next test never comes (it was cancelled, the batch was stopped) frees its browser.

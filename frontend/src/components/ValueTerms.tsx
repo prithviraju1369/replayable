@@ -30,7 +30,7 @@ export function ValueTerms({ terms, names, sums, onChange }: {
               )}
               {t.kind === 'name'
                 ? <span className="font-mono text-[11px] bg-card border border-line rounded px-1.5 py-0.5 text-ink" title="A value the test remembered">{t.name}</span>
-                : <Input value={t.value} onChange={e => set(i, { value: e.target.value })} placeholder={sums ? 'a number' : '201'} aria-label={sums ? 'A number' : 'What it should be'} className={`${sums ? '!w-24' : '!w-48'} text-xs`} />}
+                : <Input value={t.value} onChange={e => set(i, { value: e.target.value })} placeholder={sums ? 'a number' : 'a text'} aria-label={sums ? 'A number' : 'What it should be'} className={`${sums ? '!w-24' : '!w-48'} text-xs`} />}
               <IconButton size="sm" tone="danger" label="Leave this value out" onClick={() => onChange(terms.filter((_, k) => k !== i).map((x, k) => (k === 0 ? { ...x, sign: '+' } : x)))}><X /></IconButton>
             </li>
           ))}

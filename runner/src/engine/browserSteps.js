@@ -13,6 +13,7 @@
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
 import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
+import { parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
 import { isSensitiveField, redactKnownValues, REDACTED_VALUE } from './bodyRedaction.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
 import { checkWaitOf, itemHandles, openWaitOf } from './codeLocator.js';
@@ -336,7 +337,7 @@ function readPageValue(parts) {
     if (v === null) return { text: 'null', none: true };
     if (typeof v === 'function') return { text: '[function]', none: false };
     // A long text that is an object written as text is cut like one.
-    if (typeof v !== 'object') { const s = String(v); return { text: s.slice(0, LONG), cut: s.length > LONG && /^\s*[[{]/.test(s), none: v === '' }; }
+    if (typeof v !== 'object') { const s = String(v); return { text: s.slice(0, LONG), cut: s.length > LONG && /^\s*[[{]/.test(s), long: s.length > LONG, none: v === '' }; }
     let t; try { t = JSON.stringify(v, function (k, x) { if (x !== null && typeof x === 'object' && stored(x)) kept = true; return x; }); } catch { /* it holds itself, or an element of the page */ }
     if (typeof t !== 'string') t = Object.prototype.toString.call(v);
     return { text: t.slice(0, LONG), cut: t.length > LONG, none: t === '[]' || t === '{}' && Object.keys(v).length === 0 };
@@ -361,6 +362,11 @@ function readPageValue(parts) {
       }
       // __netCapture: the runner's own list of what servers answered (networkCapture.js).
       if (stored(v) || parts[i] === '__netCapture' || (parts[i] === 'cookie' && /Document\]$/.test(kind(v)))) kept = true;
+      // A password field, whatever way leads to it, and a piece of markup that holds one with its value written in.
+      try {
+        if (typeof v === 'object' && /^input$/i.test(v.tagName || '') && String(v.type).toLowerCase() === 'password') kept = true;
+        if (/^(innerHTML|outerHTML|srcdoc|data|nodeValue|textContent|wholeText)$/.test(parts[i]) && /<input[^>]*type\s*=\s*["']?password/i.test(String(v[parts[i]]))) kept = true;
+      } catch { /* it does not say what it is */ }
       let got; try { got = v[parts[i]]; } catch { got = undefined; }
       // window.basket is also the element with id="basket": that is no value of the page's scripts.
       if (i === 0 && (got instanceof Element || got instanceof HTMLCollection) && !Object.prototype.hasOwnProperty.call(window, parts[0])) got = undefined;
@@ -413,6 +419,41 @@ const cleanText = (t, deep = 0) => {
 };
 const cleanAll = (v, deep) => (typeof v === 'string' ? cleanText(v, deep) : Array.isArray(v) ? v.map(x => cleanAll(x, deep)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, privateName(k) && x !== null && x !== '' && typeof x !== 'boolean' ? REDACTED_VALUE : cleanAll(x, deep)])) : v);
 const sayable = ({ text: t, cut }, parts, kept, secrets) => (kept || cut || parts.some(p => typeof p === 'string' && privateName(p)) ? null : clipText(redactKnownValues(cleanText(t), secrets), 120));
+// Why nothing was found under a name: which part of it the page has, and what may have been meant.
+function notThere(parts, last) {
+  const any = parts.includes(ANY_ENTRY), meant = last.near ? `, did you mean “${writtenAs([last.near])}”?` : '';
+  return parts[last.lost] === ANY_ENTRY ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it is not a list`
+    : last.lost > 0 && last.lost < parts.length ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it has no “${writtenAs(parts.slice(last.lost, last.lost + 1))}”${meant}`
+    : last.lost === parts.length && any ? 'no entry of the list has it' : last.lost === 0 ? `the page has no “${writtenAs(parts.slice(0, 1))}”${meant || ': is the name written right?'}` : 'it is not there';
+}
+// "Remember a value" of the page's own scripts (`remember` { name, from: 'js', js, pattern? }): window.innerHeight,
+// document.title, digitalData.page.name. One value, so no [*]. What a run may not say (a cookie, a stored value,
+// what looks like a sign-in) is not kept either: a kept value is shown on the run and typed into later steps.
+export const remembersPageValue = (spec) => !!spec && spec.from === 'js';
+export async function rememberPageValue(page, action, { networkLog } = {}) {
+  const spec = parseRememberSpec(action.value), parts = pageValueParts(spec.js), secrets = networkLog?.secrets || [];
+  const about = { target: `“${text(spec.js, 80).trim()}” in the page’s JavaScript` };
+  const fail = (reason) => Object.assign(new Error(rememberFailureMessage({ ...spec, ...about }, reason)), { details: { kind: 'remember', name: spec.name, target: about.target, reason } });
+  if (!parts || parts.includes(ANY_ENTRY)) throw fail('this is not the name of one value. Write it like window.innerHeight, document.title or dataLayer[0].event');
+  const own = Number(spec.timeoutMs), deadline = Date.now() + checkWaitOf(action, own > 0 ? own : CHECK_MS);
+  for (let last = { found: [], lost: 0 }; ;) {
+    const read = await page.evaluate(readPageValue, parts).catch(() => null);
+    if (read) last = read;
+    const f = last.found[0];
+    let reason = f ? null : notThere(parts, last);
+    if (read && f) {
+      if (last.kept || parts.some(privateName) || cleanText(f.text) !== f.text || redactKnownValues(f.text, secrets) !== f.text) throw fail(`it is ${NOT_SAID}, so it is not kept`);
+      if (f.cut || f.long || f.text === '[function]') reason = f.cut || f.long ? 'it is too long to keep' : 'it is a function, not a value';
+      else {
+        const got = f.none ? { ok: false, reason: 'it is empty' } : rememberFrom({ from: 'text', pattern: spec.pattern }, { text: f.text });
+        if (got.ok) return { selectorUsed: null, remembered: { [spec.name]: got.value }, visualComparison: { kind: 'remember', name: spec.name, value: got.value, target: about.target } };
+        reason = got.reason;
+      }
+    }
+    if (Date.now() >= deadline) throw fail(reason || 'it could not be read');
+    await new Promise(r => setTimeout(r, POLL_MS));
+  }
+}
 async function assertPageValue(page, spec, deadline, secrets = []) {
   const parts = pageValueParts(spec.name);
   if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);
@@ -428,11 +469,7 @@ async function assertPageValue(page, spec, deadline, secrets = []) {
     if (got && judgePageValue(parts, got, spec)) return { selectorUsed: null, visualComparison: { ...details, actual: shown[0] ?? null, passed: true } };
     if (Date.now() >= deadline) {
       const more = last.found.length > shown.length ? ` and ${last.found.length - shown.length} more` : '';
-      const meant = last.near ? `, did you mean “${writtenAs([last.near])}”?` : '';
-      const is = last.found.length ? (op === 'notExists' ? 'it is there' : shown.length ? `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}` : `the page has ${last.found.some(f => f.cut) && !last.kept ? 'a value too long to show' : NOT_SAID}`)
-        : parts[last.lost] === ANY_ENTRY ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it is not a list`
-        : last.lost > 0 && last.lost < parts.length ? `“${writtenAs(parts.slice(0, last.lost))}” is there, it has no “${writtenAs(parts.slice(last.lost, last.lost + 1))}”${meant}`
-        : last.lost === parts.length && any ? 'no entry of the list has it' : last.lost === 0 ? `the page has no “${writtenAs(parts.slice(0, 1))}”${meant || ': is the name written right?'}` : 'it is not there';
+      const is = last.found.length ? (op === 'notExists' ? 'it is there' : shown.length ? `the page has ${shown.map(s => `“${s}”`).join(', ')}${more}` : `the page has ${last.found.some(f => f.cut) && !last.kept ? 'a value too long to show' : NOT_SAID}`) : notThere(parts, last);
       const should = op === 'exists' ? 'should be there' : op === 'notExists' ? 'should not be there' : opShould(op, spec.value);
       throw Object.assign(new Error(`${any && !IS_NOT.has(op) ? 'One of ' : ''}${about} ${should} (${is})`), { details: { ...details, actual: shown.join(', ') || null, passed: false } });
     }

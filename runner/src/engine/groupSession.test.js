@@ -26,11 +26,11 @@ after(async () => { await closeAllKept(); await new Promise(r => server.close(r)
 const C = (css) => ({ locator: { css }, key: 'k', shown: 'x', always: true });
 const step = (action_type, css, value = null) => ({ action_type, value: value == null || typeof value === 'string' ? value : JSON.stringify(value), ...(css ? { code: C(css) } : {}) });
 const says = (css, value) => step('assert-element-has', css, { target: css, rules: [{ kind: 'text', op: 'equals', value }] });
-async function run(steps, extra = {}) {
+async function run(steps, extra = {}, more = {}) {
   const actions = steps.map((a, i) => ({ id: `s${i + 1}`, sequence: i + 1, ...a }));
   const results = []; let status = null;
   await executeJob({ runId: `gr-${Math.random().toString(36).slice(2)}`, actions, variables: {}, ...extra }, {
-    reporter: { stepResult: async (_r, res) => { results.push(res); }, runStatus: async (_r, s) => { status = s; }, networkLog: async () => {}, handover: async () => { throw new Error('a group hands nothing to the platform'); } },
+    reporter: { stepResult: async (_r, res) => { results.push(res); }, runStatus: async (_r, s) => { status = s; }, networkLog: async () => {}, handover: async () => { throw new Error('a group hands nothing to the platform'); } }, ...more,
   });
   return { status, failures: results.filter(r => r.status !== 'passed').map(r => `${r.sequence}: ${r.errorMessage}`) };
 }
@@ -67,4 +67,28 @@ test('a kept browser nobody comes for is closed after a while', async () => {
   await new Promise(r => setTimeout(r, 60));
   assert.equal(closed, true);
   assert.equal(takeKept('idle'), null);
+});
+
+// BrowserStack (2026-12-24): the group's tests share one session of theirs; a local Chromium stands in for it.
+const GRID = { provider: 'browserstack', id: 'edge-win11', browser: 'edge', browserVersion: 'latest', os: 'Windows', osVersion: '11', cdp: true, engine: 'chromium', username: 'u-name', accessKey: 'k-secret' };
+test('a group on BrowserStack: one session for its tests, and a session that ended in between is opened again from the same state', async () => {
+  const { chromium } = await import('playwright');
+  const opened = [];
+  const launchBrowser = async () => { const b = await chromium.launch(); opened.push(b); return b; };
+  const key = `bs-${Date.now()}`;
+  const first = await run([{ action_type: 'navigate', url: `${base}/login` }], { grid: GRID, keep: { key, pos: 0, last: false } }, { launchBrowser });
+  assert.deepEqual(first.failures, []);
+  const second = await run([{ action_type: 'navigate', url: `${base}/account` }, says('#who', 'Signed in'), says('#cart', '3 items')], { grid: GRID, keep: { key, pos: 1, last: false } }, { launchBrowser });
+  assert.deepEqual(second.failures, []);
+  assert.equal(opened.length, 1, 'the second test goes on in the same session');
+  // Looks open, and opens no window any more.
+  opened[0].newContext = async () => { throw new Error('Target page, context or browser has been closed'); };
+  const third = await run([{ action_type: 'navigate', url: `${base}/account` }, says('#who', 'Signed in'), says('#cart', '3 items')], { grid: GRID, keep: { key, pos: 2, last: false } }, { launchBrowser });
+  assert.deepEqual(third.failures, []); assert.equal(third.status, 'completed');
+  assert.equal(opened.length, 2, 'a new session'); assert.equal(opened[0].isConnected(), false, 'the old one is closed');
+  // Ended for good, and this side knows.
+  await opened[1].close();
+  const last = await run([{ action_type: 'navigate', url: `${base}/account` }, says('#who', 'Signed in')], { grid: GRID, keep: { key, pos: 3, last: true } }, { launchBrowser });
+  assert.deepEqual(last.failures, []);
+  assert.equal(opened.length, 3); assert.equal(opened[2].isConnected(), false, 'closed after the last test'); assert.equal(keptCount(), 0);
 });

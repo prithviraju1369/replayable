@@ -7,7 +7,8 @@ import { actionsForRun } from './includedTestsService.js';
 import { query } from '../db/connection.js';
 import { headersFromVariables, proxyFromVariables, browserSettingsFromVariables } from '../lib/requestHeaders.js';
 import { DEFAULT_DEVICE } from '../lib/devices.js';
-import { engineRunColumn, localEngine, enginesNeedCrossBrowser } from '../lib/browserstack.js';
+import { engineRunColumn, localEngine, enginesNeedCrossBrowser, planBrowser, isGridBrowser, gridRunColumn, gridJobPayload, gridLabel, firstAddress, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE } from '../lib/browserstack.js';
+import { substituteVariables } from '../lib/variables.js';
 import { getDeviceProfile, requireDeviceForEngines } from '../lib/devices.js';
 import * as sessionService from './sessionService.js';
 import * as projectService from './projectService.js';
@@ -49,7 +50,11 @@ export function sanitizeGithub(github) {
 // batch report groups by.
 export function batchRunTargets(engines) {
   if (!Array.isArray(engines) || engines.length === 0) return [null];
-  return engines.map((engine, i) => ({ engine: engine.id, grid: { ...engineRunColumn(engine), matrixIndex: i } }));
+  // `id` names the browser in the plan; `engine` is a built-in one our runner opens, `target` one of
+  // the organization's own BrowserStack account (a batch plan may have both).
+  return engines.map((b, i) => (isGridBrowser(b)
+    ? { id: b.id, engine: null, target: b, grid: { ...gridRunColumn(b), matrixIndex: i } }
+    : { id: b.id, engine: b.id, target: null, grid: { ...engineRunColumn(b), matrixIndex: i } }));
 }
 
 // What a batch stores as its environment when it has none of its own ("As recorded" on the
@@ -311,14 +316,15 @@ export async function rerunGroup(batchId, groupKey, orgId, { requestedBy = null,
   const env = from.environment_name && from.environment_name !== AS_RECORDED ? await environmentService.getEnvironmentByName(from.environment_name, from.org_id) : null;
   if (from.environment_name && from.environment_name !== AS_RECORDED && !env) throw refuse(409, 'ENVIRONMENT_NOT_FOUND', `The environment “${from.environment_name}” this batch ran in no longer exists.`);
   // In the browser that group ran in (a plan in several browsers runs each group once per browser).
-  const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis, environment: env, projectIds: from.project_ids || null, only: r.group_ref, engines: r.group_ref?.engine ? [localEngine(r.group_ref.engine)].filter(Boolean) : null });
+  const again = await runSavedBatch(saved, from.org_id, { triggeredBy: 'rerun', requestedBy, fromComputer, device: from.device_profile || DEFAULT_DEVICE, aiAnalysis: from.ai_analysis, environment: env, projectIds: from.project_ids || null, only: r.group_ref, engines: r.group_ref?.engine ? [planBrowser(r.group_ref.engine)].filter(Boolean) : null });
   return { batchId: again.batchId, started: again.queued.length, skipped: again.skipped };
 }
 
-// The built-in browsers a batch's runs ran in, as engines (null = plain Chromium).
+// The browsers a batch's runs ran in, BrowserStack's included (null = plain Chromium).
+const BROWSER_ID_SQL = `CASE WHEN r.grid->>'provider' = 'browserstack' THEN r.grid->>'id' ELSE r.grid->>'engine' END`;
 async function enginesOfBatch(batchId) {
-  const { rows } = await query(`SELECT DISTINCT r.grid->>'engine' AS engine, MIN((r.grid->>'matrixIndex')::int) AS at FROM runs r WHERE r.batch_id = $1 AND r.grid->>'provider' = 'local' GROUP BY 1 ORDER BY 2`, [batchId]);
-  const list = rows.map(r => localEngine(r.engine)).filter(Boolean);
+  const { rows } = await query(`SELECT ${BROWSER_ID_SQL} AS id, MIN((r.grid->>'matrixIndex')::int) AS at FROM runs r WHERE r.batch_id = $1 AND r.grid->>'provider' IN ('local', 'browserstack') GROUP BY 1 ORDER BY 2`, [batchId]);
+  const list = rows.map(r => planBrowser(r.id)).filter(Boolean);
   return list.length ? list : null;
 }
 
@@ -388,7 +394,8 @@ export function batchSkipReason(session, environment, environmentName, { asRecor
 // uses it (routes/runs.js). `order` and `withoutStep`: services/runOrderService.js.
 // `leaveOut`: ids of the test's own steps its batch plan leaves out (run as turned off; kept on the run).
 // `leaveOutWhy`: { stepId: { helper, after, afterRun } } for a helper left out because its group ran it already.
-export async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, requestedBy = null, fromComputer = null, datasetRowId = null, order = null, withoutStep = null, leaveOut = null, leaveOutWhy = null, execution = 'auto', onWorker = null } = {}) {
+// `grid`: { target, creds, name, build }: in that browser of the organization's BrowserStack account.
+export async function runOneBatchedSession(batchId, run, session, environmentId, orgId = null, { engine = null, grid = null, requestedBy = null, fromComputer = null, datasetRowId = null, order = null, withoutStep = null, leaveOut = null, leaveOutWhy = null, execution = 'auto', onWorker = null } = {}) {
   try {
     // With the steps of the tests it uses in their places (lib/includedTests.js); a step
     // that cannot be put in place fails this run with the reason.
@@ -411,8 +418,13 @@ export async function runOneBatchedSession(batchId, run, session, environmentId,
     // sent out (its page says "Made new for this run").
     await runService.keepMade(run.id, made);
 
+    // A BrowserStack browser is in their data centre: a site on the person's own network is not there.
+    if (grid && isPrivateAddress(firstAddress(substituteVariables(actions, variables)))) throw new Error(GRID_PRIVATE_ADDRESS_MESSAGE);
+    // Our cloud drives it, also for a pipeline's own batch (`onWorker`): the BrowserStack key never
+    // reaches a computer (as for one test: routes/runs.js). Every plan with these browsers has the cloud.
+    const gridJob = grid ? gridJobPayload(grid.target, { ...grid.creds, sessionName: `${grid.name || 'Test'} · ${gridLabel(grid.target)}`, buildName: grid.build || project?.name, projectName: project?.name }) : null;
     // `onWorker`: the batch runs on that one computer only (a pipeline's machine: routes/runs.js).
-    await runService.dispatchRun(run, runActions, figmaConfig, null, stepVariables, { orgId, engine, execution: onWorker ? 'local' : execution, pinnedWorkerId: onWorker, requestedBy, fromComputer, requestHeaders: { ...(await projectService.getRequestHeaders(session.project_id)), ...headersFromVariables(variables) }, proxy: proxyFromVariables(variables), browserSettings: browserSettingsFromVariables(variables), order });
+    await runService.dispatchRun(run, runActions, figmaConfig, null, stepVariables, { orgId, engine, grid: gridJob, execution: gridJob ? 'hosted' : onWorker ? 'local' : execution, pinnedWorkerId: gridJob ? null : onWorker, requestedBy, fromComputer, requestHeaders: { ...(await projectService.getRequestHeaders(session.project_id)), ...headersFromVariables(variables) }, proxy: proxyFromVariables(variables), browserSettings: browserSettingsFromVariables(variables), order });
   } catch (err) {
     // Through the one way a run that never ran ends: what waits for it is skipped, its batch rolled up.
     await jobService.failRunIfUnfinished(run.id, String(err.message || err).slice(0, 1000));
@@ -547,8 +559,8 @@ export async function listRunBatchesPage(orgId, { limit = undefined, before = un
     `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.saved_batch_id, b.saved_batch_name,
             (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             (SELECT array_agg(p.name ORDER BY p.name) FROM projects p WHERE p.id = ANY(b.project_ids)) AS project_names,
-            -- The built-in browsers its runs ran in, in the order chosen (null = Chrome alone, the ordinary batch).
-            (SELECT array_agg(x.engine ORDER BY x.at) FROM (SELECT r.grid->>'engine' AS engine, MIN((r.grid->>'matrixIndex')::int) AS at FROM runs r WHERE r.batch_id = b.id AND r.grid->>'provider' = 'local' GROUP BY 1) x) AS browsers,
+            -- The browsers its runs ran in, BrowserStack's by their id, in the order chosen (null = Chrome alone, the ordinary batch).
+            (SELECT array_agg(x.id ORDER BY x.at) FROM (SELECT ${BROWSER_ID_SQL} AS id, MIN((r.grid->>'matrixIndex')::int) AS at FROM runs r WHERE r.batch_id = b.id AND r.grid->>'provider' IN ('local', 'browserstack') GROUP BY 1) x) AS browsers,
             to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
      FROM run_batches b
      WHERE b.org_id = COALESCE($2, default_org_id())
@@ -636,12 +648,18 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
   // (null = plain Chromium on purpose: a group run again in the browser it ran in).
   if (recordedSize && saved.device && getDeviceProfile(saved.device)) { device = saved.device; recordedSize = false; }
   if (saved.ai_analysis === true) aiAnalysis = true;
-  const planEngines = Array.isArray(saved.engines) ? saved.engines.map(localEngine).filter(Boolean) : null;
+  const planEngines = Array.isArray(saved.engines) ? saved.engines.map(planBrowser).filter(Boolean) : null;
   const engines = enginesNeedCrossBrowser(asked !== undefined ? asked : planEngines) ? (asked !== undefined ? asked : planEngines) : null;
   if (engines) {
     requireDeviceForEngines(getDeviceProfile(device), engines);
   }
   const browserTargets = batchRunTargets(engines);
+  // BrowserStack browsers run on the organization's own account: without its key nothing starts.
+  let gridCreds = null;
+  if (browserTargets.some(t => t?.target)) {
+    gridCreds = await (await import('../routes/grid.js')).gridCredentials(planOrg);
+    if (!gridCreds) throw Object.assign(new Error('This batch plan has BrowserStack browsers, and no BrowserStack account is connected. Connect it under Settings → BrowserStack, or untick those browsers on the plan’s page.'), { status: 409, code: 'GRID_NOT_CONFIGURED' });
+  }
   // `only` (part 5, "Run this group again"): { name, copy, rowId } = one group of the plan as it is now,
   // found by its name, itself (copy null) or one row of one of its copies.
   const gh = sanitizeGithub(github);
@@ -768,9 +786,9 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
         if (row) await query('UPDATE runs SET dataset_row_id = $2, label = $3 WHERE id = $1', [run.id, row.id, String(row.label ?? row.identifier).slice(0, 200)]);
         // Its place in the group is written at once: a test that cannot even be sent out (a value is missing)
         // still stands in its group, and the next goes on from the one before it (runOrderService).
-        if (grouped) await query('UPDATE runs SET group_ref = $2, group_key = $3, group_pos = $4, handover_from = $5 WHERE id = $1', [run.id, JSON.stringify({ name: names[lineIndex] || null, copy: inst?.copy ?? null, rowId: inst ? inst.row.id : null, ...(inst ? { row: inst.row.identifier } : {}), ...(own ? { own: own.label } : {}), ...(target ? { engine: target.engine } : {}) }), key, pos, before]);
+        if (grouped) await query('UPDATE runs SET group_ref = $2, group_key = $3, group_pos = $4, handover_from = $5 WHERE id = $1', [run.id, JSON.stringify({ name: names[lineIndex] || null, copy: inst?.copy ?? null, rowId: inst ? inst.row.id : null, ...(inst ? { row: inst.row.identifier } : {}), ...(own ? { own: own.label } : {}), ...(target ? { engine: target.id } : {}) }), key, pos, before]);
         const order = grouped ? { waitFor: before, group: { key, pos, last: lastTest && ri === all.length - 1 } } : null;
-        runsToQueue.push({ run, session: t, environmentId, engine: target?.engine || null, datasetRowId: row?.id || null, order, leaveOut: leaveOut.length ? [...new Set(leaveOut)] : null, leaveOutWhy: why });
+        runsToQueue.push({ run, session: t, environmentId, engine: target?.engine || null, grid: target?.target ? { target: target.target, creds: gridCreds, name: grouped ? names[lineIndex] || `Group ${lineIndex + 1}` : t.title, build: saved.name } : null, datasetRowId: row?.id || null, order, leaveOut: leaveOut.length ? [...new Set(leaveOut)] : null, leaveOutWhy: why });
         for (const h of pendingFirsts) if (!helperDone.has(h.helperId)) helperDone.set(h.helperId, { title: t.title, runId: run.id });
         if (grouped) { before = run.id; pos++; }
       }
@@ -808,7 +826,7 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
   }
   (async () => {
     for (let i = 0; i < runsToQueue.length; i += CONCURRENCY_LIMIT) {
-      await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, leaveOut: r.leaveOut || null, leaveOutWhy: r.leaveOutWhy || null, onWorker })));
+      await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, grid: r.grid, requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, leaveOut: r.leaveOut || null, leaveOutWhy: r.leaveOutWhy || null, onWorker })));
     }
   })().catch(err => console.error('Saved batch failed to start:', err.message));
   return { batchId: batch.id, queued, skipped, status: 'running', failureReason: null, environmentName, savedBatch: { id: saved.id, name: saved.name, ...(saved.tag ? { tag: saved.tag } : {}) } };

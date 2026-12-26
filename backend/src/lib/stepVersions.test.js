@@ -219,3 +219,24 @@ test('a tag in the page’s code: only the desktop app 1.1.53 knows it', async (
   assert.equal(neededApp([{ action_type: 'assert-any', value: JSON.stringify({ checks: [tag(), { action_type: 'assert-text-visible', value: 'x' }] }) }]), '1.1.53');
   assert.equal(checksTag({ action_type: 'assert-page', value: '{"what":"title","op":"equals","value":"tag"}' }), false);
 });
+
+test('a size against the window, "fits wholly inside the window" and the new ways to remember need 1.1.57', async () => {
+  const { WINDOW_APP } = await import('./stepVersions.js');
+  const { problemOfStep } = await import('./stepShape.js');
+  const { browserNeeds, recorderNeeds, RECORDER_11 } = await import('./codeImport/stepCode.js');
+  const has = (rule) => ({ action_type: 'assert-element-has', locator_value_1: '#a', value: JSON.stringify({ rules: [rule] }) });
+  const keep = (spec, more = {}) => ({ action_type: 'remember', ...more, value: JSON.stringify({ name: 'H', ...spec }) });
+  const size = keep({ from: 'size', size: 'height' }, { locator_value_1: '#a' }), js = keep({ from: 'js', js: 'window.innerHeight' });
+  const inWindow = has({ kind: 'size', name: 'height', op: 'lt', against: 'window' });
+  for (const a of [inWindow, has({ kind: 'state', name: 'wholeInView' }), size, js, { action_type: 'assert-any', value: JSON.stringify({ checks: [inWindow, inWindow] }) }]) assert.equal(neededApp([a]), WINDOW_APP, a.value);
+  assert.notEqual(neededApp([has({ kind: 'size', name: 'height', op: 'lt', value: '600' })]), WINDOW_APP);
+  assert.equal(neededApp([keep({ from: 'text' }, { locator_value_1: '#a' })]), null);
+  assert.equal(neededApp([{ ...js, turned_off: true }]) === WINDOW_APP, false);
+  assert.deepEqual([js, size].map(problemOfStep), [null, null]);
+  for (const bad of ['alert(1)', 'dataLayer[*].event', '', undefined]) assert.match(problemOfStep(keep({ from: 'js', js: bad })), /which JavaScript value/);
+  assert.match(problemOfStep(keep({ from: 'size', size: 'depth' }, { locator_value_1: '#a' })), /which size/);
+  assert.match(problemOfStep(keep({ from: 'text' })), /which element/);
+  assert.equal(browserNeeds(js), 'never');
+  assert.equal(browserNeeds(size), null);
+  assert.equal(recorderNeeds(size), RECORDER_11);
+});
