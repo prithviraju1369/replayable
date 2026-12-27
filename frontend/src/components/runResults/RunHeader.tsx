@@ -4,7 +4,7 @@
 // step, as long as the step took, that selects the step it is clicked on.
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CheckCircle2, Loader2, XCircle, AlertTriangle, Clock } from 'lucide-react';
+import { CheckCircle2, Loader2, XCircle, AlertTriangle, Clock, Square } from 'lucide-react';
 import type { RunGrid, RunResult } from '../../types';
 import { cx } from '../../ui';
 import { DateTime, Duration } from '../../ui/format';
@@ -46,7 +46,7 @@ export function RunHeader({
   actions: ReactNode; legend: ReactNode;
 }) {
   const live = status === 'queued' || status === 'running';
-  const Icon = live ? Loader2 : verdict.tone === 'success' ? CheckCircle2 : verdict.tone === 'warning' ? AlertTriangle : XCircle;
+  const Icon = live ? Loader2 : status === 'skipped' && verdict.title === 'Stopped' ? Square : verdict.tone === 'success' ? CheckCircle2 : verdict.tone === 'warning' ? AlertTriangle : XCircle;
   const total = results.reduce((n, r) => n + Math.max(0, r.execution_time_ms || 0), 0) || 1;
 
   return (

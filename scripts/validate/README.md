@@ -19,6 +19,7 @@ node typed-fill.mjs           # typed text is recorded as typed and replayed key
 node record-values.mjs        # value checks: text, number, date, colour, a remembered value typed and added up, page title and address (own page on :8948); hosted,cli,browser
 node record-lists.mjs         # list and table checks: a sorted column, one row, no duplicates, a filtered table, lists over pages drawn in place and loaded (own page on :8950); hosted,cli,browser
 node record-health.mjs        # page health: script errors (one accepted as known), a missing image, a 404 link, load time (own page on :8952); hosted,cli,browser
+node stop.mjs [hosted,cli]    # Stop: how long the page of a stopped test lives on, and that nothing of a stopped batch opens a page afterwards (own page on :8986)
 node retry.mjs [hosted,cli]   # a failed test tried again when the test asks: a button missing on the first visit (own page on :8954)
 node location.mjs [hosted,cli] # an environment's location and clipboard allowance reach the browser; offline for some steps (own page on :8956)
 node record-downloads.mjs     # a downloaded file: a server's answer, a file the page builds, a download link; its name, size and text (own page on :8958); hosted,cli,browser

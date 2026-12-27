@@ -78,6 +78,8 @@ export declare function runVerdict(o: {
     failureReason: string | null;
     noChecks?: boolean;
     knownFault?: RunKnownFault | null;
+    /** A person stopped the run (`by`: their name): neither passed nor failed. */
+    stopped?: { by: string | null } | null;
 }): Verdict;
 /** A failed run in one sentence, as its page's headline says it; null for a run that did not fail. */
 export declare function failureLine(o: Parameters<typeof runVerdict>[0]): string | null;

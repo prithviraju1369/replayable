@@ -115,16 +115,21 @@ export function looksFor(jobApi, job) {
   };
 }
 
+// How often a computer asks whether its run is still wanted. A run a person stopped closes its
+// browser at the next answer (or the next step's result, whichever comes first), so this is how long
+// a slow step can go on after Stop.
+export const HEARTBEAT_MS = 5000;
+
 // Heartbeats the job's lease until `stop()`. When the backend answers STALE_ATTEMPT the
 // job is no longer ours: the returned signal aborts, and the engine stops the step in progress
 // at once (testExecutor.js withinLimit).
-export function startJobHeartbeat(jobApi, job, { heartbeatMs = 30000, log = console } = {}) {
+export function startJobHeartbeat(jobApi, job, { heartbeatMs = HEARTBEAT_MS, log = console } = {}) {
   const controller = new AbortController();
   const state = { stale: false };
   const timer = setInterval(() => {
     jobApi.heartbeatJob(job.id).catch((e) => {
       if (e.code === STALE_ATTEMPT) {
-        if (!state.stale) log.error(`[worker] job ${job.id} is no longer leased to this attempt; stopping it`);
+        if (!state.stale) log.error(`[worker] job ${job.id} is no longer leased to this attempt (its run was stopped, or handed to another attempt); ending it`);
         state.stale = true;
         controller.abort();
       } else {
@@ -153,7 +158,7 @@ export function anySignal(signals) {
 //                    back to the queue (`release`), for another worker to run from the start.
 //   `deregisterOnExit` → the worker's row is removed when the loop ends.
 // The loop resolves once it holds no job.
-export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, execute, pollMs = 2000, heartbeatMs = 30000, log = console, fetchImpl = fetch, signal, handBackSignal = null, deregisterOnExit = false, onWorker = null, capabilities = {}, leaseOptions = {}, stopWhenRefused = false, giveUpAfterMs = 60000 }) {
+export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, execute, pollMs = 2000, heartbeatMs = HEARTBEAT_MS, log = console, fetchImpl = fetch, signal, handBackSignal = null, deregisterOnExit = false, onWorker = null, capabilities = {}, leaseOptions = {}, stopWhenRefused = false, giveUpAfterMs = 60000 }) {
   const api = createApi(apiUrl, token, fetchImpl);
   let stopped = false;
   let wake = null;                                   // ends the idle sleep at once on stop
@@ -238,12 +243,12 @@ export async function startWorkerLoop({ apiUrl, token, kind = 'local', name, exe
       log.log(`[worker] job ${job.id} completed${outcome?.failed ? ' (run had failing steps)' : ''}`);
     } catch (err) {
       if (hb.isStale()) {
-        log.error(`[worker] job ${job.id} abandoned: its lease expired and it was handed to another attempt`);
+        log.error(`[worker] job ${job.id} abandoned: its run was stopped, or handed to another attempt`);
       } else if (err.code === STALE_ATTEMPT && handBackSignal?.aborted) {
         // Stopped by us, not by the platform: the lease is still ours to give back.
         await handBack('the runner was stopped before the run finished');
       } else if (err.code === STALE_ATTEMPT) {
-        log.error(`[worker] job ${job.id} abandoned: its lease expired and it was handed to another attempt`);
+        log.error(`[worker] job ${job.id} abandoned: its run was stopped, or handed to another attempt`);
       } else {
         log.error(`[worker] job ${job.id} failed: ${err.message}`);
         await jobApi.complete(job.id, 'failed', String(err.message).slice(0, 2000)).catch(() => {});

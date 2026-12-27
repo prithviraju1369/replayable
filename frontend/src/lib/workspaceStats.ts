@@ -24,9 +24,13 @@ const cache = new Map<string, { at: number; value: ProjectStats }>();
 
 export const DAY = 86_400_000;
 export function runTime(r: Run): number {
-  const t = r.started_at ? new Date(r.started_at).getTime() : NaN;
+  // A run stopped before it started happened when it was stopped; it never starts.
+  const at = r.started_at || r.stopped_at;
+  const t = at ? new Date(at).getTime() : NaN;
   return Number.isNaN(t) ? 0 : t;
 }
+/** For sorting: a run that waits to start is the newest thing there is. */
+export const runOrder = (r: Run): number => (r.started_at || r.stopped_at ? runTime(r) : Number.MAX_SAFE_INTEGER);
 export const isFinished = (r: Run) => r.status === 'completed' || r.status === 'failed';
 
 // What counts as passed is one rule, said in lib/passRate.ts: a run that passed with a known issue
@@ -59,11 +63,17 @@ export function uncheckedTests(runs: Run[]): ProjectStats['failing'] {
   return [...latest.values()].filter(passedWithoutChecks).sort((a, b) => runTime(b) - runTime(a))
     .map(run => ({ session: { id: run.session_id, title: run.session_title || 'Untitled test' }, run }));
 }
+/** The tests whose newest run a person stopped: that run says nothing about them, so Home does not call them passed. */
+export function stoppedTests(runs: Run[]): ProjectStats['failing'] {
+  const latest = new Map<string, Run>();
+  for (const r of runs) { const prev = latest.get(r.session_id); if (!prev || runOrder(r) > runOrder(prev)) latest.set(r.session_id, r); }
+  return [...latest.values()].filter(r => r.stopped_at).map(run => ({ session: { id: run.session_id, title: run.session_title || 'Untitled test' }, run }));
+}
 /** How many tests have a finished run among these. */
 export const testsThatRan = (runs: Run[]): number => new Set(runs.filter(isFinished).map(r => r.session_id)).size;
 
 function summarise(runs: Run[], sessions: Session[]): ProjectStats {
-  const sorted = [...runs].sort((a, b) => (b.started_at ? runTime(b) : Number.MAX_SAFE_INTEGER) - (a.started_at ? runTime(a) : Number.MAX_SAFE_INTEGER));
+  const sorted = [...runs].sort((a, b) => runOrder(b) - runOrder(a));
   const times = [...runs.map(runTime), ...sessions.map(s => new Date(s.created_at).getTime() || 0)].filter(Boolean);
   const newest = times.length ? Math.max(...times) : 0;
   return {

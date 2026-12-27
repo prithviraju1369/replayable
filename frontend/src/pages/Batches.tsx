@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { listRunBatches } from '../lib/api';
+import { listRunBatches, stopBatch } from '../lib/api';
 import type { RunBatchSummary } from '../lib/api';
 import { DateTime, Duration } from '../ui/format';
+import { toast } from 'sonner';
+import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../ui/confirm';
+import { hadEnded, stopBatchConfirm } from '../lib/runWords';
 import { jiraScopeLabel } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
 import { Button, StatusBadge, Page, PageHeader, Select, usePageTitle, Table, THead, TH, TR, TD, ListToolbar, Pager, usePaging } from '../ui';
 
 import { RunPlans } from '../components/RunPlans';
-type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed';
+type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed' | 'stopped';
 // A finished batch in which some tests ran and check nothing: amber, with the sentence of its own page, never "Passed" (round three, D2).
 const checksNothing = (b: RunBatchSummary) => b.status === 'completed' && (b.unchecked_count ?? 0) > 0;
 
@@ -18,6 +22,9 @@ export function Batches() {
   usePageTitle('Batches');
   const [batches, setBatches] = useState<RunBatchSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const { viewOnly } = useAuth();
+  const confirm = useConfirm();
+  const [stopping, setStopping] = useState<string | null>(null);
   const [error, setError] = useState('');
   // /batches?tag=smoke (the search opens a tag this way): that tag's plan opens, or making one is offered.
   const [params] = useSearchParams();
@@ -35,6 +42,20 @@ export function Batches() {
       .catch((err: any) => setError(err.message || 'Failed to load batches'))
       .finally(() => setLoading(false));
   }, []);
+
+  // Stop from the list: the same question and the same words as on the batch's own page.
+  async function stop(b: RunBatchSummary) {
+    const of = b.run_count ?? 0, done = (b.passed_count ?? 0) + (b.failed_count ?? 0) + (b.unchecked_count ?? 0) + (b.known_issue_count ?? 0);
+    if (stopping || !(await confirm(stopBatchConfirm(done, of)))) return;
+    setStopping(b.id);
+    try {
+      const out = await stopBatch(b.id);
+      if (out.already) toast.info(hadEnded('batch')); else toast.success('The batch is stopped');
+      const page = await listRunBatches();
+      setBatches(prev => prev.map(x => page.batches.find(n => n.id === x.id) || x));
+    } catch (err: any) { toast.error(err.message || 'The batch could not be stopped', { duration: 8000 }); }
+    finally { setStopping(null); }
+  }
 
   async function loadOlder() {
     if (!next || loadingOlder) return;
@@ -63,7 +84,7 @@ export function Batches() {
 
   const visibleBatches = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = batches.filter(b => (statusFilter === 'all' || (statusFilter === 'unchecked' ? checksNothing(b) : statusFilter === 'completed' ? b.status === 'completed' && !checksNothing(b) : b.status === statusFilter))
+    const rows = batches.filter(b => (statusFilter === 'all' || (statusFilter === 'unchecked' ? checksNothing(b) : statusFilter === 'completed' ? b.status === 'completed' && !checksNothing(b) : statusFilter === 'stopped' ? !!b.stopped_at : b.status === statusFilter && !b.stopped_at))
       && (!q || [b.saved_batch_name, b.tag, b.story, b.environment_name, !b.tag && !b.story && !b.jira_scope ? 'All tests' : '', ...(b.project_names || []), ...(b.jira_scope?.stories || [])].some(v => (v || '').toLowerCase().includes(q))));
     const time = (b: RunBatchSummary) => new Date(b.created_at).getTime() || 0;
     rows.sort((x, y) => sort === 'newest' ? time(y) - time(x) : time(x) - time(y));
@@ -94,6 +115,7 @@ export function Batches() {
               <option value="completed">Passed</option>
               {(statusFilter === 'unchecked' || batches.some(checksNothing)) && <option value="unchecked">Some tests check nothing</option>}
               <option value="failed">Failed</option>
+              {(statusFilter === 'stopped' || batches.some(b => b.stopped_at)) && <option value="stopped">Stopped</option>}
             </Select>
             <Select value={sort} onChange={e => setSort(e.target.value as 'newest' | 'oldest')} aria-label="Sort batches" className="w-40">
               <option value="newest">Newest first</option>
@@ -122,7 +144,9 @@ export function Batches() {
                   <TD className="text-muted">{projectLabel(b)}</TD>
                   <TD className="max-w-xs">
                     {/* A batch that started no run did not fail a test: it says why it did not run. */}
-                    {b.status === 'failed' && b.failure_reason
+                    {b.stopped_at
+                      ? <><StatusBadge status="skipped" label="Stopped" />{b.verdict_line && <span className="block text-xs text-muted mt-1 whitespace-normal" data-testid="batch-row-verdict">{b.verdict_line}</span>}</>
+                      : b.status === 'failed' && b.failure_reason
                       ? <><StatusBadge status="not-run" label="Did not run" /><span className="block text-xs text-muted mt-1 whitespace-normal" data-testid="batch-reason">{b.failure_reason}</span></>
                       : checksNothing(b)
                       ? <span className="block text-xs font-medium text-warning-fg whitespace-normal" data-testid="batch-row-verdict" title="A test without a check passes whenever its steps can be done, even when the page is wrong.">{b.verdict_line}</span>
@@ -130,7 +154,7 @@ export function Batches() {
                   </TD>
                   <TD className="text-muted whitespace-nowrap"><DateTime value={b.created_at} /></TD>
                   <TD className="text-muted whitespace-nowrap">{b.took_ms != null && <span data-testid="batch-row-took"><Duration ms={b.took_ms} className="tabular-nums" /></span>}</TD>
-                  <TD align="right"><Link to={`/batches/${b.id}`} className="text-brand-600 hover:underline whitespace-nowrap" aria-label={`View batch ${matchLabel(b)}`}>View →</Link></TD>
+                  <TD align="right">{b.status === 'running' && !viewOnly && <Button size="sm" variant="ghost" className="mr-2" data-testid="stop-batch-row" disabled={stopping === b.id} onClick={() => stop(b)} aria-label={`Stop batch ${matchLabel(b)}`}>{stopping === b.id ? 'Stopping…' : 'Stop'}</Button>}<Link to={`/batches/${b.id}`} className="text-brand-600 hover:underline whitespace-nowrap" aria-label={`View batch ${matchLabel(b)}`}>View →</Link></TD>
                 </TR>
               ))}
             </tbody>

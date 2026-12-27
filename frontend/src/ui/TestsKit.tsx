@@ -34,7 +34,7 @@ export function StepIcon({ type, className }: { type: string | null | undefined;
 }
 
 // ---------- Run history ----------
-export interface HistoryRun { id: string; status: string; no_checks?: boolean; check_count?: number | null; known_fault?: unknown; outdated?: boolean; started_at: string | null; completed_at?: string | null }
+export interface HistoryRun { id: string; status: string; no_checks?: boolean; check_count?: number | null; known_fault?: unknown; outdated?: boolean; started_at: string | null; completed_at?: string | null; stopped_at?: string | null }
 
 const RUN_DOT: Record<string, string> = {
   completed: 'bg-success-solid',

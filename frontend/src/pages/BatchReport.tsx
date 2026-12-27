@@ -1,16 +1,18 @@
 import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { batchBugWords, jiraScopeLabel, jiraUrl, useJira } from '../lib/jira';
 import { useParams, useNavigate, Link } from 'react-router';
-import { downloadJunit, fetchRunBatch, rerunFailedOfBatch, rerunGroupOfBatch } from '../lib/api';
+import { downloadJunit, fetchRunBatch, stopBatch, rerunFailedOfBatch, rerunGroupOfBatch } from '../lib/api';
 import type { RunBatchSummary, RunBatchRunRow, RunBatchSkipRow } from '../lib/api';
 import { groupByCause } from '../lib/runAi';
-import { FileCode2, RotateCw, Sparkles } from 'lucide-react';
+import { FileCode2, RotateCw, Sparkles, Square } from 'lucide-react';
 import { Button, Badge, StatusBadge, Callout, usePageTitle, runLabel, runWhy, shownRunStatus } from '../ui';
 import { toast } from 'sonner';
 import { plainStep } from '../lib/stepLabels';
 import { stepOutcome } from '../lib/runTrace';
 import { checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
-import { NOTHING_RAN, NO_CHECKS_MEANS, ranButCheckedNothing, ranWithoutChecksLine, testsPassedLine } from '../lib/runWords';
+import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../ui/confirm';
+import { hadEnded, stoppedAfter, stopBatchConfirm, stoppedBatchLine, NOTHING_RAN, NO_CHECKS_MEANS, ranButCheckedNothing, ranWithoutChecksLine, testsPassedLine } from '../lib/runWords';
 import { issueWords } from '../lib/knownFault';
 import { formatDuration } from '../lib/utils';
 import { runTookMs, runsTookMs } from '../lib/runTime';
@@ -31,6 +33,10 @@ export function BatchReport() {
   const { batchId } = useParams();
   const navigate = useNavigate();
   const [starting, setStarting] = useState(false);
+  const { viewOnly } = useAuth();
+  const confirm = useConfirm();
+  const [stopping, setStopping] = useState(false);
+  const [readAgain, setReadAgain] = useState(0);   // reads the batch at once after Stop
   const [batch, setBatch] = useState<RunBatchSummary | null>(null);
   const site = useJira()?.site;
   const [runs, setRuns] = useState<RunBatchRunRow[]>([]);
@@ -69,7 +75,19 @@ export function BatchReport() {
       cancelled = true;
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [batchId]);
+  }, [batchId, readAgain]);
+
+  // Stop: what has finished keeps its result, what is going ends, what waits never starts.
+  async function stop(done: number) {
+    if (!batchId || stopping || !(await confirm(stopBatchConfirm(done, runs.length)))) return;
+    setStopping(true);
+    try {
+      const out = await stopBatch(batchId);
+      if (out.already) toast.info(hadEnded('batch')); else toast.success('The batch is stopped');
+      setReadAgain(n => n + 1);
+    } catch (err: any) { toast.error(err.message || 'The batch could not be stopped', { duration: 8000 }); }
+    finally { setStopping(false); }
+  }
 
   // The failed tests again, as a batch of their own; this one keeps its results.
   async function rerunFailed() {
@@ -77,7 +95,7 @@ export function BatchReport() {
     setStarting(true);
     try {
       const next = await rerunFailedOfBatch(batchId);
-      toast.success(`${next.started} failed ${next.started === 1 ? 'run was' : 'runs were'} started again${next.skipped.length ? `; ${next.skipped.length} left out` : ''}`);
+      toast.success(`${next.started} ${next.started === 1 ? 'run was' : 'runs were'} started again${next.skipped.length ? `; ${next.skipped.length} left out` : ''}`);
       setBatch(null); setRuns([]); setSkipped([]);
       navigate(`/batches/${next.batchId}`);
     } catch (err: any) {
@@ -113,6 +131,7 @@ export function BatchReport() {
   const outcome = (r: RunBatchRunRow, verdict = true) => (
     <>
                 {verdict && <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />}
+                {r.stopped_at && <span className="text-xs text-muted" data-testid="batch-run-stopped-after"> {stoppedAfter(r.result_count || 0, r.expected_steps)}</span>}
                 {(r.status === 'completed' || r.status === 'failed') && countsOfRun(r) && <span className="text-xs text-muted" title={COUNT_RULE}>{verdict ? ' ' : ''}{stepsOf(r)} {stepsOf(r) === 1 ? 'step' : 'steps'} · <span className={ranButCheckedNothing(r) ? 'text-warning-fg font-medium' : undefined}>{checksLine(countsOfRun(r)!)}</span></span>}
                 {(r.status === 'completed' || r.status === 'failed') && runTookMs(r) != null && <span className="text-xs text-muted tabular-nums" data-testid="batch-run-took">{countsOfRun(r) ? ' · ' : ' '}Took {formatDuration(runTookMs(r))}</span>}
                 {/* The sentence the run's own page leads with: the step it failed at and what happened there. */}
@@ -156,9 +175,13 @@ export function BatchReport() {
   // A test passed when its run completed with its checks holding: not one that checked nothing, not one that passed over a known issue.
   const passedCount = runs.filter(r => r.status === 'completed' && !ranButCheckedNothing(r) && !r.known_fault).length;
   const finishedCount = runs.filter(r => r.status === 'completed' || r.status === 'failed' || r.status === 'skipped').length;
+  // Stopped by a person: `ended` had their result by then.
+  const stoppedCount = runs.filter(r => r.stopped_at).length;
+  const againWhat = [failedCount ? 'failed' : '', stoppedCount ? 'stopped' : ''].filter(Boolean).join(' and ');
+  const ended = runs.filter(r => r.status === 'completed' || r.status === 'failed').length;
   const nothingRan = batch.status !== 'running' && runs.length === 0;
   const anyStory = runs.some(r => r.stories && r.stories.length > 0);
-  const statusColor = nothingRan ? 'text-warning-fg' : batch.status === 'completed' ? (emptyCount || faultCount ? 'text-warning-fg' : 'text-success-fg') : batch.status === 'failed' ? 'text-danger-fg' : 'text-warning-fg';
+  const statusColor = nothingRan || (batch.stopped_at && !failedCount) ? 'text-warning-fg' : batch.status === 'completed' ? (emptyCount || faultCount ? 'text-warning-fg' : 'text-success-fg') : batch.status === 'failed' ? 'text-danger-fg' : 'text-warning-fg';
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
@@ -174,6 +197,7 @@ export function BatchReport() {
       <p className={`text-sm font-medium mb-1 ${statusColor}`} data-testid="batch-headline">
         {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${new Set(runs.map(r => r.session_id)).size < runs.length ? 'test runs have' : runs.length === 1 ? 'test has' : 'tests have'} finished`
           : nothingRan ? NOTHING_RAN
+          : batch.stopped_at ? stoppedBatchLine(batch.stopped_by_name, ended, runs.length, passedCount + emptyCount + faultCount, emptyCount)
           : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length)].filter(Boolean).join(' · ')}
       </p>
       {batch.status !== 'running' && emptyCount > 0 && (
@@ -181,8 +205,8 @@ export function BatchReport() {
       )}
       <p className={`text-xs text-muted ${batch.took_ms != null ? 'mb-1' : 'mb-6'}`} data-testid="batch-breakdown">
         {nothingRan ? 'No test was run, so nothing passed and nothing failed.'
-          : [failedCount ? `${failedCount} failed` : '', faultCount ? `${faultCount} passed with a known issue` : '', skipped.length ? `${skipped.length} left out (see below)` : ''].filter(Boolean).join(' · ')
-            || (batch.status === 'running' ? 'This page follows the batch as it goes.' : emptyCount ? '' : 'Every test passed.')}
+          : [failedCount ? `${failedCount} failed` : '', stoppedCount ? `${stoppedCount} stopped` : '', faultCount ? `${faultCount} passed with a known issue` : '', skipped.length ? `${skipped.length} left out (see below)` : ''].filter(Boolean).join(' · ')
+            || (batch.status === 'running' ? 'This page follows the batch as it goes.' : emptyCount || batch.stopped_at ? '' : 'Every test passed.')}
       </p>
       {batch.took_ms != null && <p className="text-sm text-muted mb-6" data-testid="batch-took" title="From the start of the first test to the end of the last one. Tests that ran at the same time are not added up.">Time taken: <span className="text-ink tabular-nums">{formatDuration(batch.took_ms)}</span></p>}
       {/* A batch that started no run says why (run_batches.failure_reason): no test failed, none could run. */}
@@ -193,8 +217,11 @@ export function BatchReport() {
           {batch.jira_bugs.stopped && <Callout tone="warning" title="No more Jira bugs are made for this batch"><p>{batch.jira_bugs.stopped.words}</p></Callout>}
         </div>
       )}
-      {batch.status !== 'running' && failedCount > 0 && (
-        <div className="mb-6"><Button onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'The whole batch plan runs again, as a new batch; to run one group, use “Run this group again” on it. This one keeps its results.' : 'Starts the failed ones again as a new batch. This one keeps its results.'}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the plan again' : 'Run the failed ones again'}</Button></div>
+      {batch.status === 'running' && !viewOnly && (
+        <div className="mb-6"><Button variant="secondary" data-testid="stop-batch" onClick={() => stop(finishedCount)} disabled={stopping} title="Ends the batch now. The tests that have finished keep their results."><Square className="w-3.5 h-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop batch'}</Button></div>
+      )}
+      {batch.status !== 'running' && (failedCount > 0 || stoppedCount > 0) && !viewOnly && (
+        <div className="mb-6"><Button data-testid="batch-run-again" onClick={rerunFailed} disabled={starting} title={batch.saved_batch_name ? 'The whole batch plan runs again, as a new batch; to run one group, use “Run this group again” on it. This one keeps its results.' : `Starts the ${againWhat} ones again as a new batch. This one keeps its results.`}><RotateCw className="w-4 h-4" aria-hidden /> {starting ? 'Starting…' : batch.saved_batch_name ? 'Run the plan again' : `Run the ${againWhat} ones again`}</Button></div>
       )}
 
       {batch.status !== 'running' && runs.length > 0 && (
@@ -248,7 +275,7 @@ export function BatchReport() {
                         {t.runs.map(r => {
                           const empty = shownRunStatus(r) === 'warned';
                           const tone = empty ? 'bg-warning-bg text-warning-fg border-warning-border' : r.status === 'completed' ? 'bg-success-bg text-success-fg border-success-border' : r.status === 'failed' ? 'bg-danger-bg text-danger-fg border-danger-border' : 'bg-warning-bg text-warning-fg border-warning-border';
-                          const word = empty ? runLabel(r).toLowerCase() : r.status === 'completed' ? 'passed' : r.status;
+                          const word = empty ? runLabel(r).toLowerCase() : r.status === 'completed' ? 'passed' : r.stopped_at ? 'stopped' : r.status;
                           return (
                             <Link key={r.id} to={`/runs/${r.id}/results`} title={r.status === 'failed' && r.failure_reason ? r.failure_reason : `${gridLabel(r.grid)}: ${word}`}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-xs font-medium hover:underline ${tone}`}>
@@ -373,7 +400,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                         <div className="mt-0.5">{outcome(r, false)}</div>
                         {r.status === 'skipped' && r.failure_reason && <span className="block text-xs text-warning-fg">{r.failure_reason}</span>}
                       </div>
-                      {r.status !== 'skipped' && <Link to={`/runs/${r.id}/results`} className="shrink-0 whitespace-nowrap text-brand-600 hover:underline">Open the run →</Link>}
+                      {(r.status !== 'skipped' || (r.stopped_at && r.started_at)) && <Link to={`/runs/${r.id}/results`} className="shrink-0 whitespace-nowrap text-brand-600 hover:underline">Open the run →</Link>}
                     </li>
                   );
                 })}

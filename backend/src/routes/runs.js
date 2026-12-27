@@ -14,6 +14,7 @@ import * as networkLogService from '../services/networkLogService.js';
 import { DEVICE_PROFILES, DEFAULT_DEVICE, requireDeviceProfile, requireDeviceForEngines } from '../lib/devices.js';
 import * as runService from '../services/runService.js';
 import * as runBatchService from '../services/runBatchService.js';
+import * as stopService from '../services/stopService.js';
 import * as sessionService from '../services/sessionService.js';
 import * as projectService from '../services/projectService.js';
 import { withDesignChoice } from '../lib/figma.js';
@@ -511,6 +512,22 @@ router.get('/runs/:id', async (req, res) => {
   }
 });
 
+// "Stop" (services/stopService.js): a run, a comparison or a batch ends now. For a person of the
+// organization who may change things, like deleting one; a viewer is refused before this. Pressed when
+// it had just ended, it changes nothing and says so (`already`).
+const stopOf = (stop, idParam) => async (req, res) => {
+  try {
+    if (req.auth?.type !== 'user' || req.auth.scope) return res.status(403).json({ ok: false, code: 'PERSON_ONLY', error: 'A run is stopped by a person signed in to the dashboard' });
+    if (!['owner', 'admin', 'member'].includes(req.auth.role)) return res.status(403).json({ ok: false, error: 'Your role may not stop runs' });
+    res.json({ ok: true, ...await stop(req.params[idParam], req.auth.userId) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+};
+router.post('/runs/batch/:id/stop', stopOf(stopService.stopBatch, 'id'));
+router.post('/runs/matrix/:matrixId/stop', stopOf(stopService.stopMatrix, 'matrixId'));
+router.post('/runs/:id/stop', stopOf(stopService.stopRun, 'id'));
+
 // One run, deleted for good (the usability review of 2026-12-06, B20: there was no way to remove a
 // single run). For a person of the organization who may change things: owner, admin or member. A
 // viewer is refused before this (middleware/viewOnly.js), another organization's run is "not found"
@@ -559,11 +576,17 @@ async function refuseStaleAttempt(req, res) {
   return false;
 }
 
+const RUN_STOPPED = { ok: false, code: 'RUN_STOPPED', error: 'This run was stopped.' };
+
 // A key of a machine reports on the run whose job it holds. Without one it may not change a
 // run that is over: its result is what people and stories rely on.
 async function refuseFinished(req, res) {
-  if (req.jobAttempt != null || req.auth?.type !== 'apikey' || !['ci', 'worker'].includes(req.auth.kind)) return false;
-  const { rows: [r] } = await query('SELECT status FROM runs WHERE id = $1', [req.params.id]);
+  if (req.jobAttempt != null) return false;
+  const { rows: [r] } = await query('SELECT status, stopped_at FROM runs WHERE id = $1', [req.params.id]);
+  // One a person stopped: whoever still reports on it (the recorder, running it in the person's own
+  // browser) is told so, and ends it.
+  if (r?.stopped_at) { res.status(409).json(RUN_STOPPED); return true; }
+  if (req.auth?.type !== 'apikey' || !['ci', 'worker'].includes(req.auth.kind)) return false;
   if (!r || (r.status !== 'completed' && r.status !== 'failed')) return false;
   res.status(409).json({ ok: false, code: 'RUN_FINISHED', error: 'This run is over. Its result is not changed any more.' });
   return true;
@@ -690,7 +713,11 @@ router.put('/runs/:id/status', async (req, res) => {
       if (again) return res.json({ ok: true, run: again, retrying: true });
     }
     const run = await runService.updateRunStatus(req.params.id, status, { grid: grid && typeof grid === 'object' ? grid : null, failureReason, screen: screen && typeof screen === 'object' ? screen : null });
-    if (!run) return res.status(404).json({ ok: false, error: 'Run not found' });
+    // Stopped in this very moment, or no such run.
+    if (!run) {
+      const { rowCount: stopped } = await query('SELECT 1 FROM runs WHERE id = $1 AND stopped_at IS NOT NULL', [req.params.id]);
+      return stopped ? res.status(409).json(RUN_STOPPED) : res.status(404).json({ ok: false, error: 'Run not found' });
+    }
     if (status === 'completed' || status === 'failed') {
       usageService.recordHostedRunMinutes(run.id).catch(err => console.error('usage record failed:', err.message));
       if (run.grid?.sessionId) finishGridSession(run).catch(err => console.error('BrowserStack session update failed:', err.message));

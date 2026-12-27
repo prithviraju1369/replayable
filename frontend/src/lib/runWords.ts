@@ -9,6 +9,29 @@ export const DELETE_RUN_CONFIRM = {
   danger: true,
 } as const;
 
+/** What a person reads after pressing Stop when the run or batch had ended in the same moment. */
+export const hadEnded = (what: 'run' | 'batch' | 'runs') => (what === 'runs' ? 'These runs had already finished' : `This ${what} had already finished`);
+
+/** The confirm before a batch, or all runs of a comparison, is stopped: what stays and what does not run (one test is stopped without a question). */
+export function stopBatchConfirm(done: number, of: number, what: 'batch' | 'runs' = 'batch') {
+  const left = Math.max(0, of - done), one = what === 'batch' ? 'test' : 'run';
+  return {
+    title: what === 'batch' ? 'Stop this batch?' : 'Stop all runs of this comparison?',
+    message: `${done ? `${done} of ${of} ${one}s ${done === 1 ? 'is finished and keeps its result' : 'are finished and keep their results'}. ` : ''}${left} ${left === 1 ? `${one} is not finished. It will be stopped` : `${one}s are not finished. They will be stopped`}.`,
+    confirmLabel: what === 'batch' ? 'Stop batch' : 'Stop all runs', cancelLabel: 'Keep running', danger: true,
+  } as const;
+}
+
+/** How far a stopped run got: "After 2 of 4 steps", "Before its first step". */
+export const stoppedAfter = (reported: number, expected: number | null | undefined): string =>
+  (reported ? `After ${reported}${expected != null ? ` of ${expected}` : ''} ${(expected ?? reported) === 1 ? 'step' : 'steps'}` : 'Before its first step');
+
+/** A stopped batch's headline: "Stopped by Asha: 3 of 10 tests had finished, 2 passed". `passed` are all that say
+ * "Passed" in the list under it; `unchecked` of them have no checks. */
+export function stoppedBatchLine(by: string | null | undefined, finished: number, of: number, passed: number, unchecked = 0): string {
+  return `Stopped${by ? ` by ${by}` : ''}: ${finished ? `${finished} of ${of} ${of === 1 ? 'test' : 'tests'} had finished, ${passed} passed${unchecked ? ` (${unchecked === passed ? (passed === 1 ? 'it has' : 'they have') : `${unchecked} of them ${unchecked === 1 ? 'has' : 'have'}`} no checks)` : ''}` : 'no test had finished'}`;
+}
+
 /** A batch in which no test could run is not "Failed": nothing was tested (the usability review of 2026-12-06, B10). */
 export const NOTHING_RAN = 'Nothing ran';
 

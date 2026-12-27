@@ -2,13 +2,13 @@ import { retriedMark } from '../lib/retried';
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { Search, FileText, Layers3, Columns3, ChevronRight, Clock, Trash2, Info } from 'lucide-react';
-import { fetchRuns, deleteRun } from '../lib/api';
+import { Search, FileText, Layers3, Columns3, ChevronRight, Clock, Trash2, Info, Square } from 'lucide-react';
+import { fetchRuns, deleteRun, stopRun } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../ui/confirm';
 import { startedByFilter } from '../lib/startedBy';
 import { checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
-import { DELETE_RUN_CONFIRM } from '../lib/runWords';
+import { DELETE_RUN_CONFIRM, hadEnded } from '../lib/runWords';
 import { issueWords, fixedIssue } from '../lib/knownFault';
 import { PASS_RATE_RULE, PASS_RATE_LINE, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
 import type { Run } from '../types';
@@ -18,7 +18,7 @@ import { RanOnBadge } from '../components/RanOnBadge';
 import { DateTime, Duration } from '../ui/format';
 import { usePageTitle, Select, Input, Card, EmptyState, Pager, usePaging, IconButton, runLabel, runWhy, shownRunStatus, cx } from '../ui';
 import { PassFailChart, ChartLegend, RunDot, triggerLabel, runDurationMs } from '../ui/RunViz';
-import { DAY, passRate, runTime } from '../lib/workspaceStats';
+import { DAY, passRate, runOrder, runTime } from '../lib/workspaceStats';
 import { RUN_TABS, runTab, runTabCounts, type RunTab } from '../lib/runTabs';
 import { formatDuration } from '../lib/utils';
 
@@ -26,8 +26,9 @@ type StatusFilter = RunTab;
 type Sort = 'newest' | 'oldest';
 
 function dayLabel(r: Run): string {
-  if (!r.started_at) return 'Not started yet';
-  const d = new Date(r.started_at); const today = new Date(); today.setHours(0, 0, 0, 0);
+  const at = r.started_at || r.stopped_at;   // stopped before it started: the day it was stopped
+  if (!at) return 'Not started yet';
+  const d = new Date(at); const today = new Date(); today.setHours(0, 0, 0, 0);
   const diff = Math.floor((today.getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / DAY);
   if (diff <= 0) return 'Today';
   if (diff === 1) return 'Yesterday';
@@ -56,7 +57,7 @@ function StepBar({ r }: { r: Run }) {
 // Who or what started it, after "Started by" ("a person, from the dashboard", "a schedule", "CI (a pipeline)").
 const startedBySaid = (trigger: string | null | undefined) => startedByFilter(trigger).replace(/^(A|An|The) /, m => m.toLowerCase());
 
-function RunRow({ r, last, onDelete }: { r: Run; last: boolean; /** offered for a run that is over, to a person who may change things */ onDelete?: (r: Run) => void }) {
+function RunRow({ r, last, onDelete, onStop }: { r: Run; last: boolean; /** offered for a run that is not over */ onStop?: (r: Run) => void; /** offered for a run that is over, to a person who may change things */ onDelete?: (r: Run) => void }) {
   const incomplete = (r.status === 'completed' || r.status === 'failed') && r.expected_steps != null && (r.result_count ?? 0) < r.expected_steps;
   // Red while every step passed: the row says why and how to clear it (lib/knownFault.ts fixedIssue).
   const fixed = fixedIssue(r);
@@ -91,7 +92,7 @@ function RunRow({ r, last, onDelete }: { r: Run; last: boolean; /** offered for 
         </div>
         <StepBar r={r} />
         <div className="flex md:flex-col md:items-end gap-x-3 text-xs">
-          <span className="text-ink"><DateTime value={r.started_at} /></span>
+          <span className="text-ink"><DateTime value={r.started_at || r.stopped_at || null} /></span>
           <span className="inline-flex items-center gap-1 text-subtle tabular-nums"><Clock className="w-3 h-3" aria-hidden /><Duration ms={runDurationMs(r)} /></span>
         </div>
         <div className="flex flex-wrap items-center gap-1 md:justify-end">
@@ -99,6 +100,7 @@ function RunRow({ r, last, onDelete }: { r: Run; last: boolean; /** offered for 
           <Link to={`/runs/${r.id}/report`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Report"><FileText className="w-3.5 h-3.5" /> Report</Link>
           {r.batch_id && <Link to={`/batches/${r.batch_id}`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Part of a batch"><Layers3 className="w-3.5 h-3.5" /> Batch</Link>}
           {r.matrix_id && <Link to={`/runs/matrix/${r.matrix_id}`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-muted hover:text-ink hover:bg-raised" title="Compare browsers"><Columns3 className="w-3.5 h-3.5" /> Compare</Link>}
+          {onStop && (r.status === 'running' || r.status === 'queued') && <IconButton size="sm" label="Stop this run" onClick={() => onStop(r)}><Square /></IconButton>}
           {onDelete && (r.status === 'completed' || r.status === 'failed' || r.status === 'skipped') && <IconButton size="sm" tone="danger" label="Delete this run" onClick={() => onDelete(r)}><Trash2 /></IconButton>}
         </div>
       </div>
@@ -118,6 +120,13 @@ export function Runs() {
     if (!(await confirm({ ...DELETE_RUN_CONFIRM, title: `Delete this run of “${r.session_title || 'the test'}”?` }))) return;
     try { await deleteRun(r.id); setRuns(prev => prev.filter(x => x.id !== r.id)); toast.success('The run is deleted'); }
     catch (err: any) { toast.error(err.message || 'The run could not be deleted'); }
+  }
+  async function stop(r: Run) {
+    try {
+      const out = await stopRun(r.id);
+      if (out.already) toast.info(hadEnded('run')); else toast.success('The run is stopped');
+      setRuns((await fetchRuns(projectId!)).runs);
+    } catch (err: any) { toast.error(err.message || 'The run could not be stopped'); }
   }
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get('test') || '');   // "All runs of this test" on a test's page
@@ -139,7 +148,7 @@ export function Runs() {
     const q = search.trim().toLowerCase();
     const rows = runs.filter(r => (!q || (r.session_title || '').toLowerCase().includes(q)) && (status === 'all' || runTab(r) === status) && (trigger === 'all' || (r.triggered_by || '') === trigger));
     // A queued run has not started yet: it is the newest thing there is.
-    const time = (r: Run) => r.started_at ? new Date(r.started_at).getTime() || 0 : Number.MAX_SAFE_INTEGER;
+    const time = runOrder;
     rows.sort((a, b) => sort === 'newest' ? time(b) - time(a) : time(a) - time(b));
     return rows;
   }, [runs, search, status, trigger, sort]);
@@ -221,7 +230,7 @@ export function Runs() {
           {groups.map(g => (
             <section key={g.label} aria-label={g.label}>
               <h3 className="flex items-center gap-2 text-xs font-medium text-muted mb-1 pl-1">{g.label}<span className="text-subtle">· {g.rows.length} {g.rows.length === 1 ? 'run' : 'runs'}</span></h3>
-              <ul>{g.rows.map((r, i) => <RunRow key={r.id} r={r} last={i === g.rows.length - 1} onDelete={viewOnly ? undefined : removeRun} />)}</ul>
+              <ul>{g.rows.map((r, i) => <RunRow key={r.id} r={r} last={i === g.rows.length - 1} onDelete={viewOnly ? undefined : removeRun} onStop={viewOnly ? undefined : stop} />)}</ul>
             </section>
           ))}
         </div>

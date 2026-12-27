@@ -43,13 +43,13 @@ export async function leadingHelper(sessionId) {
 
 const skipWords = (title, why) => why === 'no-handover'
   ? `Skipped: “${title}” passed, but the app that ran it is too old to hand on what this test starts from. Update the Replayable app on that computer, then run it again.`
-  : `Skipped: “${title}” did not pass, and this test starts from it.`;
+  : `Skipped: “${title}” ${why === 'stopped' ? 'was stopped' : 'did not pass'}, and this test starts from it.`;
 
 /** A run has ended: the runs that wait for it are queued (it passed) or skipped (it did not).
  * Safe to call more than once, and for any run. */
 export async function settleAfter(sourceRunId) {
   const { rows: [src] } = await query(
-    `SELECT r.id, r.status, r.hand_on, r.group_key, r.handover_from, r.worker_id, r.failure_reason, s.title, EXISTS (SELECT 1 FROM jobs j WHERE j.run_id = r.id) AS sent_out FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
+    `SELECT r.id, r.status, r.hand_on, r.group_key, r.handover_from, r.worker_id, r.failure_reason, r.stopped_at, s.title, EXISTS (SELECT 1 FROM jobs j WHERE j.run_id = r.id) AS sent_out FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1`, [sourceRunId]);
   if (!src || !['completed', 'failed', 'skipped'].includes(src.status)) return { queued: 0, skipped: 0 };
   const { rows: waiting } = await query(
     `SELECT r.id, r.batch_id, r.group_key FROM runs r JOIN jobs j ON j.run_id = r.id AND j.status = 'waiting' WHERE r.handover_from = $1`, [sourceRunId]);
@@ -65,7 +65,7 @@ export async function settleAfter(sourceRunId) {
       return settleAfter(src.handover_from);
     }
     if (src.status === 'skipped') {
-      const reason = src.failure_reason === COMPUTER_GONE ? COMPUTER_GONE : `Skipped: “${src.title || 'The test before it'}” in its group did not run.`;
+      const reason = src.failure_reason === COMPUTER_GONE ? COMPUTER_GONE : `Skipped: “${src.title || 'The test before it'}” in its group ${src.stopped_at ? 'was stopped' : 'did not run'}.`;
       for (const w of grouped) await skipRun(w.id, reason);
     } else {
       await query(`UPDATE jobs SET status = 'queued', created_at = NOW(), pinned_worker_id = COALESCE(pinned_worker_id, $2) WHERE status = 'waiting' AND run_id = ANY($1::uuid[])`, [grouped.map(w => w.id), src.worker_id || null]);
@@ -78,7 +78,7 @@ export async function settleAfter(sourceRunId) {
     await query(`UPDATE jobs SET status = 'queued', created_at = NOW() WHERE status = 'waiting' AND run_id = ANY($1::uuid[])`, [waiting.map(w => w.id)]);
     return { queued: waiting.length, skipped: 0 };
   }
-  const reason = skipWords(src.title || 'The test before it', src.status === 'completed' ? 'no-handover' : 'failed');
+  const reason = skipWords(src.title || 'The test before it', src.status === 'completed' ? 'no-handover' : src.stopped_at ? 'stopped' : 'failed');
   for (const w of waiting) await skipRun(w.id, reason);
   await forgetIfDone(sourceRunId);
   return { queued: 0, skipped: waiting.length };

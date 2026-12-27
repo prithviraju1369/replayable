@@ -262,6 +262,13 @@ function otherItemsNote(results) {
 export function runVerdict(o) {
   const { status, results, expectedSteps, failureReason } = o;
   const total = expectedSteps ?? results.length;
+  // A person ended it (backend services/stopService.js): neither passed nor failed. What it had done stays, a failure in it too.
+  if (o.stopped) {
+    const by = o.stopped.by ? `${o.stopped.by} stopped it` : 'It was stopped';
+    const red = firstRealFailure(results);
+    return { tone: 'warning', title: 'Stopped', reason: `${by} ${results.length ? `after step ${results.length}${total ? ` of ${total}` : ''}` : 'before its first step'}.${red ? ` Step ${red.sequence} had failed before that.` : ''}`, step: null };
+  }
+  if (status === 'skipped') return { tone: 'warning', title: 'Did not run', reason: failureReason, step: null };
   if (status === 'queued') return { tone: 'info', title: 'Waiting to start', reason: 'The run is queued for the next free browser.', step: null };
   if (status === 'running') return { tone: 'info', title: results.length ? `Running step ${Math.min(results.length + 1, total || results.length + 1)}${total ? ` of ${total}` : ''}` : 'Starting the browser', reason: null, step: null };
   // A known fault on a step: amber while the fault is there, red on the day the step passes.

@@ -140,12 +140,14 @@ import { knownFaultWhy as knownFaultWhyOf } from '../lib/knownFault';
 // every list says it too (review round three, D1: the runs list said "Passed" for such a run).
 export const PASSED_WITH_WARNINGS = 'Passed with warnings';
 export const PASSED_WITH_WARNINGS_WHY = 'Every step that must pass did. A step that only warns did not: open the run to see which.';
-type ShownRun = { status: string; no_checks?: boolean; known_fault?: unknown; warned_count?: number | null };
+type ShownRun = { status: string; no_checks?: boolean; known_fault?: unknown; warned_count?: number | null; /** a person stopped it */ stopped_at?: string | null };
+/** A run a person ended before it was over: neither passed nor failed. */
+export const STOPPED = 'Stopped';
 const hasWarnings = (run: ShownRun) => (run.warned_count ?? 0) > 0;
 /** The colour a run is drawn in: 'warned' (amber) for a run that passed with a known issue, checked nothing, or passed with warnings. */
 export function shownRunStatus(run: ShownRun): string { return run.status === 'completed' && (run.no_checks || run.known_fault || hasWarnings(run)) ? 'warned' : run.status; }
 /** The one verdict of a run, as its own page says it (lib/runTrace.ts runVerdict has the same order). */
-export function runLabel(run: ShownRun): string { return run.status === 'completed' && run.known_fault ? KNOWN_FAULT : run.status === 'completed' && run.no_checks ? NOTHING_CHECKED : run.status === 'completed' && hasWarnings(run) ? PASSED_WITH_WARNINGS : statusLabel(run.status); }
+export function runLabel(run: ShownRun): string { return run.stopped_at ? STOPPED : run.status === 'completed' && run.known_fault ? KNOWN_FAULT : run.status === 'completed' && run.no_checks ? NOTHING_CHECKED : run.status === 'completed' && hasWarnings(run) ? PASSED_WITH_WARNINGS : statusLabel(run.status); }
 /** Why an amber run is amber, in one sentence (a tooltip); undefined for any other run. */
 export function runWhy(run: ShownRun): string | undefined {
   if (run.status !== 'completed') return undefined;

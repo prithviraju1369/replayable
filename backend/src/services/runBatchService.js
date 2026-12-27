@@ -292,7 +292,7 @@ export async function createRunBatch(tag, environmentName, triggeredBy, projectI
   runsToQueue.unshift(...helperQueue);
   (async () => {
     let i = 0;
-    while (i < runsToQueue.length) {
+    while (i < runsToQueue.length && !(await wasStopped(batch.id))) {
       const wave = runsToQueue.slice(i, i + CONCURRENCY_LIMIT);
       await Promise.all(wave.map(({ run, session, environmentId, engine, datasetRowId, order, withoutStep }) => runOneBatchedSession(batch.id, run, session, environmentId, orgId, { engine, requestedBy, fromComputer, datasetRowId, order, withoutStep, onWorker })));
       i += CONCURRENCY_LIMIT;
@@ -351,7 +351,7 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
             e.id AS environment_exists
        FROM runs r JOIN sessions s ON s.id = r.session_id JOIN projects p ON p.id = s.project_id LEFT JOIN environments e ON e.id = r.environment_id
-      WHERE r.batch_id = $1 AND r.status = 'failed' ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`, [batchId]);
+      WHERE r.batch_id = $1 AND (r.status = 'failed' OR r.stopped_at IS NOT NULL) ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`, [batchId]);
   if (failed.length === 0) throw refuse(409, 'NOTHING_FAILED', 'No run of this batch failed.');
   const again = [], left = [];
   for (const f of failed) {
@@ -374,7 +374,7 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
     runs.push({ run, session: { id: f.session_id, project_id: f.project_id }, environmentId: f.environment_id, engine: f.engine, datasetRowId: f.dataset_row_id || null });
   }
   (async () => {
-    for (let i = 0; i < runs.length; i += CONCURRENCY_LIMIT) {
+    for (let i = 0; i < runs.length && !(await wasStopped(batch.id)); i += CONCURRENCY_LIMIT) {
       await Promise.all(runs.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, requestedBy, fromComputer, datasetRowId: r.datasetRowId })));
     }
   })().catch(err => console.error('Batch rerun failed:', err.message));
@@ -432,6 +432,10 @@ export async function runOneBatchedSession(batchId, run, session, environmentId,
   }
 }
 
+// A batch's runs are made ready and sent out a few at a time: once a person stopped it
+// (services/stopService.js) the rest is not made ready for nothing.
+const wasStopped = async (batchId) => (await query('SELECT 1 FROM run_batches WHERE id = $1 AND stopped_at IS NOT NULL', [batchId])).rowCount > 0;
+
 export async function maybeCompleteBatch(batchId) {
   const { rows } = await query(`SELECT status FROM runs WHERE batch_id = $1`, [batchId]);
   if (rows.length === 0 || rows.some(r => r.status === 'queued' || r.status === 'running')) return;
@@ -449,6 +453,7 @@ export async function maybeCompleteBatch(batchId) {
 export async function getRunBatch(id) {
   const { rows: [batch] } = await query(
     `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason, b.saved_batch_id, b.saved_batch_name,
+            b.stopped_at, (SELECT COALESCE(NULLIF(x.name, ''), x.email) FROM users x WHERE x.id = b.stopped_by) AS stopped_by_name,
             (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             b.jira_bugs, b.jira_bugs_stopped, u.name AS jira_bugs_by_name
        FROM run_batches b LEFT JOIN users u ON u.id = (CASE WHEN b.jira_bugs->>'by' ~ '^[0-9a-f-]{36}$' THEN (b.jira_bugs->>'by')::uuid END) WHERE b.id = $1`,
@@ -464,7 +469,7 @@ export async function getRunBatch(id) {
   delete batch.jira_bugs_stopped; delete batch.jira_bugs_by_name;
 
   const { rows: runs } = await query(
-    `SELECT r.id, r.session_id, r.status, r.started_at, r.completed_at, r.expected_steps, r.failure_reason, r.grid, r.autobug AS jira_bug,
+    `SELECT r.id, r.session_id, r.status, r.started_at, r.completed_at, r.expected_steps, r.failure_reason, r.stopped_at, r.grid, r.autobug AS jira_bug,
             -- batch plans: the row it ran with, its group (in order) and the steps the plan left out
             r.label, r.group_key, r.group_pos, r.group_ref, r.left_out,
             -- the screen each run had (a batch "as recorded" runs each test at its own recorded size): said as "screen" below
@@ -556,7 +561,7 @@ export async function listRunBatchesPage(orgId, { limit = undefined, before = un
   const size = batchPageLimit(limit);
   const cursor = decodeBatchCursor(before);
   const { rows } = await query(
-    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.saved_batch_id, b.saved_batch_name,
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.failure_reason, b.stopped_at, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.saved_batch_id, b.saved_batch_name,
             (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             (SELECT array_agg(p.name ORDER BY p.name) FROM projects p WHERE p.id = ANY(b.project_ids)) AS project_names,
             -- The browsers its runs ran in, BrowserStack's by their id, in the order chosen (null = Chrome alone, the ordinary batch).
@@ -590,20 +595,21 @@ export async function addBatchCounts(batches) {
   const { rows } = await query(
     `SELECT x.batch_id, COUNT(*)::int AS run_count,
             COUNT(*) FILTER (WHERE x.status = 'failed')::int AS failed_count,
-            COUNT(*) FILTER (WHERE x.status = 'skipped')::int AS skipped_count,
+            COUNT(*) FILTER (WHERE x.status = 'skipped' AND x.stopped_at IS NULL)::int AS skipped_count,
+            COUNT(*) FILTER (WHERE x.stopped_at IS NOT NULL)::int AS stopped_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND x.fault)::int AS known_issue_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks = 0)::int AS unchecked_count,
             COUNT(*) FILTER (WHERE x.status = 'completed' AND NOT x.fault AND x.checks > 0)::int AS passed_count
-       FROM (SELECT r.id, r.batch_id, r.status,
+       FROM (SELECT r.id, r.batch_id, r.status, r.stopped_at,
                     (r.expected_failure IS NOT NULL AND EXISTS (SELECT 1 FROM run_results rr WHERE rr.run_id = r.id AND rr.status = 'failed')) AS fault,
                     (SELECT COUNT(*) FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id WHERE rr.run_id = r.id AND ${check}) AS checks
                FROM runs r WHERE r.batch_id = ANY($1::uuid[])) x
       GROUP BY x.batch_id`, [ids]);
   const of = new Map(rows.map(r => [r.batch_id, r]));
   for (const b of batches) {
-    const c = of.get(b.id) || { run_count: 0, failed_count: 0, skipped_count: 0, known_issue_count: 0, unchecked_count: 0, passed_count: 0 };
-    Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, skipped_count: c.skipped_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
-    b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count, skipped: c.skipped_count }).line;
+    const c = of.get(b.id) || { run_count: 0, failed_count: 0, skipped_count: 0, stopped_count: 0, known_issue_count: 0, unchecked_count: 0, passed_count: 0 };
+    Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, skipped_count: c.skipped_count, stopped_count: c.stopped_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
+    b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count, skipped: c.skipped_count, stopped: c.stopped_count }).line;
   }
   return batches;
 }
@@ -690,7 +696,7 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
   const byId = new Map(tests.map(t => [t.id, t]));
   // What each line runs, read before anything starts: the rows of its copies for this environment (none
   // named = every one; as recorded, only those), and whether it also runs without them. A line with
-  // data runs once per row only (owner 2026-12-16), unless its data says `alsoPlain`.
+  // data runs once per row only, unless its data says `alsoPlain`.
   const lineData = [], listRows = new Map();
   // A row of its own for a test of a group, used instead of the group's: read first, and one that was
   // deleted stops the plan here. Left out, the test would run with other values and nobody would know.
@@ -825,7 +831,7 @@ export async function runSavedBatch(saved, orgId, { triggeredBy = 'manual', requ
     return { batchId: batch.id, queued: [], skipped, status: 'failed', failureReason, environmentName };
   }
   (async () => {
-    for (let i = 0; i < runsToQueue.length; i += CONCURRENCY_LIMIT) {
+    for (let i = 0; i < runsToQueue.length && !(await wasStopped(batch.id)); i += CONCURRENCY_LIMIT) {
       await Promise.all(runsToQueue.slice(i, i + CONCURRENCY_LIMIT).map(r => runOneBatchedSession(batch.id, r.run, r.session, r.environmentId, orgId, { engine: r.engine, grid: r.grid, requestedBy, fromComputer, datasetRowId: r.datasetRowId, order: r.order, leaveOut: r.leaveOut || null, leaveOutWhy: r.leaveOutWhy || null, onWorker })));
     }
   })().catch(err => console.error('Saved batch failed to start:', err.message));

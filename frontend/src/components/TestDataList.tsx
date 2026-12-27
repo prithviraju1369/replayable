@@ -65,7 +65,7 @@ export function TestDataList({ sessionId, environments, readOnly, isHelper, step
   );
 }
 
-export function EntryEditor({ entry, environments, onChange, columns, noEnvironments }: { entry: TestDataEntry; environments: { id: string; name: string }[]; onChange: (e: TestDataEntry) => void; /** Side by side, where there is room for it. */ columns?: boolean; /** The environment is settled elsewhere (a batch plan's tab): only the rows are asked. */ noEnvironments?: boolean }) {
+export function EntryEditor({ entry, environments, onChange, columns, noEnvironments, elsewhere = [] }: { /** Environments that take their data from another place (a tab of their own): not to choose here. */ elsewhere?: string[]; entry: TestDataEntry; environments: { id: string; name: string }[]; onChange: (e: TestDataEntry) => void; /** Side by side, where there is room for it. */ columns?: boolean; /** The environment is settled elsewhere (a batch plan's tab): only the rows are asked. */ noEnvironments?: boolean }) {
   const [rows, setRows] = useState<{ id: string; identifier: string }[] | null>(null);
   const [rowsError, setRowsError] = useState('');
   useEffect(() => { setRowsError(''); fetchDatasetRows(entry.datasetId).then(r => setRows(r.rows)).catch((err: any) => setRowsError(err?.message || 'The rows could not be read')); }, [entry.datasetId]);
@@ -89,7 +89,7 @@ export function EntryEditor({ entry, environments, onChange, columns, noEnvironm
         <legend className="font-medium text-ink mb-1">In which environments?</legend>
         <label className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={!envs} disabled={!envs} title={!envs ? 'Tick an environment below to use it only there' : undefined} onChange={() => onChange({ ...entry, environmentIds: null })} /> Every environment</label>
         {environments.map(env => (
-          <label key={env.id} className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={!!envs?.includes(env.id)} onChange={ev => toggleEnv(env.id, ev.target.checked)} /> Only in {env.name}</label>
+          <label key={env.id} className="flex items-center gap-1.5 py-0.5"><input type="checkbox" checked={!!envs?.includes(env.id)} disabled={elsewhere.includes(env.id) && !envs?.includes(env.id)} onChange={ev => toggleEnv(env.id, ev.target.checked)} /> {elsewhere.includes(env.id) ? <span className="text-muted">{env.name} (has its own tab: set its data there)</span> : <>Only in {env.name}</>}</label>
         ))}
         {environments.length === 0 && <p className="text-muted">You have no environments yet, so it is used in every run.</p>}
       </fieldset>}

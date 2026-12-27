@@ -291,6 +291,8 @@ export interface Run {
   environment_id?: string | null;
   started_at: string | null;
   completed_at: string | null;
+  /** When a person stopped it (status `skipped`), and who: in the answer of one run. */
+  stopped_at?: string | null; stopped_by_name?: string | null;
   /** The tries that failed before the one the run ends with (lib/retried.ts). */
   retried?: import('./lib/retried').RetriedTry[] | null;
   result_count?: number;

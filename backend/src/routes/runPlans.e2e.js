@@ -625,7 +625,7 @@ test('a tag by project: the smoke tests of one project are a plan of their own, 
 });
 
 // Owner 2026-12-16: "create copies for current plan for other env's as tabs and let that be edited".
-test('a tab per environment: a full copy, changed on its own, with its own data; a run in that environment uses it', async () => {
+test('a tab per environment: the plan\'s groups, with data and settings of its own; a run in that environment uses it', async () => {
   const staging = (await api('/environments', { token: A.token })).data.environments.find(e => e.name === 'Staging').id;
   const uat = (await api('/environments', { method: 'POST', token: A.token, body: { name: `UAT ${stamp}` } })).data.environment.id;
   const dataset = async (name, rows) => {
@@ -660,14 +660,15 @@ test('a tab per environment: a full copy, changed on its own, with its own data;
   const theirs = (await api('/environments', { method: 'POST', token: B.token, body: { name: 'Theirs' } })).data.environment.id;
   assert.equal((await api(`/saved-batches/${main.id}/environments`, { method: 'POST', token: A.token, body: { environmentId: theirs } })).status, 404, 'not for another workspace\'s environment');
 
-  // The tab is changed on its own; its name is the plan's.
-  const put = await api(`/saved-batches/${tab.id}`, { method: 'PUT', token: A.token, body: { name: `tabs renamed ${stamp}`, lines: [[ships, pays]], groupNames: ['Checkout'], leftOut: {}, groupCopies: [[copy('Users', uatUsers, [staging])]] } });
+  // The groups and the name are the plan's, changed in any tab; data and left-out steps are the tab's own.
+  const put = await api(`/saved-batches/${tab.id}`, { method: 'PUT', token: A.token, body: { name: `tabs renamed ${stamp}`, lines: [[ships, pays], [browses]], groupNames: ['Checkout', ''], leftOut: {}, groupCopies: [[copy('Users', uatUsers, [staging])], []] } });
   assert.equal(put.status, 200, put.text);
   assert.equal(put.data.savedBatch.group_copies[0][0].environmentIds, null, 'a tab\'s data is for its environment');
   const mainNow = (await api(`/saved-batches/${main.id}`, { token: A.token })).data.savedBatch;
   assert.equal(mainNow.name, `tabs renamed ${stamp}`);
-  assert.deepEqual(mainNow.lines, main.lines);
+  assert.deepEqual(mainNow.lines, [[ships, pays], [browses]]);
   assert.deepEqual(mainNow.group_copies, main.group_copies);
+  assert.deepEqual(mainNow.left_out, main.left_out);
   const listed = (await api('/saved-batches', { token: A.token })).data.savedBatches;
   assert.ok(listed.some(p => p.id === main.id) && !listed.some(p => p.id === tab.id), 'the list shows the plan once');
 
@@ -680,13 +681,13 @@ test('a tab per environment: a full copy, changed on its own, with its own data;
     await query("UPDATE run_batches SET status = 'failed' WHERE id = $1", [started.data.batchId]);
     return { id: started.data.batchId, labels: rows.filter(r => r.title === 'Ships it').map(r => r.label || '').sort(), firstIs: rows.find(r => r.group_pos === 0).title, titles: [...new Set(rows.map(r => r.title))].sort(), env: started.data.environmentName };
   };
-  const uatRun = { labels: ['Users · x', 'Users · y', 'Users · z'], firstIs: 'Ships it', titles: ['Pays for it', 'Ships it'], env: `UAT ${stamp}` };
+  const uatRun = { labels: ['Users · x', 'Users · y', 'Users · z'], firstIs: 'Ships it', titles: ['Browses', 'Pays for it', 'Ships it'], env: `UAT ${stamp}` };
   const byName = await runsOf({ savedBatch: `tabs renamed ${stamp}`, environmentName: `UAT ${stamp}` });
   const { id: uatBatch, ...seen } = byName;
   assert.deepEqual(seen, uatRun, 'CI names the plan and the environment: its tab runs');
   assert.deepEqual((({ id, ...r }) => r)(await runsOf({ savedBatch: tab.id })), uatRun, 'the tab itself, started on its page');
   const shop = await runsOf({ savedBatch: `tabs renamed ${stamp}` });
-  assert.deepEqual([shop.labels, shop.firstIs, shop.env], [['Users · a', 'Users · b'], 'Pays for it', 'Shop']);
+  assert.deepEqual([shop.labels, shop.firstIs, shop.env], [['Users · a', 'Users · b'], 'Ships it', 'Shop']);
   const st = await runsOf({ savedBatch: tab.id, environmentName: 'Staging' });
   assert.deepEqual([st.labels, st.env], [['Only Staging · x', 'Only Staging · y', 'Only Staging · z', 'Users · a', 'Users · b'], 'Staging'], 'an environment without a tab runs by the main plan');
 
@@ -702,6 +703,49 @@ test('a tab per environment: a full copy, changed on its own, with its own data;
   assert.equal((await api(`/saved-batches/${tab.id}`, { method: 'DELETE', token: A.token })).status, 200);
   assert.equal((await query('SELECT saved_batch_id FROM run_batches WHERE id = $1', [uatBatch])).rows[0].saved_batch_id, main.id);
   assert.deepEqual((await api(`/saved-batches/${main.id}`, { token: A.token })).data.savedBatch.tabs.length, 1);
+});
+
+test('the groups are the same in every tab: changed in one, each tab keeps its own data and helper choices; a tab from before follows too', async () => {
+  const G = await workspace('same-groups');
+  const [a, b, c, d] = await Promise.all(['A', 'B', 'C', 'D'].map(t => newTest(G, t, [step(1, 'navigate')])));
+  const env = (await api('/environments', { method: 'POST', token: G.token, body: { name: 'prod' } })).data.environment.id;
+  const set = (await api('/datasets', { method: 'POST', token: G.token, body: { name: `Users ${stamp}`, columns: [{ name: 'USER' }] } })).data.dataset;
+  const row = {}; for (const r of ['ann', 'ben']) row[r] = { datasetId: set.id, rowId: (await api(`/datasets/${set.id}/rows`, { method: 'POST', token: G.token, body: { identifier: r, values: { USER: r } } })).data.row.id };
+  const read = async (id) => (await api(`/saved-batches/${id}`, { token: G.token })).data.savedBatch;
+  const put = async (id, body) => { const r = await api(`/saved-batches/${id}`, { method: 'PUT', token: G.token, body }); assert.equal(r.status, 200, r.text); return r.data.savedBatch; };
+  const main = (await api('/saved-batches', { method: 'POST', token: G.token, body: { name: 'Same groups', lines: [[a, b], [c]], groupNames: ['One', ''] } })).data.savedBatch;
+  const tab = (await api(`/saved-batches/${main.id}/environments`, { method: 'POST', token: G.token, body: { environmentId: env } })).data.savedBatch;
+  const helper = a;   // any test's id: what is kept is the choice
+  await put(tab.id, { groupHelpers: [{ [helper]: 'once' }, {}], groupRows: [[row.ann, null], [null]], groupCopies: [[{ name: 'One · users', datasetId: set.id, rowIds: [row.ben.rowId], environmentIds: null }], []] });
+  assert.deepEqual([(await read(main.id)).group_helpers[0], (await read(main.id)).group_copies[0]], [{}, []], 'the first tab has none of it');
+  // Changed as recorded: a test in the middle that is there already, one more, another name.
+  await put(main.id, { lines: [[a, a, b, d], [c]], groupNames: ['First', ''], from: [[[0, 0], null, [0, 1], null], [[1, 0]]] });
+  const t = await read(tab.id);
+  assert.deepEqual([t.lines, t.group_names], [[[a, a, b, d], [c]], ['First', '']]);
+  assert.deepEqual([t.group_helpers[0], t.group_rows[0], t.group_copies[0].map(x => x.name)], [{ [helper]: 'once' }, [row.ann, null, null, null], ['First · users']]);
+  // Changed in the tab: the first tab follows.
+  await put(tab.id, { lines: [[d, a, b], [c]], groupNames: ['First', ''], groupRows: [[null, row.ann, null], [null]] });
+  assert.deepEqual([(await read(main.id)).lines, (await read(main.id)).group_rows[0]], [[[d, a, b], [c]], [null, null, null]]);
+  // A page that still shows the groups from before cannot set data for a wrong one; two tabs changed at once do not lock each other.
+  const stale = await api(`/saved-batches/${tab.id}`, { method: 'PUT', token: G.token, body: { groupHelpers: [{ [helper]: 'each' }, {}], seen: { lines: [[a, b], [c]], groupNames: ['One', ''] } } });
+  assert.deepEqual([stale.status, stale.data.code], [409, 'GROUPS_CHANGED']);
+  await put(tab.id, { groupHelpers: [{ [helper]: 'once' }, {}], seen: { lines: [[d, a, b], [c]], groupNames: ['First', ''] } });
+  for (let i = 0; i < 12; i++) {
+    const both = await Promise.all([main.id, tab.id].map((id, k) => api(`/saved-batches/${id}`, { method: 'PUT', token: G.token, body: { lines: k ? [[d, a, b], [c]] : [[a, b, d], [c]], groupNames: ['First', ''] } })));
+    assert.ok(both.every(r => r.status === 200 || r.data.code === 'GROUPS_CHANGED'), both.map(r => r.text).join(' '));
+    assert.deepEqual((await read(main.id)).lines, (await read(tab.id)).lines);
+  }
+  await put(main.id, { lines: [[d, a, b], [c]], groupNames: ['First', ''] });
+  // An older tab whose groups went their own way: the plan's groups, with its settings.
+  await query('UPDATE saved_batches SET lines = $2, group_names = $3, group_rows = $4 WHERE id = $1', [tab.id, JSON.stringify([[a, b]]), JSON.stringify(['First']), JSON.stringify([[null, row.ben]])]);
+  const old = await read(tab.id);
+  assert.deepEqual([old.lines, old.group_rows, old.group_helpers[0]], [[[d, a, b], [c]], [[null, null, row.ben], [null]], { [helper]: 'once' }]);
+  const started = await api('/runs/batch', { method: 'POST', token: G.token, body: { savedBatch: tab.id } });
+  assert.equal(started.status, 201, started.text);
+  const runs = await waitFor(async () => { const r = (await query('SELECT s.title, r.label FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.batch_id = $1 AND r.group_key IS NOT NULL ORDER BY r.group_pos', [started.data.batchId])).rows; return r.length === 3 ? r : null; });
+  assert.deepEqual(runs.map(r => r.title), ['D', 'A', 'B']);
+  assert.match(runs[2].label, /ben$/);
+  await query("UPDATE runs SET status = 'failed' WHERE batch_id = $1", [started.data.batchId]);
 });
 
 test('a tag\'s plan with a tab: a tag batch in that environment runs by the tab, and tests that get the tag later join both', async () => {

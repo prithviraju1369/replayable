@@ -15,7 +15,7 @@ test('the sentence of a finished batch', () => {
 test('a batch whose tests check nothing is amber and is never said to have passed', () => {
   const runs = [{ status: 'completed', check_count: 2 }, { status: 'completed', check_count: 1 }, { status: 'completed', check_count: 0 }, { status: 'completed', no_checks: true, check_count: 0 }];
   const c = batchCounts(runs);
-  assert.deepEqual(c, { total: 4, passed: 2, failed: 0, unchecked: 2, knownIssue: 0, skipped: 0 });
+  assert.deepEqual(c, { total: 4, passed: 2, failed: 0, unchecked: 2, knownIssue: 0, skipped: 0, stopped: 0 });
   assert.deepEqual(batchVerdict(c), { line: '4 of 4 tests passed. 2 of those have no checks', tone: 'warning' });
 });
 

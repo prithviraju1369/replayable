@@ -137,7 +137,7 @@ async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, 
       networkLog: reporter.networkLog,
       handover: reporter.handover,
     };
-    const hb = startJobHeartbeat(jobApi, job, { heartbeatMs: 30000 });
+    const hb = startJobHeartbeat(jobApi, job);
     try {
       await jobApi.start(job.id);
       await executeJob({ ...job.payload, callbackUrl: apiUrl }, { reporter: tee, signal: hb.signal, looks: looksFor(jobApi, job) });
@@ -147,8 +147,8 @@ async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, 
       }
     } catch (err) {
       if (err.code === 'STALE_ATTEMPT' || hb.isStale()) {
-        // Not ours any more: say so and leave the job to the attempt that holds it now.
-        console.error('Run abandoned: this worker lost its lease on the run (was the machine asleep or offline?). The platform has queued it again.');
+        // Not ours any more: a person stopped the run, or another attempt holds the job now.
+        console.error('Run ended by the platform: it was stopped in the dashboard, or this worker lost its lease on it (was the machine asleep or offline?), in which case it is queued again.');
         return 1;
       }
       await jobApi.complete(job.id, 'failed', err.message).catch(() => {});

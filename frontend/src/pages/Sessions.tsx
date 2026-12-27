@@ -13,7 +13,7 @@ import { deviceLabel } from '../components/DeviceBadge';
 import { runScreen } from '../lib/screenWords';
 import {
   Trash2, GitMerge, Scissors, GitBranch, Play, Tag, Layers, ExternalLink, Search, MoreHorizontal,
-  ArrowUpRight, Copy, CircleCheck, CircleAlert, CircleX, CircleDashed, FileCode2, Plus, Sparkles, Chrome, X, ListChecks, Monitor, Smartphone, Tablet,
+  ArrowUpRight, Copy, CircleCheck, CircleAlert, CircleX, CircleDashed, FileCode2, Plus, Sparkles, Chrome, X, ListChecks, Monitor, Smartphone, Tablet, CircleStop
 } from 'lucide-react';
 import type { Session } from '../types';
 import { useConfirm } from '../ui/confirm';
@@ -22,12 +22,14 @@ import { countsAsPassed, passedWithoutChecks, NO_CHECKS, NO_CHECKS_WHY } from '.
 import { usePageTitle, Button, IconButton, Input, Select, Badge, Card, Pager, usePaging, Segmented, runLabel, runWhy, shownRunStatus, PASSED_WITH_WARNINGS, NOTHING_CHECKED, NOTHING_CHECKED_WHY, KNOWN_FAULT, cx } from '../ui';
 import { RunHistory, Menu, MenuItem, MenuDivider, type HistoryRun } from '../ui/TestsKit';
 
-type StatusFilter = 'all' | 'failing' | 'passing' | 'never' | 'live' | 'helpers';
+type StatusFilter = 'all' | 'failing' | 'passing' | 'never' | 'stopped' | 'live' | 'helpers';
 type Sort = 'newest' | 'oldest' | 'name' | 'recent-run';
 
 interface ProjectRun extends HistoryRun { session_id: string; device_profile?: string | null }
 
-function matchesStatus(s: Session, f: StatusFilter) {
+// `latest`: its newest run. A test that has no result because that run was stopped is not called "Not run yet".
+const onlyStopped = (s: Session, latest?: ProjectRun) => !s.last_run && !!latest?.stopped_at;
+function matchesStatus(s: Session, f: StatusFilter, latest?: ProjectRun) {
   // Helpers are listed apart, on their own tab: they run at the start of other tests.
   if (f === 'helpers') return !!s.is_helper;
   if (s.is_helper) return false;
@@ -35,7 +37,8 @@ function matchesStatus(s: Session, f: StatusFilter) {
     case 'failing': return s.last_run?.status === 'failed' && !s.last_run.outdated;
     case 'passing': return s.last_run?.status === 'completed' && !s.last_run.no_checks && !s.last_run.known_fault && !s.last_run.outdated;
     // Steps that other tests start with are no test of their own to run.
-    case 'never': return (!s.last_run || !!s.last_run.outdated) && s.status === 'completed' && !s.shared_steps;
+    case 'never': return (!s.last_run || !!s.last_run.outdated) && s.status === 'completed' && !s.shared_steps && !onlyStopped(s, latest);
+    case 'stopped': return onlyStopped(s, latest);
     case 'live': return s.status === 'recording' || s.status === 'paused';
     default: return true;
   }
@@ -59,6 +62,7 @@ function RowState({ s, latest }: { s: Session; latest?: ProjectRun }) {
   if (s.last_run?.status === 'completed' && (s.last_run.no_checks || passedWithoutChecks(s.last_run))) return <CircleAlert className="w-5 h-5 shrink-0 text-warning-fg" aria-label={`${NOTHING_CHECKED} in the last run`} />;
   if (s.last_run?.status === 'completed' && (s.last_run.warned_count ?? 0) > 0) return <CircleAlert className="w-5 h-5 shrink-0 text-warning-fg" aria-label={`${PASSED_WITH_WARNINGS}: the last run`} />;
   if (s.last_run?.status === 'completed') return <CircleCheck className="w-5 h-5 shrink-0 text-success-fg" aria-label="Last run passed" />;
+  if (onlyStopped(s, latest)) return <CircleStop className="w-5 h-5 shrink-0 text-muted" aria-label="Stopped before it finished" />;
   return <CircleDashed className="w-5 h-5 shrink-0 text-subtle" aria-label="Not run yet" />;
 }
 
@@ -188,9 +192,10 @@ export function Sessions() {
     helpers: sessions.filter(s => s.is_helper).length,
     failing: sessions.filter(s => matchesStatus(s, 'failing')).length,
     passing: sessions.filter(s => matchesStatus(s, 'passing')).length,
-    never: sessions.filter(s => matchesStatus(s, 'never')).length,
+    never: sessions.filter(s => matchesStatus(s, 'never', runsBySession.get(s.id)?.[0])).length,
+    stopped: sessions.filter(s => matchesStatus(s, 'stopped', runsBySession.get(s.id)?.[0])).length,
     live: sessions.filter(s => matchesStatus(s, 'live')).length,
-  }), [sessions]);
+  }), [sessions, runsBySession]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -199,7 +204,7 @@ export function Sessions() {
       if (q && !(s.title || '').toLowerCase().includes(q) && !(s.tags || []).some(t => t.toLowerCase().includes(q)) && !(s.test_case_key || '').toLowerCase().includes(q) && !storiesOf(s).some(t => t.toLowerCase().includes(q))) return false;
       if (kind === 'tag' && !(s.tags || []).includes(value)) return false;
       if (kind === 'story' && !storiesOf(s).includes(value)) return false;
-      return matchesStatus(s, status);
+      return matchesStatus(s, status, runsBySession.get(s.id)?.[0]);
     });
     const time = (s: Session) => new Date(s.created_at).getTime() || 0;
     const ran = (s: Session) => new Date(runsBySession.get(s.id)?.[0]?.started_at || s.last_run?.at || 0).getTime() || 0;
@@ -391,6 +396,7 @@ export function Sessions() {
                 { value: 'failing', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-danger-solid" aria-hidden />Last run failed <span className="text-subtle tabular-nums">{counts.failing}</span></span> },
                 { value: 'passing', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-success-solid" aria-hidden />Last run passed <span className="text-subtle tabular-nums">{counts.passing}</span></span> },
                 { value: 'never', label: <span className="whitespace-nowrap">Not run yet <span className="text-subtle tabular-nums">{counts.never}</span></span> },
+                ...(counts.stopped > 0 || status === 'stopped' ? [{ value: 'stopped' as StatusFilter, label: <span className="whitespace-nowrap" title="Their only runs were stopped before they finished">Stopped, no result <span className="text-subtle tabular-nums">{counts.stopped}</span></span> }] : []),
                 ...(counts.helpers > 0 || status === 'helpers' ? [{ value: 'helpers' as StatusFilter, label: <span className="whitespace-nowrap" title="Tests made to be reused at the start of other tests: signing in, making a user">Helpers <span className="text-subtle tabular-nums">{counts.helpers}</span></span> }] : []),
                 { value: 'live', label: <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className={cx('w-1.5 h-1.5 rounded-full bg-recording', counts.live > 0 && 'animate-pulse')} aria-hidden /><span title="Tests whose recording was started and not stopped yet, or that have no steps yet. Press Stop in the recorder to finish one; then it can run.">Recording not finished</span> <span className="text-subtle tabular-nums">{counts.live}</span></span> },
               ]} />
@@ -476,12 +482,12 @@ export function Sessions() {
                       <div className="hidden sm:block lg:w-[120px] text-xs min-w-0 whitespace-nowrap">
                         {latest ? (
                           <Link to={`/runs/${latest.id}/results`} className="relative z-10 block hover:underline">
-                            <span title={latest.outdated ? `It was changed after this run (${runLabel(latest).toLowerCase()})` : undefined} className={cx('font-medium', latest.outdated ? 'text-muted' : latest.status === 'failed' ? 'text-danger-fg' : shownRunStatus(latest) === 'completed' ? 'text-success-fg' : shownRunStatus(latest) === 'warned' ? 'text-warning-fg' : 'text-info-fg')}>
+                            <span title={latest.outdated ? `It was changed after this run (${runLabel(latest).toLowerCase()})` : undefined} className={cx('font-medium', latest.outdated ? 'text-muted' : latest.status === 'failed' ? 'text-danger-fg' : shownRunStatus(latest) === 'completed' ? 'text-success-fg' : shownRunStatus(latest) === 'warned' ? 'text-warning-fg' : latest.status === 'skipped' ? 'text-muted' : 'text-info-fg')}>
                               {latest.outdated ? 'Changed,' : runLabel(latest)}
                             </span>
                             {/* It passed and checked nothing: said beside "Passed", as the batch page does. */}
                             {!latest.outdated && passedWithoutChecks(latest) && !latest.no_checks && <span className="ml-1 text-warning-fg" title={NO_CHECKS_WHY} data-testid="row-no-checks">{NO_CHECKS}</span>}
-                            {latest.outdated ? <span className="ml-1 lg:ml-0 lg:block text-muted">not run yet</span> : <DateTime value={latest.started_at} className="ml-1 lg:ml-0 lg:block text-subtle" />}
+                            {latest.outdated ? <span className="ml-1 lg:ml-0 lg:block text-muted">not run yet</span> : <DateTime value={latest.started_at || latest.stopped_at || null} className="ml-1 lg:ml-0 lg:block text-subtle" />}
                           </Link>
                         ) : s.last_run ? (
                           <Link to={`/runs/${s.last_run.id}/results`} className="relative z-10 block hover:underline">

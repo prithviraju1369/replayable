@@ -95,7 +95,7 @@ export function ProjectLayout() {
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                 {project?.description && <span className="truncate max-w-md" title={project.description}>{project.description}</span>}
                 {latest ? (
-                  <Link to={`/runs/${latest.id}/results`} className="inline-flex items-center gap-1.5 hover:text-ink"><RunDot status={shownRunStatus(latest)} className="!w-2 !h-2" />Last run{shownRunStatus(latest) === 'warned' ? ':' : ''} {runLabel(latest).toLowerCase()} <DateTime value={latest.started_at} /></Link>
+                  <Link to={`/runs/${latest.id}/results`} className="inline-flex items-center gap-1.5 hover:text-ink"><RunDot status={shownRunStatus(latest)} className="!w-2 !h-2" />Last run{shownRunStatus(latest) === 'warned' ? ':' : ''} {runLabel(latest).toLowerCase()} <DateTime value={latest.started_at || latest.stopped_at || null} /></Link>
                 ) : stats ? <span>No runs yet</span> : null}
                 {stats?.passRate7 != null && <span>{stats.passRate7}% passed this week</span>}
                 {/* Tests whose last run passed and checked nothing: said here, where "100% passed" used to be the whole story. */}

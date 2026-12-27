@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { Bug, FileCode2, FileDown, RotateCw, BarChart3, Loader2, ListTree, Table2, Eye, Ruler, ScanSearch, Network as NetworkIcon, ShieldAlert, Trash2 } from 'lucide-react';
-import { deleteRun, downloadJunit, fetchRunResults, fetchRun, fetchSession, triggerRun, fetchRunProtection, type ProtectionRefusal } from '../lib/api';
+import { Bug, FileCode2, FileDown, RotateCw, BarChart3, Loader2, ListTree, Table2, Eye, Ruler, ScanSearch, Network as NetworkIcon, ShieldAlert, Square, Trash2 } from 'lucide-react';
+import { deleteRun, stopRun, downloadJunit, fetchRunResults, fetchRun, fetchSession, triggerRun, fetchRunProtection, type ProtectionRefusal } from '../lib/api';
 import { useConfirm } from '../ui/confirm';
 import { countRun } from '../lib/runCounts';
 import { requestSentence } from '../lib/stepWords.js';
-import { DELETE_RUN_CONFIRM } from '../lib/runWords';
+import { DELETE_RUN_CONFIRM, hadEnded } from '../lib/runWords';
 import type { FailWhen } from '../lib/failWhen';
 import { runInBrowser } from '../lib/extensionBridge';
 import { FunctionalResultsTable } from '../components/FunctionalResultsTable';
@@ -115,6 +115,9 @@ export function RunResults() {
   const hiddenOf = (at: number) => allResults.filter(r => isLeftOut(r) && Number(r.from_test?.at) === at).map(r => r.sequence);
   const expectedSteps = expectedAll != null ? Math.max(0, expectedAll - (allResults.length - results.length)) : null;
   const [failureReason, setFailureReason] = useState<string | null>(null);
+  // A person stopped it: neither passed nor failed (backend services/stopService.js).
+  const [stopped, setStopped] = useState<{ by: string | null } | null>(null);
+  const [stopping, setStopping] = useState(false);
   // A site refused the run on a computer and the cloud then took it (backend lib/blockedReroute.js).
   const [rerouted, setRerouted] = useState<Rerouted | null>(null);
   // The test asks for a failed run to be tried again, and this run was (backend lib/runRetry.js).
@@ -127,6 +130,7 @@ export function RunResults() {
   const [viewer, setViewer] = useState(false);
   const [networkStep, setNetworkStep] = useState<number | 'all'>('all');
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [pollAgain, setPollAgain] = useState(0);   // reads the run at once after Stop
   const detailRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -159,6 +163,7 @@ export function RunResults() {
         if (runData.run.project_id) setProject(old => (old?.id === runData.run.project_id ? old : { id: runData.run.project_id, name: runData.run.project_name || 'Project' }));
         setExpectedSteps(runData.run.expected_steps ?? null);
         setFailureReason(runData.run.failure_reason || null);
+        setStopped(runData.run.stopped_at ? { by: runData.run.stopped_by_name || null } : null);
         setStartsFrom(runData.run.starts_from && typeof runData.run.starts_from === 'object' ? { ...runData.run.starts_from, group: !!runData.run.group_key } : null);
         setPlanLeftOut(Array.isArray(runData.run.left_out) && runData.run.left_out.length
           ? { steps: runData.run.left_out.filter((s: any) => !s.helper).map((s: any) => Number(s.sequence)).filter(Number.isFinite), helpers: runData.run.left_out.filter((s: any) => s.helper), plan: runData.run.run_plan?.tag ? `the batch plan of the tag “${runData.run.run_plan.tag}”` : runData.run.run_plan?.name ? `the batch plan “${runData.run.run_plan.name}”` : null }
@@ -189,7 +194,7 @@ export function RunResults() {
     intervalRef.current = setInterval(poll, 2000);
     poll();
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [runId]);
+  }, [runId, pollAgain]);
 
   // The test's name for the header (the run row carries only its id).
   useEffect(() => {
@@ -311,7 +316,7 @@ export function RunResults() {
   const missing = expectedSteps != null ? Math.max(0, expectedSteps - results.length) : 0;
   const tookMs = startedAt && completedAt ? Math.max(0, new Date(completedAt).getTime() - new Date(startedAt).getTime()) : null;
   const fallbackSteps = locators.healed + locators.unmatched;
-  const verdict = runVerdict({ status: runStatus, results, expectedSteps, failureReason, noChecks, knownFault });
+  const verdict = runVerdict({ status: runStatus, results, expectedSteps, failureReason, noChecks, knownFault, stopped });
   const { rows: times } = stepTimes(results);
   const problemSteps = results.filter(r => isProblemStep(r, technical));
   const problemCount = problemSteps.length;
@@ -319,6 +324,18 @@ export function RunResults() {
   // Steps that failed as their known issue says (lib/knownFault.ts): told apart from a failure nobody expected.
   const failedKnown = results.filter(r => r.status === 'failed' && faultOf(r)).length;
   const counts = countRun(results);
+
+  // Stop: over at once here; its browser closes with the step it is at. No question first: one test is quickly run again.
+  async function stop() {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      const out = await stopRun(runId!);
+      if (out.already) toast.info(hadEnded('run')); else toast.success('The run is stopped');
+      setPollAgain(n => n + 1);
+    } catch (err: any) { toast.error(err.message || 'The run could not be stopped', { duration: 8000 }); }
+    finally { setStopping(false); }
+  }
 
   // One run, deleted for good: its steps' results, screenshots and what the page sent and received.
   async function removeRun() {
@@ -409,10 +426,13 @@ export function RunResults() {
       {results.length > 0 && (
         <Button variant="secondary" onClick={() => window.print()}><FileDown className="w-4 h-4" aria-hidden /> Export PDF</Button>
       )}
-      {sessionId && finished && (
+      {running && !loading && !viewOnly && (
+        <Button variant="secondary" data-testid="stop-run" onClick={stop} disabled={stopping} title="Ends this run now. The steps it has done stay."><Square className="w-3.5 h-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop'}</Button>
+      )}
+      {sessionId && (finished || stopped) && (
         <Button onClick={runAgain} disabled={rerunning} title="Start this test again with the same screen size, environment and place to run"><RotateCw className="w-4 h-4" aria-hidden /> {rerunning ? 'Starting…' : 'Run again'}</Button>
       )}
-      {finished && !viewOnly && (
+      {(finished || runStatus === 'skipped') && !viewOnly && (
         <Button variant="ghost" data-testid="delete-run" disabled={deleting} onClick={removeRun} title="Delete this run and its screenshots. The test stays."><Trash2 className="w-4 h-4" aria-hidden /> Delete run</Button>
       )}
     </>
@@ -487,7 +507,7 @@ export function RunResults() {
           </Callout>
         )}
         {startsFrom?.group && (
-          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”, the test before it in its group` : `Went on from “${startsFrom.title}”`}>
+          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={stopped ? 'This test was stopped' : runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”, the test before it in its group` : `Went on from “${startsFrom.title}”`}>
             <span data-testid="run-group-from">
               {runStatus === 'skipped' ? (failureReason || 'The test before it in its group did not run.')
                 : runStatus === 'queued' ? <>Its group runs in order on one computer, in one browser. It starts when “{startsFrom.title}” has ended, on the same computer.</>
@@ -497,7 +517,7 @@ export function RunResults() {
           </Callout>
         )}
         {startsFrom && !startsFrom.group && (
-          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”` : `Started from “${startsFrom.title}”`}>
+          <Callout tone={runStatus === 'skipped' ? 'warning' : 'info'} className="no-print" title={stopped ? 'This test was stopped' : runStatus === 'skipped' ? 'This test was skipped' : runStatus === 'queued' ? `Waiting for “${startsFrom.title}”` : `Started from “${startsFrom.title}”`}>
             <p data-testid="starts-from">
               {runStatus === 'skipped' ? (failureReason || `“${startsFrom.title}” did not pass, and this test starts from it.`)
                 : runStatus === 'queued' ? <>This test starts where the helper “{startsFrom.title}” leaves off: signed in, with the values it remembered. It runs once that helper has passed.</>

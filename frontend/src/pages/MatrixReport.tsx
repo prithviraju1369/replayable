@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router';
 import { toast } from 'sonner';
-import { ExternalLink, RotateCw, Video } from 'lucide-react';
-import { fetchMatrix, triggerRun } from '../lib/api';
+import { ExternalLink, RotateCw, Square, Video } from 'lucide-react';
+import { fetchMatrix, stopMatrix, triggerRun } from '../lib/api';
 import { runDataset, NO_ENVIRONMENT } from '../lib/envData';
 import { StepBadge } from '../components/StepBadge';
 import { gridLabel, isBrowserStack, safeLink } from '../components/GridBadge';
+import { useAuth } from '../context/AuthContext';
+import { hadEnded, stopBatchConfirm, stoppedAfter } from '../lib/runWords';
 import { Button, Callout, StatusBadge, usePageTitle, runLabel, shownRunStatus } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import type { Run, RunGrid } from '../types';
@@ -28,10 +30,11 @@ const CELL: Record<string, { cls: string; mark: string; title: string }> = {
   failed: { cls: 'bg-danger-bg text-danger-fg', mark: '✗', title: 'Failed' },
   skipped: { cls: 'bg-raised text-muted', mark: '–', title: 'Not checked in this browser' },
   pending: { cls: 'bg-card text-subtle', mark: '·', title: 'Not run yet' },
+  notReached: { cls: 'bg-card text-subtle', mark: '–', title: 'Not run: the run ended before this step' },
   missing: { cls: 'bg-card text-danger-fg border border-danger-border', mark: '?', title: 'No result was reported for this step' },
 };
 
-const isDone = (r: Run) => r.status === 'completed' || r.status === 'failed';
+const isDone = (r: Run) => r.status === 'completed' || r.status === 'failed' || r.status === 'skipped';
 
 // A column is "a run with a label". Today the label is a browser (a built-in engine or a
 // BrowserStack target); a run that carries its own `label` (a dataset row, …) shows that
@@ -77,6 +80,8 @@ export function MatrixReport() {
   const [shots, setShots] = useState(true);
   const [open, setOpen] = useState<{ src: string; caption: string } | null>(null);
   const [rerunning, setRerunning] = useState<string | null>(null);
+  const { viewOnly } = useAuth();
+  const [stopping, setStopping] = useState(false);
   const [refresh, setRefresh] = useState(0);   // restarts the polling after "Run again"
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -105,6 +110,8 @@ export function MatrixReport() {
     byRun.get(r.run_id)!.set(r.sequence, r);
   }
   const running = columns.filter(c => !isDone(c.run)).length;
+  const stoppedRuns = columns.filter(c => c.run.stopped_at).length;
+  const stoppedBy = columns.find(c => c.run.stopped_at)?.run.stopped_by_name;
   const browsers = columns.every(c => !c.run.label && c.run.grid);
   const noun = browsers ? 'browser' : 'run';
   const onBrowserStack = columns.some(c => isBrowserStack(c.run.grid));
@@ -115,6 +122,17 @@ export function MatrixReport() {
   });
   const notChecked = columns.reduce((n, c) => n + [...(byRun.get(c.run.id)?.values() || [])].filter(r => r.status === 'skipped').length, 0);
   const anyShot = results.some(r => screenshotRef(r));
+
+  async function stop() {
+    if (!matrixId || stopping || (running > 1 && !(await confirm(stopBatchConfirm(columns.length - running, columns.length, 'runs'))))) return;
+    setStopping(true);
+    try {
+      const out = await stopMatrix(matrixId);
+      if (out.already) toast.info(hadEnded('runs')); else toast.success(`${out.stopped} ${out.stopped === 1 ? 'run is' : 'runs are'} stopped`);
+      setRefresh(x => x + 1);
+    } catch (e: any) { toast.error(e.message || 'The runs could not be stopped', { duration: 8000 }); }
+    finally { setStopping(false); }
+  }
 
   async function runAgain(col: Column, index: number) {
     const g = col.run.grid;
@@ -153,7 +171,7 @@ export function MatrixReport() {
           <h2 className="text-xl font-semibold text-ink">Comparison</h2>
           <p className="text-sm text-muted">
             <Link to={`/tests/${session.id}`} className="text-brand-600 hover:underline">{session.title}</Link> in {columns.length} {columns.length === 1 ? noun : `${noun}s`}
-            {onBrowserStack ? ', some on your BrowserStack account' : ''}{running > 0 ? ` · ${running} still running` : ''}
+            {onBrowserStack ? ', some on your BrowserStack account' : ''}{running > 0 ? ` · ${running} still running` : ''}{stoppedRuns > 0 ? ` · ${stoppedRuns} stopped${stoppedBy ? ` by ${stoppedBy}` : ''}` : ''}
           </p>
         </div>
         <div className="flex items-center gap-3 no-print">
@@ -162,6 +180,7 @@ export function MatrixReport() {
               <input type="checkbox" checked={shots} onChange={e => setShots(e.target.checked)} /> Screenshots
             </label>
           )}
+          {running > 0 && !viewOnly && <Button variant="secondary" data-testid="stop-matrix" onClick={stop} disabled={stopping} title="Ends the runs that are not over. The ones that have finished keep their results."><Square className="w-3.5 h-3.5" aria-hidden /> {stopping ? 'Stopping…' : running === 1 ? 'Stop the run' : 'Stop all runs'}</Button>}
           <Button variant="secondary" onClick={() => window.print()}>Export PDF</Button>
         </div>
       </div>
@@ -201,11 +220,11 @@ export function MatrixReport() {
                     {/* A labelled column (a dataset row) still says which browser it used. */}
                     {r.label && r.grid && <div className="text-[11px] font-normal text-muted">{gridLabel(r.grid)}</div>}
                     <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} className="mt-1" />
-                    {done && expected != null && reported < expected && reported > 0 && (
+                    {done && !r.stopped_at && expected != null && reported < expected && reported > 0 && (
                       <div className="mt-1 text-[11px] font-normal text-danger-fg">{reported} of {expected} steps reported</div>
                     )}
                     {reason && <div className="mt-1 text-[11px] font-normal text-danger-fg text-left whitespace-normal max-w-[16rem] mx-auto">{reason}</div>}
-                    {!reason && done && reported === 0 && <div className="mt-1 text-[11px] font-normal text-danger-fg">No step reported a result</div>}
+                    {r.stopped_at ? <div className="mt-1 text-[11px] font-normal text-muted">{stoppedAfter(reported, expected)}</div> : !reason && done && reported === 0 && <div className="mt-1 text-[11px] font-normal text-danger-fg">No step reported a result</div>}
                     {r.grid?.note && <div className="mt-1 text-[11px] font-normal text-muted text-left whitespace-normal max-w-[16rem] mx-auto">{r.grid.note}</div>}
                     {(sessionLink || video) && (
                       <div className="mt-1 flex items-center justify-center gap-2 text-[11px] font-normal no-print">
@@ -240,7 +259,7 @@ export function MatrixReport() {
                 {columns.map(c => {
                   const r = c.run;
                   const res = byRun.get(r.id)?.get(st.sequence);
-                  const cell = CELL[res?.status || (isDone(r) ? 'missing' : 'pending')] || CELL.pending;
+                  const cell = CELL[res?.status || (r.status === 'skipped' ? 'notReached' : isDone(r) ? 'missing' : 'pending')] || CELL.pending;
                   const why = res?.error_message ? humanizeStepError(res.error_message, res)?.summary || res.error_message.split('\n')[0] : null;
                   const shot = shots && res ? screenshotRef(res) : null;
                   const caption = `Step ${st.sequence} · ${c.title}`;

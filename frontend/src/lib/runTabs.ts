@@ -4,11 +4,12 @@
 // 2026-12-07, N9, found the filter called "Known issue" beside a verdict of another name). The pass
 // rate above the list counts the first as passed and the second not (lib/passRate.ts). Pure; imports nothing.
 
-export type RunTab = 'all' | 'completed' | 'knownFault' | 'nothing' | 'warnings' | 'failed' | 'running' | 'queued';
-type TabRun = { status: string; known_fault?: unknown; no_checks?: boolean | null; warned_count?: number | null };
+export type RunTab = 'all' | 'completed' | 'knownFault' | 'nothing' | 'warnings' | 'failed' | 'running' | 'queued' | 'stopped';
+type TabRun = { status: string; known_fault?: unknown; no_checks?: boolean | null; warned_count?: number | null; stopped_at?: string | null };
 
 /** The tab a run is listed under (besides "All"). */
 export function runTab(r: TabRun): Exclude<RunTab, 'all'> | string {
+  if (r.stopped_at) return 'stopped';
   if (r.status === 'completed' && r.known_fault) return 'knownFault';
   if (r.status === 'completed' && r.no_checks) return 'nothing';
   // A step that only warns failed: the run's page says "Passed with warnings", so it is not under "Passed" (round three, D1).
@@ -26,6 +27,7 @@ export const RUN_TABS: { value: RunTab; label: string; dot: string | null; alway
   { value: 'failed', label: 'Failed', dot: 'failed', always: true },
   { value: 'running', label: 'Running', dot: 'running', always: true },
   { value: 'queued', label: 'Queued', dot: 'queued', always: true },
+  { value: 'stopped', label: 'Stopped', dot: 'skipped', always: false },
 ];
 
 /** How many runs each tab lists. */

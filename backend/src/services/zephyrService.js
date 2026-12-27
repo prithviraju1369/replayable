@@ -188,7 +188,7 @@ export async function round() {
   try {
     const { rows } = await query(
       `SELECT b.id, b.org_id FROM run_batches b JOIN zephyr_settings z ON z.org_id = b.org_id JOIN organizations o ON o.id = b.org_id
-        WHERE z.stopped IS NULL AND cardinality(z.projects) > 0 AND b.status IN ('completed', 'failed') AND b.completed_at > z.created_at AND b.completed_at > NOW() - interval '30 days'
+        WHERE z.stopped IS NULL AND cardinality(z.projects) > 0 AND b.status IN ('completed', 'failed') AND b.stopped_at IS NULL AND b.completed_at > z.created_at AND b.completed_at > NOW() - interval '30 days'
           AND (b.zephyr IS NULL OR (b.zephyr->>'state' = 'sending' AND (b.zephyr->>'at')::timestamptz < NOW() - ($1 || ' minutes')::interval))
         ORDER BY b.completed_at LIMIT 10`, [String(TIMES.retryMinutes)]);
     let sent = 0;

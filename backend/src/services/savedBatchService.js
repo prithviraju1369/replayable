@@ -14,14 +14,17 @@
 //     a Jira sprint or version (`scope`), limited to `project_ids`; and it says how it runs: `device`
 //     (null = each test at its recorded size), `engines` (every test and group once per browser) and
 //     `ai_analysis`. `selection` in what is returned says which of these it is, in one shape.
-//   - A plan may have a TAB per environment (owner 2026-12-16, migration 148): a full copy of the plan,
-//     a row of its own with `parent_id`, changed on its own. The name and what the plan is for are the
-//     main plan's. A batch in an environment that has a tab runs by the tab (`forEnvironment`).
-//   - A test may stand in groups several times (owner 2026-12-16), also twice in one group; on its own
+//   - A plan may have a TAB per environment: a row of its own with
+//     `parent_id`. The name, what the plan is for and its GROUPS
+//     (which tests, in which groups and order) are the plan's, the same in every tab: a tab reads them
+//     from the main plan, and a change made in any tab is made there. Its data, helper choices, left-out
+//     steps and how it runs are its own (lib/planLayout.js carries them when the groups change). A batch in an environment that has a tab runs by the tab (`forEnvironment`).
+//   - A test may stand in groups several times, also twice in one group; on its own
 //     it stands once. `group_rows`, by place: a dataset row of its own for that test there, used
 //     instead of the row the group runs with. Its left-out steps are the same wherever it stands.
 import * as testData from './testDataService.js';
-import { query } from '../db/connection.js';
+import { query, withTransaction } from '../db/connection.js';
+import { carryLayout, originsOf, sameLayout } from '../lib/planLayout.js';
 import { getDeviceProfile, requireDeviceForEngines } from '../lib/devices.js';
 import { requirePlanBrowsers, enginesNeedCrossBrowser } from '../lib/browserstack.js';
 
@@ -256,9 +259,9 @@ async function cleanLeftOut(orgId, raw) {
 }
 
 // `m`: the main plan (the row itself when it is no tab): the name and what the plan is for are its.
-const COLS = `b.id, b.org_id, b.parent_id, m.name, m.tag, m.scope, m.project_ids, b.device, b.engines, b.ai_analysis,
+const COLS = `b.id, b.org_id, b.parent_id, m.lines AS plan_lines, m.group_names AS plan_names, m.name, m.tag, m.scope, m.project_ids, b.device, b.engines, b.ai_analysis,
   (SELECT array_agg(p.name ORDER BY lower(p.name)) FROM projects p WHERE p.id = ANY(m.project_ids)) AS project_names,
-  (SELECT json_agg(json_build_object('id', t.id, 'main', t.parent_id IS NULL, 'environment_id', t.environment_id, 'environment_name', te.name) ORDER BY t.parent_id IS NOT NULL, t.created_at)
+  (SELECT json_agg(json_build_object('id', t.id, 'main', t.parent_id IS NULL, 'environment_id', t.environment_id, 'environment_name', te.name, 'lines', t.lines, 'rows', t.group_rows) ORDER BY t.parent_id IS NOT NULL, t.created_at)
      FROM saved_batches t LEFT JOIN environments te ON te.id = t.environment_id WHERE t.id = m.id OR t.parent_id = m.id) AS tabs,
   b.environment_id, e.name AS environment_name, b.lines, b.group_names, b.group_helpers, b.group_copies, b.group_rows, b.test_copies, b.left_out, b.created_at, b.updated_at,
   (SELECT r.id FROM run_batches r WHERE r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id) ORDER BY r.created_at DESC LIMIT 1) AS last_batch_id,
@@ -268,9 +271,20 @@ const FROM = 'FROM saved_batches b JOIN saved_batches m ON m.id = COALESCE(b.par
 /** With the tests' names and projects, for the page: lines of { id, title, project, helper }. */
 // A tag's plan also lists its tests in no group (`loose`), as they run now; and a group's test that
 // lost the tag is marked `untagged` (it no longer runs in this plan).
+/** What a row keeps by place, as it was stored. */
+const layoutOf = (r) => { const lines = r.lines || []; return { lines, names: cleanGroupNames(r.group_names, lines), helpers: cleanGroupHelpers(r.group_helpers, lines), copies: lines.map((_, i) => (r.group_copies || [])[i] || []), rows: lines.map((l, i) => l.map((_, j) => (r.group_rows || [])[i]?.[j] || null)) }; };
+/** A tab with the plan's groups: its own settings, at the places the groups have now. */
+function withPlanGroups({ plan_lines, plan_names, ...r }) {
+  if (!r.parent_id) return r;
+  const now = { lines: plan_lines || [], names: cleanGroupNames(plan_names, plan_lines || []) }, own = layoutOf(r);
+  if (sameLayout(own, now)) return r;
+  const c = carryLayout(own, now);
+  return { ...r, lines: now.lines, group_names: now.names, group_helpers: c.helpers, group_copies: c.copies, group_rows: c.rows };
+}
 async function withTests(rows) {
   const out = [];
-  for (const r of rows) {
+  for (const stored of rows) {
+    const r = withPlanGroups(stored);
     const sel = selectionOf(r);
     const match = await matching(r.org_id, r);
     const inSelection = match ? new Set(match.map(x => x.id)) : null;
@@ -295,7 +309,9 @@ async function withTests(rows) {
       ? { id, title: by.get(id).title, project: by.get(id).project, helper: by.get(id).is_helper, helpers: helpersOf.get(id) || [], ...(withData.has(id) ? { data: true } : {}), ...(inSelection && !inSelection.has(id) ? { untagged: true } : {}) }
       : { id, title: null, gone: true };
     const { org_id, scope, ...rest } = r;
-    out.push({ ...rest, selection: sel, project_ids: r.project_ids || null, project_names: r.project_names || null, engines: Array.isArray(r.engines) && r.engines.length ? r.engines : null, group_names: cleanGroupNames(r.group_names, r.lines || []), group_helpers: cleanGroupHelpers(r.group_helpers, r.lines || []), group_copies: (r.lines || []).map((_, i) => (r.group_copies || [])[i] || []), test_copies: r.test_copies || {}, group_rows: (r.lines || []).map((l, i) => l.map((_, j) => r.group_rows?.[i]?.[j] || null)), tests: (r.lines || []).map((l, i) => l.map((id, j) => atPlace(id, r.group_rows?.[i]?.[j]))), loose: loose.map(one) });
+    // Which tests have a row of their own in each tab: the page asks before one is taken out for every tab.
+    const tabs = (r.tabs || []).map(({ lines, rows: rs, ...t }) => ({ ...t, own_rows: [...new Set((lines || []).flatMap((l, i) => l.filter((_, j) => rs?.[i]?.[j])))] }));
+    out.push({ ...rest, tabs, selection: sel, project_ids: r.project_ids || null, project_names: r.project_names || null, engines: Array.isArray(r.engines) && r.engines.length ? r.engines : null, group_names: cleanGroupNames(r.group_names, r.lines || []), group_helpers: cleanGroupHelpers(r.group_helpers, r.lines || []), group_copies: (r.lines || []).map((_, i) => (r.group_copies || [])[i] || []), test_copies: r.test_copies || {}, group_rows: (r.lines || []).map((l, i) => l.map((_, j) => r.group_rows?.[i]?.[j] || null)), tests: (r.lines || []).map((l, i) => l.map((id, j) => atPlace(id, r.group_rows?.[i]?.[j]))), loose: loose.map(one) });
   }
   return out;
 }
@@ -341,9 +357,13 @@ export async function create(orgId, { name, environmentId, lines, tag, scope, pr
     return get(orgId, b.id);
   } catch (err) { throw taken(err); }
 }
-export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds }) {
+const groupsChanged = () => bad('The groups of this plan were changed in another tab or by somebody else. They are shown as they are now: make your change again.', 'GROUPS_CHANGED', 409);
+export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds, from, seen }) {
   let before = await get(orgId, id);
   if (!before) return null;
+  // Data, helper choices and rows are said by place: a page that shows other groups than the plan has now
+  // (changed in another tab, or by somebody else) would set them for the wrong group. `seen`: its groups.
+  if (seen && Array.isArray(seen.lines) && !sameLayout({ lines: seen.lines, names: cleanGroupNames(seen.groupNames, seen.lines) }, { lines: before.lines, names: before.group_names })) throw groupsChanged();
   // A tab's name, projects and Jira stories are the whole plan's: changed there, for every tab.
   if (before.parent_id && (name !== undefined || projectIds !== undefined || jiraStories !== undefined)) {
     await update(orgId, before.parent_id, { name, projectIds, jiraStories });
@@ -383,13 +403,31 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
     await query('UPDATE saved_batches SET scope = $3 WHERE id = $1 AND org_id = $2', [id, orgId, JSON.stringify({ kind: 'jira', ...sel, stories: jiraStories.map(String).slice(0, 500), readAt: new Date().toISOString() })]);
   }
   try {
-    await query('UPDATE saved_batches SET device = $3, engines = $4, ai_analysis = $5 WHERE id = $1 AND org_id = $2', [id, orgId, how.device, how.engines ? JSON.stringify(how.engines) : null, ai]);
-    await query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, group_rows = $11, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), JSON.stringify(gr)]);
+    await withTransaction(async (client) => {
+    // The main plan's row first, whichever tab is changed: two changes at once wait for each other.
+    const { rows: [main] } = await client.query('SELECT lines, group_names FROM saved_batches WHERE id = $1 AND org_id = $2 FOR UPDATE', [before.parent_id || id, orgId]);
+    if (!main) throw bad('This batch plan was deleted', 'NOT_FOUND', 404);
+    if (!sameLayout({ lines: main.lines || [], names: cleanGroupNames(main.group_names, main.lines || []) }, { lines: before.lines, names: before.group_names })) throw groupsChanged();
+    await client.query('UPDATE saved_batches SET device = $3, engines = $4, ai_analysis = $5 WHERE id = $1 AND org_id = $2', [id, orgId, how.device, how.engines ? JSON.stringify(how.engines) : null, ai]);
+    await client.query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, group_rows = $11, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), JSON.stringify(gr)]);
+    // The groups are the plan's: changed in one tab, they change in every tab, and what each has set for
+    // them goes along. `from` says where each place stood before (two places of one test look the same).
+    const was = { lines: before.lines, names: before.group_names }, now = { lines: l, names: g };
+    if (!sameLayout(was, now)) {
+      const said = originsOf(from, was.lines, l);
+      const { rows: others } = await client.query('SELECT id, lines, group_names, group_helpers, group_copies, group_rows FROM saved_batches WHERE org_id = $1 AND id <> $2 AND (id = $3 OR parent_id = $3) ORDER BY id FOR UPDATE', [orgId, id, before.parent_id || id]);
+      for (const o of others) {
+        const own = layoutOf(o), there = sameLayout(own, was) ? own : { ...was, ...carryLayout(own, was) };
+        const c = carryLayout(there, now, said);
+        await client.query('UPDATE saved_batches SET lines = $2, group_names = $3, group_helpers = $4, group_copies = $5, group_rows = $6, updated_at = NOW() WHERE id = $1', [o.id, JSON.stringify(l), JSON.stringify(g), JSON.stringify(c.helpers), JSON.stringify(c.copies), JSON.stringify(c.rows)]);
+      }
+    }
+    });
   } catch (err) { throw taken(err); }
   return get(orgId, id);
 }
-/** A tab for another environment: a full copy of the plan (or of the tab `id`) as it is now, changed on
- * its own from here on. Data that is only for other environments stays out of the copy. */
+/** A tab for another environment: the plan's groups, with the data, helper choices, left-out steps and
+ * settings of the plan (or of the tab `id`) as they are now, changed on their own from here on. Data that is only for other environments stays out of the copy. */
 export async function addEnvironment(orgId, id, environmentId, userId = null) {
   const from = await get(orgId, id);
   if (!from) return null;
@@ -401,8 +439,8 @@ export async function addEnvironment(orgId, id, environmentId, userId = null) {
   try {
     const { rows: [b] } = await query(
       `INSERT INTO saved_batches (org_id, parent_id, name, environment_id, created_by, lines, group_names, left_out, group_helpers, device, engines, ai_analysis, group_rows, group_copies, test_copies)
-       SELECT org_id, COALESCE(parent_id, id), name, $3, $4, lines, group_names, left_out, group_helpers, device, engines, ai_analysis, group_rows, $5, $6 FROM saved_batches WHERE id = $1 AND org_id = $2 RETURNING id`,
-      [id, orgId, env, userId, JSON.stringify((from.group_copies || []).map(forIt)), JSON.stringify(tc)]);
+       SELECT org_id, COALESCE(parent_id, id), name, $3, $4, $7, $8, left_out, $9, device, engines, ai_analysis, $10, $5, $6 FROM saved_batches WHERE id = $1 AND org_id = $2 RETURNING id`,
+      [id, orgId, env, userId, JSON.stringify((from.group_copies || []).map(forIt)), JSON.stringify(tc), JSON.stringify(from.lines), JSON.stringify(from.group_names), JSON.stringify(from.group_helpers), JSON.stringify(from.group_rows)]);
     return get(orgId, b.id);
   } catch (err) { throw taken(err); }
 }

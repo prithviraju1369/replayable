@@ -203,6 +203,11 @@ export const fetchRun = (runId: string) => apiFetch<{ run: any }>(`/runs/${runId
 export const fetchRunResults = (runId: string) => apiFetch<{ results: any[] }>(`/runs/${runId}/results`);
 /** One finished run, deleted for good with its results, screenshots and network log (owner, admin or member). */
 export const deleteRun = (runId: string) => apiFetch<{ ok: boolean }>(`/runs/${runId}`, { method: 'DELETE' });
+/** Stop: a run, every run of a comparison, or a batch ends now (owner, admin or member). `already`: it had just ended. */
+export type StopAnswer = { stopped: number; already: boolean };
+export const stopRun = (runId: string) => apiFetch<StopAnswer>(`/runs/${runId}/stop`, { method: 'POST' });
+export const stopMatrix = (matrixId: string) => apiFetch<StopAnswer>(`/runs/matrix/${matrixId}/stop`, { method: 'POST' });
+export const stopBatch = (batchId: string) => apiFetch<StopAnswer>(`/runs/batch/${batchId}/stop`, { method: 'POST' });
 // AI analysis of a run: the summary and the chat (backend routes/runAi.js).
 export const fetchRunAi = (runId: string) => apiFetch<any>(`/runs/${runId}/ai`);
 export const requestRunAiSummary = (runId: string) => apiFetch<any>(`/runs/${runId}/ai/summary`, { method: 'POST' });
@@ -350,6 +355,8 @@ export interface RunBatchSummary {
   project_names?: string[] | null;
   /** In the list of batches (added 2026-12-07): how its tests went, counted as the batch's own page counts them. */
   run_count?: number; passed_count?: number; failed_count?: number;
+  /** A person stopped it: when, who (on its own page), and how many of its runs that ended (in the list). */
+  stopped_at?: string | null; stopped_by_name?: string | null; stopped_count?: number;
   /** tests that ran without errors and check nothing */
   unchecked_count?: number; known_issue_count?: number;
   /** the sentence the batch's page leads with; null while it runs or when nothing ran */
@@ -392,6 +399,8 @@ export interface RunBatchRunRow {
   status: string;
   started_at: string | null;
   completed_at: string | null;
+  /** A person stopped it (its status is then `skipped`). */
+  stopped_at?: string | null;
   session_title: string;
   project_name: string;
   /** The screen the run had (lib/screenWords.ts runScreen): its device, the recorded size it took, where it ran, and the window as the server names it. */
@@ -510,15 +519,15 @@ export interface SavedBatch {
   /** Set on a tab (the plan's copy for one environment): the main plan. `tabs`: the main plan first, then its tabs. */
   parent_id: string | null; tabs: PlanTab[];
 }
-export interface PlanTab { id: string; main: boolean; environment_id: string | null; environment_name: string | null }
-export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; groupRows?: (OwnRow | null)[][]; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]>; scope?: { kind: 'all' } | { kind: 'story'; story: string }; jira?: { sprint?: string; version?: string }; projectIds?: string[] | null; device?: string | null; engines?: string[] | null; aiAnalysis?: boolean };
+export interface PlanTab { id: string; main: boolean; environment_id: string | null; environment_name: string | null; /** Tests with a row of their own in a group of this tab. */ own_rows?: string[] }
+export type SavedBatchInput = { name?: string; environmentId?: string | null; lines?: string[][]; tag?: string | null; groupNames?: string[]; groupHelpers?: Record<string, 'once' | 'each'>[]; groupCopies?: PlanCopy[][]; groupRows?: (OwnRow | null)[][]; /** With `lines`: where each place stood before ([line, place]), null for a new one. */ from?: ([number, number] | null)[][]; /** The groups the change was made on: refused (GROUPS_CHANGED) when the plan has others now. */ seen?: { lines: string[][]; groupNames: string[] }; testCopies?: Record<string, PlanCopy[]>; leftOut?: Record<string, string[]>; scope?: { kind: 'all' } | { kind: 'story'; story: string }; jira?: { sprint?: string; version?: string }; projectIds?: string[] | null; device?: string | null; engines?: string[] | null; aiAnalysis?: boolean };
 /** A copy of a group or a test in a batch plan: the same tests and steps, run once per row of its own data. */
 export interface PlanCopy { name: string; datasetId: string; rowIds: string[] | null; environmentIds: string[] | null; /** Its group or test also runs once without data (said by any one of its datasets). */ alsoPlain?: boolean }
 export const listSavedBatches = () => apiFetch<{ savedBatches: SavedBatch[] }>('/saved-batches');
 export const fetchSavedBatch = (id: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`);
 export const createSavedBatch = (b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>('/saved-batches', { method: 'POST', body: JSON.stringify(b) });
 export const updateSavedBatch = (id: string, b: SavedBatchInput) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}`, { method: 'PUT', body: JSON.stringify(b) });
-/** A tab for another environment: a copy of the plan (or tab) as it is now, changed on its own from then on. */
+/** A tab for another environment: the same groups, with its own data, helper choices and settings (first those of the plan or tab it is made from). */
 export const addPlanEnvironment = (id: string, environmentId: string) => apiFetch<{ savedBatch: SavedBatch }>(`/saved-batches/${id}/environments`, { method: 'POST', body: JSON.stringify({ environmentId }) });
 export const deleteSavedBatch = (id: string) => apiFetch<{ ok: true }>(`/saved-batches/${id}`, { method: 'DELETE' });
 /** A plan for a Jira sprint or version reads its stories again, as the person signed in. */

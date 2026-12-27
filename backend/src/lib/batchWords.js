@@ -24,12 +24,12 @@ export function ranButCheckedNothing(run) {
 }
 
 /** runs: [{ status, known_fault?, no_checks?, check_count? }] → { total, passed, failed, unchecked, knownIssue, skipped }
- * (`skipped`: runs that did not run because what they start from did not pass). */
+ * (`skipped`: runs that did not run because what they start from did not pass; `stopped`: runs a person stopped). */
 export function batchCounts(runs) {
   const list = runs || [];
   const unchecked = list.filter(ranButCheckedNothing).length, knownIssue = list.filter(r => r.status === 'completed' && r.known_fault).length;
   const completed = list.filter(r => r.status === 'completed').length;
-  return { total: list.length, passed: completed - unchecked - knownIssue, failed: list.filter(r => r.status === 'failed').length, unchecked, knownIssue, skipped: list.filter(r => r.status === 'skipped').length };
+  return { total: list.length, passed: completed - unchecked - knownIssue, failed: list.filter(r => r.status === 'failed').length, unchecked, knownIssue, skipped: list.filter(r => r.status === 'skipped' && !r.stopped_at).length, stopped: list.filter(r => r.stopped_at).length };
 }
 
 /**
@@ -37,9 +37,11 @@ export function batchCounts(runs) {
  * { line, tone: 'success' | 'warning' | 'danger' }. Amber when some of its tests check nothing or passed
  * with a known issue; red when a test failed.
  */
-export function batchVerdict({ total = 0, passed = 0, failed = 0, unchecked = 0, knownIssue = 0, skipped = 0 } = {}) {
+export function batchVerdict({ total = 0, passed = 0, failed = 0, unchecked = 0, knownIssue = 0, skipped = 0, stopped = 0 } = {}) {
   const base = unchecked ? ranWithoutChecksLine(passed + unchecked, total, unchecked) : testsPassedLine(passed, total);
   // A skipped test fails the batch (owner 2026-12-12): it says how many, after the count.
-  const line = skipped ? `${base.replace(/\.$/, '')}; ${skipped} skipped because ${skipped === 1 ? 'the test it starts from' : 'the tests they start from'} did not pass.` : base;
-  return { line, tone: failed || skipped ? 'danger' : unchecked || knownIssue || !total ? 'warning' : 'success' };
+  const said = skipped ? `${base.replace(/\.$/, '')}; ${skipped} skipped because ${skipped === 1 ? 'the test it starts from' : 'the tests they start from'} did not pass.` : base;
+  // Stopped by a person: neither passed nor failed, so amber when nothing failed.
+  const line = stopped ? `${said.replace(/\.$/, '')}; ${stopped} stopped` : said;
+  return { line, tone: failed || skipped ? 'danger' : stopped || unchecked || knownIssue || !total ? 'warning' : 'success' };
 }

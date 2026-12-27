@@ -2,10 +2,11 @@
 // Two parts, top to bottom: the groups (tests in order, in one browser) and the tests on their own.
 // Tests are put in a group by ticking them in the order they run. Every change is saved at once
 // (no draft): what you see is what runs, here, in CI and on schedules.
-// A plan may have a tab per environment (owner 2026-12-16): each tab is a copy of the whole plan, on
-// this same page at its own address, and is changed on its own.
+// A plan may have a tab per environment, on this same page at its own address. The
+// groups are the plan's, the same in every tab; the data, helper choices, left-out steps and how it
+// runs are the tab's own.
 import { Picker, PickMany, FindBox, matches } from '../ui/Picker';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus, Repeat, CopyPlus, Trash2, X } from 'lucide-react';
@@ -63,9 +64,11 @@ export function RunPlan() {
 }
 
 /** A test at its place in a line, with the dataset row it has there. */
-type Place = { id: string; row: OwnRow | null };
+/** `at`: where it stood when the page was read; a place made since has none. The other tabs' data follows by it. */
+type Place = { id: string; row: OwnRow | null; at?: [number, number] };
 type NamedRow = OwnRow & { dataset: string | null; name: string | null };
 const place = (id: string): Place => ({ id, row: null });
+const groupsOf = (p: SavedBatch) => ({ lines: p.lines, groupNames: p.group_names });
 
 function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environments: Environment[]; onSaved: (p: SavedBatch) => void }) {
   const { projects } = useApp();
@@ -95,30 +98,44 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   // back the plan as the server last had it.
   const seq = useRef(0);
   const good = useRef(plan);
+  // One after the other: a second change must not reach the server before the first.
+  const shown = useRef(groupsOf(plan));
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   async function save(change: SavedBatchInput) {
     const mine = ++seq.current;
     setSaving(true); setError('');
+    // Data and choices are said by place: `seen` is the groups this change was made on, so it is refused
+    // when they were changed meanwhile in another tab of the browser or by somebody else.
+    const on = shown.current;
+    if (change.lines) shown.current = { lines: change.lines, groupNames: change.groupNames || [] };
     try {
-      const saved = (await updateSavedBatch(plan.id, change)).savedBatch;
+      const before = queue.current;
+      const sent = before.catch(() => {}).then(() => updateSavedBatch(plan.id, { ...change, seen: on }));
+      queue.current = sent;
+      const saved = (await sent).savedBatch;
       good.current = saved;
-      if (mine === seq.current) onSaved(saved);
+      if (mine === seq.current) { shown.current = groupsOf(saved); onSaved(saved); }
       return true;
     } catch (err: any) {
+      if (err.code === 'GROUPS_CHANGED') await fetchSavedBatch(plan.id).then(d => { good.current = d.savedBatch; }, () => {});
       setError(err.message || 'It could not be saved');
-      if (mine === seq.current) { onSaved(good.current); setName(good.current.name); }
+      if (mine === seq.current) { shown.current = groupsOf(good.current); onSaved(good.current); setName(good.current.name); }
       return false;
     } finally { if (mine === seq.current) setSaving(false); }
   }
   // A removed test leaves the plan with the next change (the server refuses an id that is no test).
   // A test may stand in groups several times, each place with a dataset row of its own.
-  const lines: Place[][] = plan.tests.map(l => l.filter(t => !t.gone).map(t => ({ id: t.id, row: t.row ? { datasetId: t.row.datasetId, rowId: t.row.rowId } : null })));
+  const lines: Place[][] = plan.tests.map((l, i) => l.map((t, j) => ({ gone: t.gone, id: t.id, row: t.row ? { datasetId: t.row.datasetId, rowId: t.row.rowId } : null, at: [i, j] as [number, number] })).filter(p => !p.gone).map(({ gone: _gone, ...p }) => p));
   const names = lines.map((_, i) => plan.group_names[i] ?? '');
   // Each line keeps its name, its helper choices and its copies by place.
   const saveLines = (l: Place[][], n: string[], h: Record<string, Choice>[] = plan.group_helpers || [], c: PlanCopy[][] = plan.group_copies || []) => {
     // Lines that became empty go, with their names, choices and copies.
     const keep = l.map((x, i) => [x, n[i] ?? '', h[i] || {}, c[i] || []] as const).filter(([x]) => x.length);
-    return save({ lines: keep.map(([x]) => x.map(p => p.id)), groupRows: keep.map(([x]) => x.map(p => p.row)), groupNames: keep.map(([, nm]) => nm), groupHelpers: keep.map(([, , hc]) => hc), groupCopies: keep.map(([, , , cc]) => cc) });
+    return save({ lines: keep.map(([x]) => x.map(p => p.id)), from: keep.map(([x]) => x.map(p => p.at || null)), groupRows: keep.map(([x]) => x.map(p => p.row)), groupNames: keep.map(([, nm]) => nm), groupHelpers: keep.map(([, , hc]) => hc), groupCopies: keep.map(([, , , cc]) => cc) });
   };
+  // Data and helper choices alone, in this tab: the groups are not sent, so a page opened before somebody
+  // else changed them does not put them back for every tab. (A removed test has to leave its line first.)
+  const anyGone = plan.tests.some(l => l.some(t => t.gone));
   const groupIdx = plan.tests.map((_, i) => i).filter(i => isGroup(plan, i));
   const groupName = (gi: number) => names[gi] || `Group ${groupIdx.indexOf(gi) + 1}`;
   const looseTests: SavedBatchTest[] = found ? plan.loose : plan.tests.filter((_, i) => !isGroup(plan, i)).map(l => l[0]).filter(Boolean);
@@ -129,7 +146,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   function setGroupCopies(gi: number, next: PlanCopy[]) {
     const c = lines.map((_, i) => (i === gi ? next : (plan.group_copies || [])[i] || []));
     onSaved({ ...plan, group_copies: c });
-    saveLines(lines, names, plan.group_helpers || [], c);
+    if (anyGone) saveLines(lines, names, plan.group_helpers || [], c); else save({ groupCopies: c });
   }
   function setTestCopies(testId: string, next: PlanCopy[]) {
     const tc = { ...(plan.test_copies || {}), [testId]: next };
@@ -141,7 +158,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     const h = lines.map((_, i) => ({ ...((plan.group_helpers || [])[i] || {}) }));
     h[gi][helperId] = choice;
     onSaved({ ...plan, group_helpers: h });
-    saveLines(lines, names, h);
+    if (anyGone) saveLines(lines, names, h); else save({ groupHelpers: h });
   }
   function move(gi: number, ti: number, by: number) {
     const l = [...lines[gi]]; const to = ti + by;
@@ -152,8 +169,10 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   // Out of its group: a tag's test runs on its own again; a picked test gets a line of its own. One that
   // stands in a group somewhere else too only leaves this place.
   const elsewhere = (l: Place[][], id: string) => l.some(x => x.some(p => p.id === id));
-  function takeOut(gi: number, ti: number) {
+  async function takeOut(gi: number, ti: number) {
     const id = lines[gi][ti].id;
+    const others = plan.tabs.filter(t => t.id !== plan.id && t.own_rows?.includes(id)).map(tabName);
+    if (others.length && !(await confirm({ title: `Take “${plan.tests[gi].find(t => t.id === id)?.title || 'this test'}” out in every tab?`, message: `The groups are the same in every tab. ${others.join(' and ')} ${others.length === 1 ? 'has' : 'have'} a row of data for this test in a group: that choice is deleted with it.`, confirmLabel: 'Take out', danger: true }))) return;
     const l = lines.map((x, i) => i === gi ? x.filter((_, j) => j !== ti) : x);
     if (!found && !elsewhere(l, id)) return saveLines([...l, [place(id)]], [...names, '']);
     return saveLines(l, names);
@@ -166,7 +185,8 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     const row = named && { datasetId: named.datasetId, rowId: named.rowId };
     // Shown at once: a second choice made before the answer must not be built on the plan without this one.
     onSaved({ ...plan, tests: plan.tests.map((l, i) => (i === gi ? l.map((t, j) => (j === ti ? { ...t, row: named || undefined } : t)) : l)) });
-    return saveLines(lines.map((x, i) => i === gi ? x.map((p, j) => (j === ti ? { ...p, row } : p)) : x), names);
+    const next = lines.map((x, i) => i === gi ? x.map((p, j) => (j === ti ? { ...p, row } : p)) : x);
+    return anyGone ? saveLines(next, names) : save({ groupRows: next.map(x => x.map(p => p.row)) });
   }
   // A second group with the same tests, order, helper choices and data, changed on its own from here on.
   function copyGroup(gi: number) {
@@ -192,8 +212,8 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
     const l = lines.map((x, i) => i === gi ? [] : x);
     // Those in no other group run on their own again.
     const freed = [...new Set(lines[gi].map(p => p.id))].filter(id => !elsewhere(l, id)), count = freed.length;
-    const stay = !count ? 'Its tests stay in the other groups.' : found ? `${count === 1 ? 'One test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `${count === 1 ? 'One test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
-    if (!(await confirm({ title: `Remove the group “${groupName(gi)}”?`, message: `${stay} What you set for this group (its data, and how often a shared helper runs) goes with it. The datasets themselves stay.`, confirmLabel: 'Remove the group', danger: true }))) return;
+    const stay = !count ? 'Its tests are also in other groups, so they stay in the plan.' : found ? `${count === 1 ? 'One test runs' : `${count} tests run`} on ${count === 1 ? 'its' : 'their'} own again.` : `${count === 1 ? 'One test stays' : `${count} tests stay`} in the plan and ${count === 1 ? 'runs on its' : 'run on their'} own.`;
+    if (!(await confirm({ title: `Remove the group “${groupName(gi)}”?`, message: `${tabbed ? 'It is removed from every tab of this plan. ' : ''}${stay} ${tabbed ? 'The data and helper choices of every tab for this group are' : 'What you set for this group (its data, and how often a shared helper runs) is'} deleted too. The datasets themselves stay.`, confirmLabel: 'Remove the group', danger: true }))) return;
     if (found) return saveLines(l, names);
     return saveLines([...l, ...freed.map(id => [place(id)])], [...names, ...freed.map(() => '')]);
   }
@@ -275,7 +295,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           {starts === 0 ? 'This plan has no test yet.' : <>
             When this plan runs, <strong className="font-semibold">{groups > 0 && `${groups} ${groups === 1 ? 'group' : 'groups'}`}{groups > 0 && alone > 0 && ' and '}{alone > 0 && `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`}</strong> {starts === 1 ? 'starts, in its own browser.' : 'start at the same time, each in its own browser.'}
             {groups > 0 && ' A group runs its tests one after another in the same browser.'}
-            {withRows && ' What has a dataset runs once for each of its rows.'}
+            {withRows && ' A group or test with a dataset runs once for each row.'}
             {(plan.engines?.length || 0) > 1 ? ` All of it runs once in each of ${engineNames(plan.engines!)}.` : plan.engines?.length === 1 && plan.engines[0] !== 'chromium' && ` All of it runs in ${engineName(plan.engines[0])}.`}
             {inAll > 1 && <> That is {units.every(u => u.known) ? '' : 'at least '}<strong className="font-semibold">{inAll} {inAll === 1 ? 'test run' : 'test runs'}</strong> in all.</>}
           </>}
@@ -300,7 +320,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
             <h2 className="text-base font-semibold text-ink">Groups</h2>
             {picking !== 'new' && <Button size="sm" onClick={() => setPicking('new')} data-testid="run-plan-new-group"><Plus className="w-3.5 h-3.5" aria-hidden /> New group</Button>}
           </div>
-          <p className="text-sm text-muted mt-0.5 mb-3">Put tests in a group when they must run in order. Each test continues where the one before it stopped, for example still signed in, with the cart filled.</p>
+          <p className="text-sm text-muted mt-0.5 mb-3">Put tests in a group when they must run in order. Each test continues where the one before it stopped, for example still signed in, with the cart filled.{tabbed && <span className="text-ink" data-testid="run-plan-groups-shared"> The groups are the same in every tab: a change here changes them all.</span>}</p>
 
           {picking === 'new' && (
             <TestPicker title="New group" hint="Tick the tests in the order they should run. You can change the order later."
@@ -352,7 +372,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           ) : (
             <ul className="border border-line rounded-md bg-card divide-y divide-line">
               {looseTests.map(t => (
-                <TestLine key={t.id} test={t} first leftOut={plan.left_out?.[t.id] || []} onToggle={toggleStep}
+                <TestLine key={t.id} only={onlyHere(plan)} test={t} first leftOut={plan.left_out?.[t.id] || []} onToggle={toggleStep}
                   copies={<Copies plan={plan} of={t.title || 'This test'} what="test" copies={(plan.test_copies || {})[t.id] || []} datasets={datasets} environments={environments} onChange={next => setTestCopies(t.id, next)} />}
                   copyCount={((plan.test_copies || {})[t.id] || []).length}
                   actions={<>
@@ -416,10 +436,16 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
   const chip = (on: boolean, locked = false) => cx('inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border', locked ? 'opacity-60 cursor-not-allowed bg-raised text-muted border-line' : on ? 'cursor-pointer bg-brand-100 text-brand-700 border-brand-300' : 'cursor-pointer bg-raised text-muted border-line');
   return (
     <section aria-label="How it runs" className="mb-8 p-4 border border-line rounded-md bg-card" data-testid="run-plan-settings">
-      <h2 className="text-base font-semibold text-ink">How it runs</h2>
-      <p className="text-sm text-muted mt-0.5 mb-3">Kept with the plan and used every time it runs: here, on a schedule and from your pipeline.</p>
+      <h2 className="text-base font-semibold text-ink">How it runs{onlyHere(plan)}</h2>
+      <p className="text-sm text-muted mt-0.5 mb-3">{plan.tabs.length > 1 ? 'Used every time this tab runs' : 'Kept with the plan and used every time it runs'}: here, on a schedule and from your pipeline.</p>
       <div className="grid sm:grid-cols-2 gap-3">
-        <Field label="Environment" hint="The website address the tests open, such as Staging.">
+        {plan.parent_id && plan.environment_id ? (
+          <div data-testid="run-plan-tab-environment">
+            <span className="block text-xs font-medium text-muted mb-1">Environment</span>
+            <p className="h-9 flex items-center text-sm text-ink">{plan.environment_name}</p>
+            <span className="block text-xs text-subtle mt-1">This tab is for {plan.environment_name}. For another environment, add a tab at the top.</span>
+          </div>
+        ) : <Field label="Environment" hint="The website address the tests open, such as Staging.">
           <Select value={plan.environment_id || ''} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm" aria-label="Environment">
             {!plan.parent_id ? <option value="">As recorded (each test where it was recorded)</option> : !plan.environment_id && <option value="" disabled>Choose an environment…</option>}
             {environments.map(env => {
@@ -427,7 +453,7 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
               return <option key={env.id} value={env.id} disabled={taken}>{env.name}{taken ? ' (has its own tab)' : ''}</option>;
             })}
           </Select>
-        </Field>
+        </Field>}
         <Field label={DEVICE_LABEL} hint="As recorded: each test runs at the screen size it was recorded at.">
           <Select value={plan.device || ''} onChange={e => save({ device: e.target.value || null })} className="w-full text-sm" aria-label={DEVICE_LABEL}>
             <option value="">{EACH_AS_RECORDED}</option>
@@ -528,15 +554,15 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
   return (
     <div className="border border-line rounded-md bg-card shadow-sm" data-testid="saved-batch-edit-line">
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-line bg-raised/60 rounded-t-md">
-        <Input defaultValue={name} key={name} aria-label={`Name of group ${number}`} className="h-8 text-sm font-semibold max-w-xs"
+        <Input defaultValue={name} key={name} aria-label={`Name of group ${number}`} className="h-8 text-sm font-semibold max-w-xs" onKeyDown={saveOnEnter}
           onBlur={e => { const v = e.target.value.trim(); if (!v) { e.target.value = name; return; } if (v !== name) onRename(v); }} />
-        <span className="text-xs text-muted">{tests.length === 1 ? '1 test. Add another: a group is for tests that run in order.' : `${tests.length} tests, in this order, in one browser`}</span>
+        <span className="text-xs text-muted">{tests.length === 1 ? '1 test. Add another: a group is for tests that run in order.' : `${tests.length} tests, in this order, in one browser`}{plan.tabs.length > 1 && ' · the same in every tab'}</span>
         <IconButton size="sm" tone="danger" className="ml-auto" label={`Remove the group ${name}`} onClick={onRemove}><Trash2 /></IconButton>
       </div>
 
       <ol className="divide-y divide-line">
         {tests.map((t, ti) => (
-          <TestLine key={`${t.id}:${times(ti)}`} places={plan.tests.flat().filter(x => x.id === t.id).length} test={t} n={ti + 1} first={ti === 0} leftOut={plan.left_out?.[t.id] || []} onToggle={onToggleStep} ranBefore={ranBefore(ti)}
+          <TestLine key={`${t.id}:${times(ti)}`} only={onlyHere(plan)} places={plan.tests.flat().filter(x => x.id === t.id).length} test={t} n={ti + 1} first={ti === 0} leftOut={plan.left_out?.[t.id] || []} onToggle={onToggleStep} ranBefore={ranBefore(ti)}
             dataNote={t.data && !t.row ? copies.length > 0 && !copies.some(c => c.alsoPlain) ? 'Has a dataset of its own. Here it uses the row of the group’s dataset.' : (ti < tests.length - 1 ? 'Has a data list, but only the last test of a group runs once per row. This one runs once.' : 'Runs once for each row of its data list.') : null}
             own={{ row: t.row || null, again: times(ti) > 1, groupData: copies.length > 0, datasets, openNow: openAt === ti, onChange: row => onOwnRow(ti, row) }}
             actions={<>
@@ -555,11 +581,11 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
       </div>
       {picker && <div className="px-4 pb-3">{picker}</div>}
 
-      <SharedHelpers tests={tests} chosen={chosen} onChoose={onChooseHelper} />
+      <SharedHelpers tests={tests} chosen={chosen} onChoose={onChooseHelper} only={onlyHere(plan)} />
 
       {dataOpen && (
         <div className="px-4 py-3 border-t border-line">
-          <h3 className="text-xs font-semibold text-ink">Data for this group</h3>
+          <h3 className="text-xs font-semibold text-ink">Data for this group{onlyHere(plan)}</h3>
           <p className="text-xs text-muted mt-0.5 mb-2">With a dataset, the whole group runs once for each row, every time in a fresh browser. Without one it runs once, as it is.</p>
           {copies.length > 0 && tests.some(t => t.row && !t.row.gone) && (
             <Callout tone="info" className="mb-2">{[...new Set(tests.filter(t => t.row && !t.row.gone).map(t => `“${t.title}” always uses ${t.row!.dataset}: ${t.row!.name}`))].join('; ')}. The rows below are for the other tests. To use them there too, open “Data” on that test and choose “The group’s data”.</Callout>
@@ -572,7 +598,11 @@ function GroupCard({ plan, gi, name, number, datasets, environments, picker, onR
 }
 
 // A test of the plan. "Steps" opens its steps to tick: an unticked step is left out in this plan only.
-function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCount = 0, dataNote, ranBefore, own, places = 1 }: { test: SavedBatchTest; n?: number; first: boolean; leftOut: string[]; onToggle: (testId: string, stepId: string) => void; actions: ReactNode; /** How often the test is in the plan. */ places?: number; /** In a group: the dataset row of its own this test has at this place. */ own?: { row: SavedBatchTest['row'] | null; again: boolean; groupData: boolean; datasets: Dataset[]; openNow: boolean; onChange: (row: NamedRow | null) => void }; copies?: ReactNode; copyCount?: number; dataNote?: string | null; /** Helpers chosen "once" that an earlier test of the group runs: helper id → that test's title. */ ranBefore?: Map<string, string> }) {
+// " · for prod only" after the name of a setting that is the open tab's own, when the plan has several tabs.
+const onlyHere = (plan: SavedBatch): ReactNode => plan.tabs.length > 1 ? <span className="font-normal text-muted"> · for {tabName(plan.tabs.find(t => t.id === plan.id)!)} only</span> : null;
+const saveOnEnter = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') e.currentTarget.blur(); };
+
+function TestLine({ only, test, n, first, leftOut, onToggle, actions, copies, copyCount = 0, dataNote, ranBefore, own, places = 1 }: { /** "for prod only", when the plan has several tabs. */ only: ReactNode; test: SavedBatchTest; n?: number; first: boolean; leftOut: string[]; onToggle: (testId: string, stepId: string) => void; actions: ReactNode; /** How often the test is in the plan. */ places?: number; /** In a group: the dataset row of its own this test has at this place. */ own?: { row: SavedBatchTest['row'] | null; again: boolean; groupData: boolean; datasets: Dataset[]; openNow: boolean; onChange: (row: NamedRow | null) => void }; copies?: ReactNode; copyCount?: number; dataNote?: string | null; /** Helpers chosen "once" that an earlier test of the group runs: helper id → that test's title. */ ranBefore?: Map<string, string> }) {
   const hasCopies = copyCount > 0;
   const showProject = useApp().projects.length > 1;
   const [open, setOpen] = useState(false);
@@ -612,8 +642,8 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
         <div className={cx('mr-4 mb-3 p-3 rounded-md border border-line bg-raised/50', n != null ? 'ml-[3.25rem]' : 'ml-4')} data-testid="run-plan-steps">
           {!steps ? <p className="text-xs text-muted">Reading the steps…</p> : steps.length === 0 ? <p className="text-xs text-muted">This test has no steps.</p> : (
             <>
-              <p className="text-xs font-semibold text-ink">Steps that run in this plan</p>
-              <p className="text-xs text-muted mb-2">Untick a step to skip it when this plan runs, for example a “Go to” the group does not need. The test itself does not change.{places > 1 && ' It is skipped everywhere this test is in the plan.'}</p>
+              <p className="text-xs font-semibold text-ink">Steps that run in this plan{only}</p>
+              <p className="text-xs text-muted mb-2">Untick a step to skip it when this {only ? 'tab' : 'plan'} runs, for example a “Go to” the group does not need. The test itself does not change.{places > 1 && only ? ' It is skipped at every place this test has in this tab.' : ' It is skipped everywhere this test is in the plan.'}</p>
               <ul>
                 {steps.map((s, i) => {
                   const block = BLOCK.has(s.action_type);
@@ -647,7 +677,7 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
       )}
       {own && ownOpen && !test.gone && (
         <div className="mr-4 mb-3 ml-[3.25rem] p-3 rounded-md border border-line bg-raised/50" data-testid="run-plan-own-row">
-          <p className="text-xs font-semibold text-ink">Data for this test, here</p>
+          <p className="text-xs font-semibold text-ink">Data for this test, here{only}</p>
           <p className="text-xs text-muted mt-0.5 mb-2">{own.groupData ? 'It uses the row the group runs with. To give it another one, choose a row: it then uses that row every time.' : 'Choose the row of a dataset it runs with at this place. The other tests of the group are not changed.'}
             {own.again && ' It runs again where the test before it ended, in the same browser. If it needs a fresh start, use “Copy this group” instead.'}</p>
           <OwnRowPicker row={own.row} datasets={own.datasets} of={title || 'this test'} none={own.groupData ? 'The group’s data' : 'No data of its own'} onChange={own.onChange} />
@@ -655,7 +685,7 @@ function TestLine({ test, n, first, leftOut, onToggle, actions, copies, copyCoun
       )}
       {copies && dataOpen && !test.gone && !test.helper && (
         <div className="mx-4 mb-3 p-3 rounded-md border border-line bg-raised/50">
-          <p className="text-xs font-semibold text-ink">Data for this test</p>
+          <p className="text-xs font-semibold text-ink">Data for this test{only}</p>
           <p className="text-xs text-muted mt-0.5 mb-2">With a dataset, the test runs once for each row. Without one it runs once, as it is.</p>
           {copies}
         </div>
@@ -703,7 +733,7 @@ function OwnRowPicker({ row, datasets, of, none, onChange }: { row: SavedBatchTe
 
 // Helpers that several tests of the group use: how often each runs in the group. Nothing is chosen for
 // you (owner): with no choice a helper runs in every test that uses it, as the tests are written.
-function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; chosen: Record<string, Choice>; onChoose: (helperId: string, c: Choice) => void }) {
+function SharedHelpers({ tests, chosen, onChoose, only }: { /** "for prod only", when the plan has several tabs. */ only: ReactNode; tests: SavedBatchTest[]; chosen: Record<string, Choice>; onChoose: (helperId: string, c: Choice) => void }) {
   const used = new Map<string, { title: string; by: string[] }>();
   for (const [ti, t] of tests.entries()) for (const h of t.helpers || []) {
     const e = used.get(h.id) || { title: h.title, by: [] };
@@ -717,8 +747,8 @@ function SharedHelpers({ tests, chosen, onChoose }: { tests: SavedBatchTest[]; c
   const list = (a: string[]) => a.map(x => `“${x}”`).join(a.length === 2 ? ' and ' : ', ');
   return (
     <div className="px-4 py-3 border-t border-line" data-testid="run-plan-helpers">
-      <h3 className="text-xs font-semibold text-ink">Shared helpers</h3>
-      <p className="text-xs text-muted mt-0.5">A helper is a set of steps that tests share, such as signing in. It is used more than once in this group: choose how often it runs. “Once in this group” suits a helper whose effect lasts, such as signing in: the later tests are still signed in.</p>
+      <h3 className="text-xs font-semibold text-ink">Shared helpers{only}</h3>
+      <p className="text-xs text-muted mt-0.5">A helper is a set of steps that tests share, such as signing in. It is used more than once in this group: choose how often it runs. Choose “Once in this group” for steps like signing in: the later tests stay signed in.</p>
       {shared.map(([id, h]) => {
         const c = chosen[id];
         const option = (value: Choice, label: string) => (
@@ -821,7 +851,7 @@ function Copies({ plan, of, what, copies, datasets, environments, onChange }: { 
             return (
               <li key={i} className="p-2.5 rounded-md border border-line bg-card text-xs" data-testid="run-plan-copy">
                 <div className="flex items-center gap-2">
-                  <Input defaultValue={c.name} key={c.name} aria-label={`Name shown in the results for ${c.name}`} className="h-7 text-xs max-w-[16rem]"
+                  <Input defaultValue={c.name} key={c.name} aria-label={`Name shown in the results for ${c.name}`} className="h-7 text-xs max-w-[16rem]" onKeyDown={saveOnEnter}
                     onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.name) onChange(copies.map((x, j) => (j === i ? { ...x, name: v } : x))); }} />
                   <span className="ml-auto flex items-center gap-1 shrink-0">
                     <Button size="sm" variant="secondary" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{open === i ? 'Done' : inTab ? 'Change data' : 'Change data and environments'}</Button>
@@ -845,7 +875,7 @@ function Copies({ plan, of, what, copies, datasets, environments, onChange }: { 
                     </Select>
                   </Field>
                 )}
-                {open === i && d && <EntryEditor columns={!inTab} noEnvironments={inTab} key={c.datasetId} entry={{ ...c, rowCount: d?.row_count }} environments={environments} onChange={ne => onChange(copies.map((x, j) => (j === i ? { ...x, rowIds: ne.rowIds, environmentIds: ne.environmentIds } : x)))} />}
+                {open === i && d && <EntryEditor columns={!inTab} noEnvironments={inTab} elsewhere={environments.filter(e => ownTab(e.id)).map(e => e.id)} key={c.datasetId} entry={{ ...c, rowCount: d?.row_count }} environments={environments} onChange={ne => onChange(copies.map((x, j) => (j === i ? { ...x, rowIds: ne.rowIds, environmentIds: ne.environmentIds } : x)))} />}
               </li>
             );
           })}
@@ -884,13 +914,13 @@ function EnvironmentTabs({ plan, environments }: { plan: SavedBatch; environment
     setBusy(true);
     try {
       const made = (await addPlanEnvironment(plan.id, environmentId)).savedBatch;
-      toast.success(`Added ${made.environment_name}: a copy of ${tabName(now)}. Change it here.`);
+      toast.success(`Added ${made.environment_name}. It starts with the data and helper choices of ${tabName(now)}; change them here.`);
       navigate(planPath(made.id));
     } catch (err: any) { toast.error(err.summary || err.message || 'The tab could not be added'); }
     finally { setBusy(false); }
   }
   async function remove() {
-    if (!(await confirm({ title: `Remove the tab ${tabName(now)}?`, message: `Its groups, steps and data choices go. The other tabs stay. A run in ${now.environment_name || 'that environment'} uses the tests and data of the first tab (${tabName(main)}) again, still on its own website address.`, confirmLabel: 'Remove the tab', danger: true }))) return;
+    if (!(await confirm({ title: `Remove the tab ${tabName(now)}?`, message: `Its data, helper choices, left-out steps and “How it runs” are deleted. The groups and the other tabs stay. ${now.environment_name ? `Runs in ${now.environment_name} then use everything set in ${tabName(main)}, on the ${now.environment_name} website address. ` : ''}A schedule set for this tab no longer starts: choose another tab for it in the desktop app.`, confirmLabel: 'Remove the tab', danger: true }))) return;
     try { await deleteSavedBatch(plan.id); toast.success('The tab is removed'); navigate(planPath(main.id)); }
     catch (err: any) { toast.error(err.message || 'It could not be removed'); }
   }
@@ -916,9 +946,9 @@ function EnvironmentTabs({ plan, environments }: { plan: SavedBatch; environment
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
         <p className="text-sm text-muted" data-testid="run-plan-tab-note">
-          {plan.tabs.length === 1 ? 'Does another environment need other data, tests or steps? Add it here. It starts as a copy of this one, and you change the copy.'
+          {plan.tabs.length === 1 ? 'Does another environment need other data, or run a shared helper another way? Add it here. The groups stay the same everywhere.'
             : plan.parent_id && !plan.environment_id ? 'The environment of this tab was deleted. Choose another one under “How it runs”, or remove the tab.'
-            : <>You are changing <strong className="font-semibold text-ink">{tabName(now)}</strong> only. The other tabs stay as they are.{!plan.parent_id && ' An environment without a tab also uses these tests and data, on its own website address.'}</>}
+            : <>Data, helper choices, left-out steps and “How it runs” are for <strong className="font-semibold text-ink">{tabName(now)}</strong> only. The groups are the same in every tab.{!plan.parent_id && ' An environment without a tab uses what is set here, on its own website address.'}</>}
         </p>
         {plan.parent_id && <Button size="sm" variant="ghost" onClick={remove}><X className="w-3.5 h-3.5" aria-hidden /> Remove this tab</Button>}
       </div>

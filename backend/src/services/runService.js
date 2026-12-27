@@ -292,7 +292,7 @@ export async function updateRunStatus(id, requestedStatus, { grid = null, failur
   const window_ = sanitizeViewport(screen);
   if (window_) { params.push(JSON.stringify(window_)); gridClause += `, viewport = CASE WHEN execution = 'browser' THEN COALESCE(viewport, $${params.length}::jsonb) ELSE viewport END`; }
   const result = await query(
-    `UPDATE runs SET status = $2${timeClause}${gridClause}${reasonClause} WHERE id = $1
+    `UPDATE runs SET status = $2${timeClause}${gridClause}${reasonClause} WHERE id = $1 AND stopped_at IS NULL
      RETURNING id, session_id, status, triggered_by, batch_id, started_at, completed_at, grid, matrix_id, expected_steps, failure_reason, retried`,
     params
   );
@@ -371,7 +371,7 @@ export async function getMatrix(matrixId) {
   const { rows: runs } = await query(
     // `label`: a short column title (a dataset row's identifier) for runs compared side by side.
     `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.execution, r.grid, r.matrix_id, r.label, r.dataset_row_id,
-            r.expected_steps, r.failure_reason, r.environment_id,
+            r.expected_steps, r.failure_reason, r.stopped_at, (SELECT COALESCE(NULLIF(u.name, ''), u.email) FROM users u WHERE u.id = r.stopped_by) AS stopped_by_name, r.environment_id,
             -- when the run was sent out: orders the attempts of a column run again
             (SELECT MIN(j.created_at) FROM jobs j WHERE j.run_id = r.id) AS queued_at,
             s.title AS session_title, s.project_id
@@ -683,7 +683,7 @@ export const CHECK_COUNTS_SQL = `COUNT(rr.id) FILTER (WHERE ${IS_CHECK})::intege
 
 export async function getRunsBySession(sessionId) {
   const result = await query(
-    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.retried,
+    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
             s.meta->'stories' AS stories,
             COUNT(rr.id)::integer as result_count,
             COUNT(CASE WHEN rr.status = 'passed' THEN 1 END)::integer as passed_count,
@@ -704,7 +704,7 @@ export async function getRunsBySession(sessionId) {
 
 export async function getRunsByProject(projectId) {
   const result = await query(
-    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.batch_id, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.retried,
+    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.batch_id, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
             s.title as session_title, s.meta->'stories' AS stories,
             COUNT(rr.id)::integer as result_count,
             COUNT(CASE WHEN rr.status = 'passed' THEN 1 END)::integer as passed_count,
@@ -726,7 +726,10 @@ export async function getRunsByProject(projectId) {
 export async function getRunById(id) {
   const result = await query(
     `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.viewport, r.environment_id, r.batch_id, r.execution, r.grid, r.matrix_id,
-            r.expected_steps, r.failure_reason, (SELECT COUNT(*)::int FROM run_results rr WHERE rr.run_id = r.id) AS result_count,
+            r.expected_steps, r.failure_reason,
+            -- a run a person stopped (services/stopService.js)
+            r.stopped_at, (SELECT COALESCE(NULLIF(u.name, ''), u.email) FROM users u WHERE u.id = r.stopped_by) AS stopped_by_name,
+            (SELECT COUNT(*)::int FROM run_results rr WHERE rr.run_id = r.id) AS result_count,
             -- a run its site refused on a computer and the cloud then took (lib/blockedReroute.js)
             r.rerouted,
             -- the values it made up for itself: { shown: { NAME: value }, hidden: { NAME: why } } (lib/generatedValues.js madeForReader)
@@ -833,6 +836,8 @@ export async function listRunNotices({ orgId, userId, since = null, cloud = fals
      JOIN sessions s ON s.id = r.session_id
      LEFT JOIN workers w ON w.id = j.worker_id
      WHERE j.org_id = $1
+       -- one a person stopped is not told as "failed": they know
+       AND r.stopped_at IS NULL
        AND ((w.org_id = $1 AND w.kind IN ('local', 'desktop', 'ci') AND (j.requested_by = $2 OR w.user_id = $2))
             OR ($5::boolean AND r.execution = 'hosted' AND j.requested_by = $2))
        AND (j.started_at > $3 OR (j.status IN ('completed', 'failed') AND j.completed_at > $3))
@@ -868,13 +873,13 @@ export async function getRunResults(runId) {
 export async function deleteRun(id) {
   const { rows: [run] } = await query('SELECT id, status FROM runs WHERE id = $1', [id]);
   if (!run) return 'missing';
-  if (run.status !== 'completed' && run.status !== 'failed') return 'going';
+  if (!['completed', 'failed', 'skipped'].includes(run.status)) return 'going';
   const { deleteRunScreenshots, deleteObjects } = await import('./storageService.js');
   await deleteRunScreenshots(id).catch(() => 0);
   const { rows: logs } = await query('SELECT storage_key FROM run_network_logs WHERE run_id = $1 AND storage_key IS NOT NULL', [id]);
   await deleteObjects(logs.map(l => l.storage_key)).catch(() => 0);
   // What it held no longer counts against the organization's storage.
   await query('DELETE FROM run_storage WHERE run_id = $1', [id]).catch(() => {});
-  const { rowCount } = await query(`DELETE FROM runs WHERE id = $1 AND status IN ('completed', 'failed')`, [id]);
+  const { rowCount } = await query(`DELETE FROM runs WHERE id = $1 AND status IN ('completed', 'failed', 'skipped')`, [id]);
   return rowCount ? 'deleted' : 'going';
 }

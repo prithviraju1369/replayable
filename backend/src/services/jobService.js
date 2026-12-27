@@ -337,7 +337,7 @@ export async function enqueue({ orgId, runId, payload, kindRequired = 'any', req
   const hold = fromHoldSeconds({ from: started, requestedBy, kindRequired, engines: payload?.engine && !payload?.grid ? [payload.engine] : [] });
   const { rows } = await query(
     `INSERT INTO jobs (org_id, run_id, kind_required, payload, requested_by, own_only, retries, from_worker_id, from_computer, from_hold_until, status, pinned_worker_id)
-     VALUES ($1, $2, $3, $4, (SELECT id FROM users WHERE id = $5), $6,
+     SELECT $1, $2, $3, $4, (SELECT id FROM users WHERE id = $5), $6,
              -- how many more times the TEST asks a failed run to be tried (lib/runRetry.js)
              COALESCE((SELECT s.retries FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $2), 0),
              (SELECT w.id FROM workers w WHERE $7 <> '' AND w.org_id = $1 AND w.kind = 'desktop' AND w.user_id = $5 AND lower(w.name) = lower($7) ORDER BY w.last_seen_at DESC LIMIT 1),
@@ -346,10 +346,14 @@ export async function enqueue({ orgId, runId, payload, kindRequired = 'any', req
                        AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.org_id = $1 AND lower(w.name) = lower($7)
                                          AND (w.user_id IS NULL OR w.user_id = $5) AND ${ONLINE('w')})
                   THEN NOW() + make_interval(secs => $8::int) END,
-             $9, $10)
+             $9, $10::uuid
+     -- A run stopped before it was sent out (services/stopService.js) gets no job. The row is held, so
+     -- a Stop in this moment comes after the job and ends it too.
+     FROM (SELECT 1 FROM runs WHERE id = $2 AND stopped_at IS NULL FOR SHARE) still_wanted
      RETURNING ${JOB_COLS}`,
     [orgId, runId, kindRequired, JSON.stringify(payload), requestedBy, ownOnly === true && !!requestedBy, from, hold, waiting ? 'waiting' : 'queued', pinnedWorkerId]
   );
+  if (!rows[0]) throw Object.assign(new Error('This run was stopped'), { code: 'RUN_STOPPED', status: 409 });
   return rows[0];
 }
 
@@ -491,7 +495,8 @@ export async function heartbeat(jobId, workerId, attempt = null) {
 // (failRunIfUnfinished: could not be queued, cancelled). Migration 070 did the same once
 // for the jobs that had already ended.
 export const PAYLOAD_SECRETS = ['variables', 'basicAuth', 'requestHeaders', 'figmaConfig', 'proxy'];
-const SCRUBBED = `(payload - $2::text[]) || CASE WHEN payload ? 'grid' THEN jsonb_build_object('grid', (payload->'grid') - 'accessKey' - 'username') ELSE '{}'::jsonb END`;
+export const SCRUBBED_SQL = (names) => `(payload - ${names}::text[]) || CASE WHEN payload ? 'grid' THEN jsonb_build_object('grid', (payload->'grid') - 'accessKey' - 'username') ELSE '{}'::jsonb END`;
+const SCRUBBED = SCRUBBED_SQL('$2');
 export async function scrubPayload(jobId) {
   await query(`UPDATE jobs SET payload = ${SCRUBBED} WHERE id = $1`, [jobId, PAYLOAD_SECRETS]);
 }

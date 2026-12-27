@@ -25,7 +25,7 @@ export function RunStrip({ runs, slots = 12, className }: { runs: Run[]; slots?:
       {Array.from({ length: pad }).map((_, i) => <span key={`p${i}`} className="w-1 h-2 rounded-sm bg-raised" />)}
       {recent.map(r => (
         <span key={r.id} title={`${runLabel(r)} · ${r.session_title || ''} · ${formatRelative(r.started_at)}`}
-          className={cx('w-1 rounded-sm', shownRunStatus(r) === 'completed' ? 'h-5 bg-success-solid' : r.status === 'failed' ? 'h-5 bg-danger-solid' : shownRunStatus(r) === 'warned' ? 'h-5 bg-warning-solid' : 'h-3 bg-info-solid')} />
+          className={cx('w-1 rounded-sm', shownRunStatus(r) === 'completed' ? 'h-5 bg-success-solid' : r.status === 'failed' ? 'h-5 bg-danger-solid' : shownRunStatus(r) === 'warned' ? 'h-5 bg-warning-solid' : r.status === 'skipped' ? 'h-3 bg-line-strong' : 'h-3 bg-info-solid')} />
       ))}
     </div>
   );

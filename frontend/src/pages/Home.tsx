@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router';
 import { Sparkles, ArrowRight, ChevronRight, CheckCircle2, FolderPlus, Circle, FolderOpen, Chrome, Plug, Check, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { useWorkspaceStats, passRate, failingTests, uncheckedTests, testsThatRan, runTime, DAY } from '../lib/workspaceStats';
+import { useWorkspaceStats, passRate, failingTests, uncheckedTests, testsThatRan, runTime, DAY, runOrder, stoppedTests } from '../lib/workspaceStats';
 import { PASS_RATE_RULE, PASS_RATE_LINE, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
 import { NO_CHECKS_MEANS } from '../lib/runWords';
 import { fixedIssue } from '../lib/knownFault';
@@ -145,8 +145,10 @@ export function Home() {
   const failing = useMemo(() => projects.flatMap(p => failingTests(stats[p.id]?.runs || []).map(f => ({ ...f, project: p }))).sort((a, b) => runTime(b.run) - runTime(a.run)), [projects, stats]);
   // Tests whose last run did every step and checked nothing: not failing, and not "all clear" either.
   const unchecked = useMemo(() => projects.flatMap(p => uncheckedTests(stats[p.id]?.runs || []).map(f => ({ ...f, project: p }))).sort((a, b) => runTime(b.run) - runTime(a.run)), [projects, stats]);
+  // Stopped by a person in their newest run this week: not failed, and not said to have passed.
+  const stopped = useMemo(() => projects.reduce((n, p) => n + stoppedTests(stats[p.id]?.runs || []).filter(f => runTime(f.run) >= Date.now() - 7 * DAY).length, 0), [projects, stats]);
   const ran = useMemo(() => projects.reduce((n, p) => n + testsThatRan(stats[p.id]?.runs || []), 0), [projects, stats]);
-  const recent = useMemo(() => [...allRuns].sort((a, b) => (b.started_at ? runTime(b) : Number.MAX_SAFE_INTEGER) - (a.started_at ? runTime(a) : Number.MAX_SAFE_INTEGER)).slice(0, 8), [allRuns]);
+  const recent = useMemo(() => [...allRuns].sort((a, b) => runOrder(b) - runOrder(a)).slice(0, 8), [allRuns]);
   const running = allRuns.filter(r => r.status === 'running' || r.status === 'queued').length;
 
   const first = (user?.name || '').trim().split(/\s+/)[0];
@@ -167,7 +169,9 @@ export function Home() {
           <p className="mt-1 text-sm text-muted">
             {pending ? 'Gathering the latest runs…' : failing.length > 0 ? `The last run of ${failing.length} ${failing.length === 1 ? 'test' : 'tests'} failed in ${org?.name || 'the workspace'}.${unchecked.length ? ` ${unchecked.length} more ${unchecked.length === 1 ? 'checks' : 'check'} nothing yet.` : ''}`
               : unchecked.length > 0 ? <span data-testid="home-no-checks">{ran} {ran === 1 ? 'test' : 'tests'} ran. {ran === 1 ? 'It checks' : `${unchecked.length} of them ${unchecked.length === 1 ? 'checks' : 'check'}`} nothing yet.</span>
+              : stopped > 0 ? <span data-testid="home-stopped">No test’s last result is a failure. {stopped} {stopped === 1 ? 'test was' : 'tests were'} stopped before {stopped === 1 ? 'it' : 'they'} finished.</span>
               : week.length > 0 ? 'Every test that ran this week passed in its last run.' : 'Nothing has run this week yet.'}
+            {!pending && stopped > 0 && (failing.length > 0 || unchecked.length > 0) && ` ${stopped} ${stopped === 1 ? 'test was' : 'tests were'} stopped before ${stopped === 1 ? 'it' : 'they'} finished.`}
             {running > 0 && <span className="ml-1 text-info-fg">{running} running now.</span>}
           </p>
         </div>
@@ -204,8 +208,8 @@ export function Home() {
             <div className="h-full grid place-items-center px-5 pb-6 text-center">
               <div>
                 <CheckCircle2 className="w-8 h-8 mx-auto text-success-fg" aria-hidden />
-                <div className="mt-2 text-sm font-medium text-ink">{pending ? 'Checking…' : 'All clear'}</div>
-                <div className="text-xs text-muted">{pending ? '' : 'No test’s last run failed.'}</div>
+                <div className="mt-2 text-sm font-medium text-ink">{pending ? 'Checking…' : stopped ? 'Nothing failed' : 'All clear'}</div>
+                <div className="text-xs text-muted">{pending ? '' : stopped ? `The last run of ${stopped} ${stopped === 1 ? 'test' : 'tests'} was stopped, so it has no result.` : 'No test’s last run failed.'}</div>
               </div>
             </div>
           ) : (
@@ -266,7 +270,7 @@ export function Home() {
                     </div>
                     <RanOnBadge execution={r.execution} short className="hidden md:inline-flex" />
                     <div className="text-right shrink-0 w-20">
-                      <div className="text-xs text-ink"><DateTime value={r.started_at} /></div>
+                      <div className="text-xs text-ink"><DateTime value={r.started_at || r.stopped_at || null} /></div>
                       <Duration ms={runDurationMs(r)} className="text-[11px] text-subtle tabular-nums" />
                     </div>
                   </Link>

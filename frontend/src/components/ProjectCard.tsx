@@ -120,7 +120,7 @@ function LatestRun({ stats }: { stats: ProjectStats | null | undefined }) {
   if (!r) return <span className="text-xs text-subtle">No runs yet</span>;
   return (
     <Link to={`/runs/${r.id}/results`} className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink min-w-0" title={r.session_title || undefined}>
-      <RunDot status={shownRunStatus(r)} className="!w-2 !h-2" /> <span className="truncate">{runLabel(r)} <DateTime value={r.started_at} /></span>
+      <RunDot status={shownRunStatus(r)} className="!w-2 !h-2" /> <span className="truncate">{runLabel(r)} <DateTime value={r.started_at || r.stopped_at || null} /></span>
     </Link>
   );
 }

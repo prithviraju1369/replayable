@@ -62,8 +62,9 @@ export async function runBatch({ apiUrl, tag, story, savedBatch = null, environm
   }
 
   outcome.finished = true;
-  console.log(`\nBatch ${result.batch.status}:`);
-  for (const r of result.runs) console.log(`  ${runName(r)}: ${r.status}${r.status === 'failed' && r.failure_reason ? ` — ${r.failure_reason}` : ''}`);
+  // A person pressed Stop in the dashboard: said as that, and still not a pass for the pipeline.
+  console.log(result.batch.stopped_at ? `\nBatch stopped${result.batch.stopped_by_name ? ` by ${result.batch.stopped_by_name}` : ''} in the dashboard:` : `\nBatch ${result.batch.status}:`);
+  for (const r of result.runs) console.log(`  ${runName(r)}: ${r.stopped_at ? 'stopped' : r.status}${r.status === 'failed' && r.failure_reason ? ` — ${r.failure_reason}` : ''}`);
   for (const s of result.skipped) console.log(`  skipped ${s.session_title} (${s.project_name}): ${s.reason}`);
 
   const verdict = result.batch.status === 'failed' ? 1 : 0;

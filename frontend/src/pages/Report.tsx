@@ -58,7 +58,9 @@ export function ReportPage() {
     { name: 'Not run', value: allSteps - passedSteps - failedSteps - (steps.length ? counts.turnedOff ?? 0 : 0) },
     { name: 'Turned off', value: steps.length ? counts.turnedOff ?? 0 : 0 },
   ].filter(d => d.value > 0);
-  const verdict = run && steps.length ? runVerdict({ status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks, knownFault: run.known_fault ?? null }) : null;
+  // Stopped before its first step: the verdict is all there is to say; the figures would call the test empty.
+  const nothingToCount = !!run?.stopped_at && !steps.length;
+  const verdict = run && (steps.length || run.stopped_at) ? runVerdict({ status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks, knownFault: run.known_fault ?? null, stopped: run.stopped_at ? { by: run.stopped_by_name ?? null } : null }) : null;
   const facts: [string, string | null][] = run ? [
     ['Environment', run.environment_name || 'None (the addresses as recorded)'],
     ['Browser', browserOfRun(run.grid)],
@@ -85,10 +87,10 @@ export function ReportPage() {
         </dl>
       )}
       {steps.length > 0 && <p className="mb-1 text-sm text-ink" data-testid="report-counts">{countsLine(counts)}</p>}
-      <p className="mb-6 text-xs text-muted" data-testid="report-count-rule">How this is counted: {COUNT_RULE.charAt(0).toLowerCase() + COUNT_RULE.slice(1)}</p>
+      {!nothingToCount && <p className="mb-6 text-xs text-muted" data-testid="report-count-rule">How this is counted: {COUNT_RULE.charAt(0).toLowerCase() + COUNT_RULE.slice(1)}</p>}
       {run?.known_fault && run.status === 'completed' ? <div className="mb-6"><Callout tone="warning" title={KNOWN_FAULT}>{knownFaultWhy(run)}</Callout></div>
         : run?.no_checks && run.status === 'completed' && <div className="mb-6"><Callout tone="warning" title={NOTHING_CHECKED}>{NOTHING_CHECKED_WHY}</Callout></div>}
-      <div className={`grid grid-cols-2 ${hasDesign ? 'lg:grid-cols-4' : 'lg:grid-cols-2 max-w-2xl'} gap-4 mb-8`}>
+      {!nothingToCount && <><div className={`grid grid-cols-2 ${hasDesign ? 'lg:grid-cols-4' : 'lg:grid-cols-2 max-w-2xl'} gap-4 mb-8`}>
         <div className="bg-card border rounded-lg p-4" data-testid="report-checks-passed"><div className="text-sm text-muted">Checks passed</div><div className="text-2xl font-semibold text-ink">{counts.checks ? checksPassedWords(counts) : <span className="text-muted text-base font-normal">This test has no checks</span>}</div></div>
         <div className="bg-card border rounded-lg p-4"><div className="text-sm text-muted">Steps</div><div className="text-2xl font-semibold text-ink">{steps.length || report.total_steps}</div><div className="text-xs text-muted">{steps.length ? `${counts.actions} ${counts.actions === 1 ? 'action' : 'actions'}, ${counts.checks} ${counts.checks === 1 ? 'check' : 'checks'} · ${passedSteps} passed` : `${formatPercent(report.functional_pass_rate)} passed`}</div></div>
         {hasDesign && <div className="bg-card border rounded-lg p-4"><div className="text-sm text-muted">Looks like the design</div><div className="text-2xl font-semibold text-ink">{formatPercent(report.visual_match_score)}</div></div>}
@@ -111,7 +113,7 @@ export function ReportPage() {
             </ResponsiveContainer>
           </div>
         )}
-      </div>
+      </div></>}
       {(failed.length > 0 || report.summary.topFailures.length > 0) && (
         <div className="mt-6 bg-card border rounded-lg p-5" data-testid="report-failures">
           <h3 className="font-semibold text-ink mb-1">Failed steps</h3>
