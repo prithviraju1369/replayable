@@ -298,7 +298,8 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose: () =>
     (focusable()[0] || box)?.focus();
     const onKey = (e: KeyboardEvent) => {
       // A confirm dialog opened from this one is on top: the key is its own.
-      if (document.querySelector('[role="alertdialog"]')) return;
+      const top = document.querySelector('[role="alertdialog"]');
+      if (top && top !== box) return;
       if (e.key === 'Escape') { close.current(); return; }
       if (e.key !== 'Tab') return;
       const items = focusable();

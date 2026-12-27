@@ -169,3 +169,25 @@ test('every place that says how to get the browser names the version the engine 
     for (const words of said) assert.equal(words, `npx playwright@${version} install `, file);
   }
 });
+
+test('an option nobody knows, or one without its value, is refused before anything runs', () => {
+  for (const [argv, says] of [
+    [['run', 'sess-1', '--worker-key', 'k', '--enviroment', 'eng'], /Unknown option "--enviroment"/],
+    [['run', 'sess-1', '--worker-key', 'k', '--env', ''], /--env was given without a value/],
+    [['run', 'sess-1', '--worker-key', 'k', '--env='], /--env was given without a value/],
+    [['run', 'sess-1', '--worker-key', 'k', '--env', '--headed'], /--env was given without a value/],
+    [['run', 'sess-1', '--worker-key', 'k', '--env'], /--env was given without a value/],
+    [['run-batch', '--tag', 't', '--env', 'e', '--api-key', 'k', '--project-ids', ' '], /--project-ids was given without a value/],
+    [['run-batch', '--tag', 't', '--env', 'e', '--api-key', 'k', '--here=yes'], /--here takes no value/],
+    [['worker', '--worker-key', 'k', '--headless'], /Unknown option "--headless"/],
+  ]) {
+    const r = resolve(argv, { QA_WORKER_KEY: '' });
+    assert.deepEqual([r.kind, r.exitCode], ['usage', 2], argv.join(' ')); assert.match(r.message, says);
+  }
+  // Every option the help names is known.
+  for (const c of COMMANDS) for (const [option] of helpFor(c).matchAll(/--[a-z][a-z-]+/g)) {
+    if (['--help', '--version', '--with-deps'].includes(option)) continue;   // the last is Playwright's own
+    const r = resolve([c, option, 'x'], {});
+    assert.doesNotMatch(r.message || '', /Unknown option/, `${c} ${option}`);
+  }
+});

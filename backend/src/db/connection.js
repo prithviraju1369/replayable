@@ -25,6 +25,14 @@ export async function query(text, params = []) {
   }
 }
 
+/** Again when the database ended the work because two were waiting for each other (a delete while a batch
+ * is still being sent out): nothing of it was written, and the other one is through by then. */
+export async function retryDeadlock(fn, tries = 4) {
+  for (let i = 1; ; i++) {
+    try { return await fn(); } catch (err) { if (err.code !== '40P01' || i >= tries) throw err; await new Promise(r => setTimeout(r, 50 * i)); }
+  }
+}
+
 export async function withTransaction(fn) {
   const client = await getPool().connect();
   try {

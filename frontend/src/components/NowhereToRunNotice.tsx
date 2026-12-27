@@ -83,7 +83,7 @@ function WaysToRun({ title, actions, onHide }: { title: string; actions: RouteAc
         <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">{title}</div>
-          <p className="text-xs mt-0.5">Your tests are saved, and nothing can run them yet. {open ? 'Pick one of these:' : <button type="button" className="font-medium underline underline-offset-2" onClick={() => setOpen(true)} aria-expanded={false}>Show the {ways.length === 1 ? 'way' : `${ways.length} ways`} to run them</button>}</p>
+          <p className="text-xs mt-0.5">Nothing can run tests yet. {open ? 'Pick one of these:' : <button type="button" className="font-medium underline underline-offset-2" onClick={() => setOpen(true)} aria-expanded={false}>Show the {ways.length === 1 ? 'way' : `${ways.length} ways`} to run them</button>}</p>
         </div>
         <button type="button" onClick={onHide} aria-label="Hide this notice" title="Hide this notice. A test's own page still says it when you press Run." className="shrink-0 -mr-1 -mt-0.5 grid place-items-center w-7 h-7 rounded-md hover:bg-warning-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-border"><X className="w-4 h-4" aria-hidden /></button>
       </div>

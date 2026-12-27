@@ -75,6 +75,13 @@ export async function stopRun(runId, by) {
   return { stopped: runs.length, already: false };
 }
 
+/** The runs of a stopped batch that were still being made when it was stopped: they never go out. */
+export async function endLeftOver(batchId) {
+  const { rows: [b] } = await query('SELECT stopped_by FROM run_batches WHERE id = $1 AND stopped_at IS NOT NULL', [batchId]);
+  if (!b) return 0;
+  return (await withTransaction(client => endOpenRuns(client, 'r.batch_id = $1', batchId, b.stopped_by))).length;
+}
+
 /** Every run of a comparison (browsers, data rows) that is not over. */
 export async function stopMatrix(matrixId, by) {
   const runs = await withTransaction(client => endOpenRuns(client, 'r.matrix_id = $1', matrixId, by));

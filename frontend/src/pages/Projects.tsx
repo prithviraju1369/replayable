@@ -11,6 +11,9 @@ import { PageHeader, Page, Button, Input, Select, Card, EmptyState, IconButton, 
 import { useConfirm } from '../ui/confirm';
 import { toast } from 'sonner';
 import { PASS_RATE_LINE } from '../lib/passRate';
+import { toastError } from '../lib/planToast';
+import { useAuth } from '../context/AuthContext';
+import { VIEW_ONLY_WHY } from '../lib/viewOnly';
 
 type View = 'list' | 'grid';
 type Sort = 'activity' | 'name' | 'failing';
@@ -28,6 +31,7 @@ export function Projects() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>('activity');
   const confirm = useConfirm();
+  const { viewOnly } = useAuth();
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; } });
 
   useEffect(() => { if (params.get('new') === '1') { setShowForm(true); params.delete('new'); setParams(params, { replace: true }); } }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,7 +51,7 @@ export function Projects() {
       toast.success(`Project “${tidyName(name)}” created`);
       await refreshProjects();
     } catch (err: any) {
-      toast.error(err.message);
+      toastError(err, 'The project could not be created');
     } finally { setSaving(false); }
   }
 
@@ -67,7 +71,7 @@ export function Projects() {
 
   if (isLoading) return <Page><div className="h-8 w-48 rounded bg-raised animate-pulse" /><div className="mt-6 h-64 rounded-xl bg-raised animate-pulse" /></Page>;
 
-  const form = showForm && (
+  const form = showForm && !viewOnly && (
     <form onSubmit={handleCreate} className="p-3 rounded-xl border border-brand-200 bg-brand-50/40 mb-4 qa-fade-up space-y-2" aria-label="New project">
       <p className="text-xs text-muted">A project holds the tests of one website or app. Name it after the site, for example “Web shop”.</p>
       <div className="flex flex-col md:flex-row md:items-center gap-2">
@@ -88,7 +92,7 @@ export function Projects() {
       <PageHeader
         title="Projects"
         meta={projects.length ? <>{projects.length} {projects.length === 1 ? 'project' : 'projects'} · {totalTests} tests · {weekRuns} runs this week{failingProjects > 0 && <span className="text-danger-fg"> · {failingProjects} with a test whose last run failed</span>}</> : 'Group your tests by the site or app they cover'}
-        actions={<Button onClick={() => setShowForm(s => !s)} aria-expanded={showForm}><Plus /> New project</Button>}
+        actions={<Button disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setShowForm(s => !s)} aria-expanded={showForm}><Plus /> New project</Button>}
       />
       {form}
       {projects.length === 0 ? (
@@ -99,7 +103,7 @@ export function Projects() {
             hint="A project holds the tests of one website or app, and their runs. Create one, then record a test with the Replayable Recorder in Chrome, or describe one to Ask Replayable."
             action={
               <div className="flex flex-wrap items-center justify-center gap-3">
-                <Button onClick={() => setShowForm(true)}><Plus className="w-4 h-4" /> New project</Button>
+                <Button disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setShowForm(true)}><Plus className="w-4 h-4" /> New project</Button>
                 <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="text-sm text-brand-600 hover:text-brand-800">Add to Chrome</a>
               </div>
             }
@@ -123,7 +127,7 @@ export function Projects() {
             </div>
           </div>
           {visible.length === 0 ? (
-            <Card><EmptyState title={`No project matches “${q}”`} hint="Try another word, or create it." action={<Button variant="secondary" onClick={() => { setName(q); setShowForm(true); }}><Plus /> Create “{q}”</Button>} /></Card>
+            <Card><EmptyState title={`No project matches “${q}”`} hint="Try another word, or create it." action={<Button variant="secondary" disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => { setName(q); setShowForm(true); }}><Plus /> Create “{q}”</Button>} /></Card>
           ) : view === 'list' ? (
             <div className="rounded-xl border border-line bg-card shadow-sm overflow-hidden">
               <div className="hidden md:grid grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_7rem_5rem_6rem_auto] gap-x-4 px-4 py-2 text-xs font-medium text-muted bg-raised/50 border-b border-line">

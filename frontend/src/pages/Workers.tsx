@@ -77,7 +77,7 @@ export function Workers() {
     <Page width="narrow" className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-ink">Where tests run</h1>
-        <p className="text-sm text-muted">Replayable picks where each test runs: your own computer first when it is on, then a teammate's computer that is free, then our cloud. This page shows the computers connected to {org?.name}.</p>
+        <p className="text-sm text-muted [overflow-wrap:anywhere]">Replayable picks where each test runs: your own computer first when it is on, then a teammate's computer that is free, then our cloud. This page shows the computers connected to {org?.name}.</p>
       </div>
 
       {inDesktop && <ThisMachine computers={workers} onKeepLocal={setKeepLocal} />}
@@ -116,7 +116,7 @@ export function Workers() {
       <div className="space-y-2">
         <div className="text-sm font-medium text-ink">Connected computers</div>
         {loading ? <div className="text-sm text-subtle">Loading…</div> : workers.length === 0 ? (
-          <p className="text-sm text-muted">No computer is connected to {org?.name} yet. Once you sign in to the desktop app on a computer, it appears here.</p>
+          <p className="text-sm text-muted [overflow-wrap:anywhere]">No computer is connected to {org?.name} yet. Once you sign in to the desktop app on a computer, it appears here.</p>
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full text-sm border border-line rounded">
@@ -127,8 +127,8 @@ export function Workers() {
               {workers.map(w => (
                 <tr key={w.id} className="border-t">
                   <td className="px-3 py-2"><span className={`inline-block w-2 h-2 rounded-full mr-2 ${w.online ? 'bg-success-solid' : 'bg-line-strong'}`} />{w.online ? 'Online' : 'Offline'}</td>
-                  <td className="px-3 py-2">{w.name}</td>
-                  <td className="px-3 py-2 text-muted">{w.mine ? 'Yours' : w.owner_name || 'Everyone'}</td>
+                  <td className="px-3 py-2 [overflow-wrap:anywhere]">{w.name}</td>
+                  <td className="px-3 py-2 text-muted [overflow-wrap:anywhere]">{w.mine ? 'Yours' : w.owner_name || 'Everyone'}</td>
                   <td className="px-3 py-2">
                     {!w.user_id ? <span className="text-muted" title="Nobody in particular is signed in on it, so it takes everyone's runs">Takes them</span>
                       : (
@@ -143,7 +143,7 @@ export function Workers() {
                     )}
                   </td>
                   <td className="px-3 py-2">{KIND_LABEL[w.kind] || w.kind}</td>
-                  <td className="px-3 py-2 text-muted">{w.hostname || '—'}</td>
+                  <td className="px-3 py-2 text-muted [overflow-wrap:anywhere]">{w.hostname || '—'}</td>
                   <td className="px-3 py-2 text-muted">{browsersOf(w)}</td>
                   <td className="px-3 py-2 text-muted">{(() => {
                     const k = screenshotKeeping(w);

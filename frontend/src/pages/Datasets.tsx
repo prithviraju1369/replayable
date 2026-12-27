@@ -4,12 +4,14 @@ import { Table2, Plus, Trash2, Upload, Download, Pencil, Check, X, Lock, Columns
 import { createDataset, deleteDataset, deleteDatasetRow, apiDownload } from '../lib/api';
 import {
   listDatasets, listDatasetRows, saveDatasetColumns, addDatasetRowValues, updateDatasetRow, importDatasetCsv,
-  keyProblem, typedKey, guessSecret, isEnvironmentOnlyKey, madeFromSentence,
+  keyProblem, typedKey, guessSecret, isEnvironmentOnlyKey, deleteDataSentence,
 } from '../lib/envData';
 import type { DatasetColumn, DatasetInfo, DatasetRowData } from '../lib/envData';
 import { useConfirm } from '../ui/confirm';
 import { toast } from 'sonner';
 import { usePageTitle, PageHeader, Button, IconButton, Input, Select, Textarea, Card, EmptyState } from '../ui';
+import { useAuth } from '../context/AuthContext';
+import { VIEW_ONLY_WHY } from '../lib/viewOnly';
 
 const failed = (err: any, fallback: string) => toast.error(err?.message || fallback);
 const byIdentifier = (a: DatasetRowData, b: DatasetRowData) => a.identifier.localeCompare(b.identifier);
@@ -47,6 +49,7 @@ function RowLine({ datasetId, row, columns, onSaved, onDeleted }: {
   datasetId: string; row: DatasetRowData; columns: DatasetColumn[]; onSaved: (row: DatasetRowData) => void; onDeleted: (id: string) => void;
 }) {
   const confirm = useConfirm();
+  const { viewOnly } = useAuth();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -80,10 +83,11 @@ function RowLine({ datasetId, row, columns, onSaved, onDeleted }: {
   }
 
   async function handleDelete() {
-    const made = madeFromSentence(row.test_count, row.run_count);
+    // Read again: a test or a plan may use it since this page was opened.
+    const now = await listDatasetRows(datasetId).then(r => r.rows.find(x => x.id === row.id), () => undefined) ?? row;
     if (!(await confirm({
       title: `Delete row "${row.identifier}"?`,
-      message: made ?? 'No test was copied from this row and no run used it.',
+      message: deleteDataSentence('row', now.test_count, now.plan_names ?? [], now.run_count, now.every_row_count ?? 0),
       confirmLabel: 'Delete row', danger: true,
     }))) return;
     try {
@@ -117,8 +121,8 @@ function RowLine({ datasetId, row, columns, onSaved, onDeleted }: {
         </td>
       ))}
       <td className="px-2 py-2 text-right whitespace-nowrap">
-        <IconButton label={`Edit row ${row.identifier}`} size="sm" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={start}><Pencil /></IconButton>
-        <IconButton label={`Delete row ${row.identifier}`} size="sm" tone="danger" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={handleDelete}><Trash2 /></IconButton>
+        {!viewOnly && <><IconButton label={`Edit row ${row.identifier}`} size="sm" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={start}><Pencil /></IconButton>
+        <IconButton label={`Delete row ${row.identifier}`} size="sm" tone="danger" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={handleDelete}><Trash2 /></IconButton></>}
       </td>
     </tr>
   );
@@ -223,6 +227,7 @@ function CSVImport({ datasetId, columns, onImported, onCancel }: { datasetId: st
       const r = await importDatasetCsv(datasetId, csv, header === 'auto' ? undefined : header === 'yes');
       const parts = [`${r.imported} ${r.imported === 1 ? 'row' : 'rows'} imported`];
       if (r.addedColumns.length) parts.push(`${r.addedColumns.length === 1 ? 'column' : 'columns'} added: ${r.addedColumns.map(c => c.name + (c.secret ? ' (secret)' : '')).join(', ')}`);
+      if (r.repeated) parts.push(`${r.repeated} ${r.repeated === 1 ? 'line repeated' : 'lines repeated'} the name of an earlier line and replaced its values`);
       if (r.skipped) parts.push(`${r.skipped} skipped for having no identifier`);
       toast.success(parts.join(' · '), { duration: 8000 });
       setCsv('');
@@ -274,6 +279,7 @@ function CSVImport({ datasetId, columns, onImported, onCancel }: { datasetId: st
 
 function DatasetDetail({ dataset, onDeleted, onCounts }: { dataset: DatasetInfo; onDeleted: (id: string) => void; onCounts: (id: string, rowCount: number) => void }) {
   const confirm = useConfirm();
+  const { viewOnly } = useAuth();
   const [rows, setRows] = useState<DatasetRowData[]>([]);
   const [columns, setColumns] = useState<DatasetColumn[]>(dataset.columns);
   const [loading, setLoading] = useState(true);
@@ -332,12 +338,10 @@ function DatasetDetail({ dataset, onDeleted, onCounts }: { dataset: DatasetInfo;
   }
 
   async function handleDelete() {
-    const tests = rows.reduce((n, r) => n + r.test_count, 0);
-    const runs = rows.reduce((n, r) => n + r.run_count, 0);
-    const made = madeFromSentence(tests, runs);
+    const now = await listDatasets().then(r => r.datasets.find(d => d.id === dataset.id), () => undefined) ?? dataset;
     if (!(await confirm({
       title: `Delete "${dataset.name}"?`,
-      message: `All ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} will be deleted. ${made ?? 'No test was copied from its rows and no run used them.'}`,
+      message: `All ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} will be deleted. ${deleteDataSentence('dataset', now.test_count, now.plan_names ?? [], now.run_count)}`,
       confirmLabel: 'Delete dataset', danger: true,
     }))) return;
     try {
@@ -360,11 +364,11 @@ function DatasetDetail({ dataset, onDeleted, onCounts }: { dataset: DatasetInfo;
           <p className="text-xs text-subtle mt-0.5">{loading ? 'Loading…' : rows.length === 0 ? 'No rows yet' : `${rows.length} ${rows.length === 1 ? 'row' : 'rows'} · ${columns.length} ${columns.length === 1 ? 'column' : 'columns'}`}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          <Button onClick={() => toggle('row')}><Plus className="w-4 h-4" /> Add row</Button>
-          <Button variant="secondary" onClick={() => toggle('column')}><Columns3 className="w-4 h-4" /> Add column</Button>
-          <Button variant="secondary" onClick={() => toggle('csv')}><Upload className="w-4 h-4" /> Import CSV</Button>
+          <Button disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => toggle('row')}><Plus className="w-4 h-4" /> Add row</Button>
+          <Button variant="secondary" disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => toggle('column')}><Columns3 className="w-4 h-4" /> Add column</Button>
+          <Button variant="secondary" disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => toggle('csv')}><Upload className="w-4 h-4" /> Import CSV</Button>
           {rows.length > 0 && <Button variant="secondary" onClick={downloadCsv} title={secretNames.length > 0 ? `Secret columns (${secretNames.join(', ')}) are empty in the file: secret values are never exported` : 'The rows as a CSV file that Import CSV reads back'}><Download className="w-4 h-4" /> Download CSV</Button>}
-          <IconButton label="Delete dataset" tone="danger" onClick={handleDelete}><Trash2 /></IconButton>
+          {!viewOnly && <IconButton label="Delete dataset" tone="danger" onClick={handleDelete}><Trash2 /></IconButton>}
         </div>
       </div>
 
@@ -385,7 +389,7 @@ function DatasetDetail({ dataset, onDeleted, onCounts }: { dataset: DatasetInfo;
         <div className="text-subtle text-sm py-8 text-center">Loading rows…</div>
       ) : rows.length === 0 && panel !== 'row' ? (
         panel === null && <EmptyState icon={<Table2 />} title="No rows yet" hint="Add a row for each login or case the test should run with, or import them from a spreadsheet saved as a CSV file."
-          action={<div className="flex gap-2"><Button onClick={() => setPanel('row')}><Plus className="w-4 h-4" /> Add row</Button><Button variant="secondary" onClick={() => setPanel('csv')}><Upload className="w-4 h-4" /> Import CSV</Button></div>} />
+          action={viewOnly ? undefined : <div className="flex gap-2"><Button onClick={() => setPanel('row')}><Plus className="w-4 h-4" /> Add row</Button><Button variant="secondary" onClick={() => setPanel('csv')}><Upload className="w-4 h-4" /> Import CSV</Button></div>} />
       ) : (
         <div className="mt-3 overflow-x-auto rounded-md border border-line bg-card">
           <table className="w-full text-sm">
@@ -396,10 +400,10 @@ function DatasetDetail({ dataset, onDeleted, onCounts }: { dataset: DatasetInfo;
                     <span className="inline-flex items-center gap-1 font-mono">
                       {col.name}
                       {col.secret && <span title="Secret: stored encrypted, never shown"><Lock className="w-3 h-3" aria-label="Secret" /></span>}
-                      {col.name !== 'IDENTIFIER' && !col.secret && col.name !== 'USERNAME' && (
+                      {!viewOnly && col.name !== 'IDENTIFIER' && !col.secret && col.name !== 'USERNAME' && (
                         <IconButton label={`Make ${col.name} secret`} size="sm" className="opacity-0 group-hover/col:opacity-100 focus:opacity-100" onClick={() => makeColumnSecret(col)}><Lock /></IconButton>
                       )}
-                      {col.name !== 'IDENTIFIER' && (
+                      {!viewOnly && col.name !== 'IDENTIFIER' && (
                         <IconButton label={`Remove column ${col.name}`} size="sm" tone="danger" className="opacity-0 group-hover/col:opacity-100 focus:opacity-100" onClick={() => removeColumn(col)}><Trash2 /></IconButton>
                       )}
                     </span>
@@ -457,7 +461,8 @@ export function Datasets() {
     finally { setCreating(false); }
   }
 
-  const newButton = <Button onClick={() => setShowCreate(v => !v)}><Plus className="w-4 h-4" /> New dataset</Button>;
+  const { viewOnly } = useAuth();
+  const newButton = <Button disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setShowCreate(v => !v)}><Plus className="w-4 h-4" /> New dataset</Button>;
 
   return (
     <div>
@@ -467,7 +472,7 @@ export function Datasets() {
         actions={newButton}
       />
 
-      {showCreate && (
+      {showCreate && !viewOnly && (
         <form onSubmit={handleCreate} className="bg-raised border border-line rounded-md px-5 py-4 mb-4 flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-56">
             <label className="block text-xs font-medium text-muted mb-1" htmlFor="new-dataset-name">Dataset name</label>

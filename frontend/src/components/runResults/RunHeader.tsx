@@ -89,7 +89,7 @@ export function RunHeader({
 
       {/* The run's facts, in one line that wraps: where, on what screen, how long, when, started how. */}
       <ul className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted" aria-label="About this run" data-testid="run-facts">
-        <li className="inline-flex items-center min-w-0">{execution ? <RanOnBadge execution={execution} computer={computer} live={live} className="border-0! bg-transparent! px-0! text-sm! text-ink!" /> : <span>Not taken by a browser yet</span>}</li>
+        {execution && <li className="inline-flex items-center min-w-0">{<RanOnBadge execution={execution} computer={computer} live={live} className="border-0! bg-transparent! px-0! text-sm! text-ink!" />}</li>}
         <li data-testid="run-environment"><span className="text-subtle">Environment:</span> <span className="text-ink">{environment || 'None (the addresses as recorded)'}</span></li>
         {dataRow && <li data-testid="run-data-row"><span className="text-subtle">Data:</span> <span className="text-ink">{dataRow}</span></li>}
         {browser && <li data-testid="run-browser"><span className="text-subtle">Browser:</span> <span className="text-ink">{browser}</span></li>}

@@ -29,7 +29,6 @@ await page.click('#tabReviews'); await sleep(P);
 // checks through the toolbar
 await addCheck(page,'Text is on the page'); await page.click('#cartCount'); await sleep(500); await finishCheck(page);
 await addCheck(page,'Element is visible'); await page.click('#reviews'); await sleep(500); await finishCheck(page);
-await page.screenshot({path:new URL('./rec-app.png',import.meta.url).pathname});
 await page.click('#order'); await page.waitForURL('**/orders/*'); await overlayReady(page); await sleep(3200);
 await addCheck(page,'Text is on the page'); await page.click('#done'); await sleep(500); await finishCheck(page);
 const r=await stopRecording(x,page); console.log('stop',JSON.stringify(r.stop));

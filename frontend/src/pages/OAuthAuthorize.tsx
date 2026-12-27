@@ -42,7 +42,7 @@ export function OAuthAuthorize() {
     } catch (e: any) { setError(e.message || 'Could not finish. Try again.'); setBusy(''); }
   }
 
-  const card = 'bg-card border border-line rounded-xl shadow-lg p-7 w-full max-w-md space-y-4';
+  const card = 'bg-card border border-line rounded-xl shadow-lg p-7 w-full max-w-md min-w-0 space-y-4 [overflow-wrap:anywhere]';
   const shell = (body: React.ReactNode) => <div className="min-h-screen flex items-center justify-center qa-auth-bg px-4 py-10 py-8"><div className={card}>{body}</div></div>;
 
   if (!ready || !seen) return <div className="h-screen flex items-center justify-center text-sm text-subtle">Loading…</div>;

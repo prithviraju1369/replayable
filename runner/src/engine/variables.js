@@ -4,7 +4,7 @@
 // only place they are applied. Unknown placeholders are left intact here and the step
 // that still carries one is failed before it runs (unresolvedVariable below) instead of
 // silently typing an empty string or the literal placeholder.
-import { fillNode, fillPlaces, placeNames, fillSelector } from './selectorVariables.js';
+import { fillNode, fillSettings, fillPlaces, placeNames, fillSelector, emptiedName } from './selectorVariables.js';
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
@@ -30,7 +30,7 @@ const DEFINING_TYPES = new Set(['remember']);
 const substituteDeep = (node, variables) => fillNode(node, variables, substituteString);
 export function substituteSpecValue(value, variables) {
   if (typeof value !== 'string' || !value.includes('{{')) return value;
-  try { return JSON.stringify(substituteDeep(JSON.parse(value), variables)); }
+  try { return JSON.stringify(fillSettings(JSON.parse(value), variables, substituteString)); }
   catch { return substituteString(value, variables); }
 }
 
@@ -64,6 +64,8 @@ export function substituteVariables(actions, variables = {}) {
     else if (isSpec(type, action.value)) out.value = substituteSpecValue(action.value, variables);
     // Where a drag lets go is a selector.
     else if (type === 'drag') out.value = fillSelector(action.value, variables);
+    // "It says …" with a variable that is empty in this run: marked, so that it does not pass unread.
+    if (type === 'assert-element-visible' && emptiedName(action.value, out.value)) out.emptied = { value: emptiedName(action.value, out.value) };
     // What the step looks for on the page, its frames, its headers.
     Object.assign(out, fillPlaces(action, variables));
     // The locator of a step that came from code may hold a value of the run.

@@ -95,7 +95,7 @@ export function AdminAccess({ onChange }: { onChange: () => void }) {
                 <TD className="max-w-[18rem]"><Who p={p} /></TD>
                 <TD className="max-w-[18rem] break-words"><Found p={p} /></TD>
                 <TD className="whitespace-nowrap">{p.method}</TD>
-                <TD className="whitespace-nowrap">{p.decided_at ? <><DateTime value={p.decided_at} />{p.decided_by && <span className="text-subtle"> by {p.decided_by}</span>}</> : <span className="text-subtle">Had an account before</span>}</TD>
+                <TD className="whitespace-nowrap">{p.decided_at ? <><DateTime value={p.decided_at} />{p.decided_by && <span className="text-subtle"> by {p.decided_by}</span>}</> : <span className="text-subtle">{data.mode === 'open' ? 'Signed up by themselves' : 'Had an account before'}</span>}</TD>
                 <TD className="whitespace-nowrap"><DateTime value={p.last_login_at} /></TD>
                 {canManage && <TD align="right">{p.staff ? <Badge tone="brand">Admin page</Badge> : <Button size="sm" variant="secondary" disabled={busy === p.id} onClick={() => remove(p)} aria-label={`Remove the access of ${p.email}`}>Remove access</Button>}</TD>}
               </TR>))}

@@ -78,6 +78,18 @@
     b.hidden = n === 0;
   }
 
+  // What the basket costs. ONE calculation for the basket page and the checkout, so the two can
+  // never say different things. `code` is the discount code in use; only SAVE10 takes anything off.
+  function basketTotals(products, code) {
+    var b = basket();
+    var lines = products.filter(function (p) { return b[p.id]; }).map(function (p) { return { p: p, qty: b[p.id], total: Math.round(p.price * b[p.id] * 100) / 100 }; });
+    var subtotal = lines.reduce(function (s, l) { return s + l.total; }, 0);
+    var discount = code === 'SAVE10' ? Math.round(subtotal * 10) / 100 : 0;
+    var shipping = subtotal - discount >= 50 ? 0 : 4.99;
+    var total = Math.round((subtotal - discount + shipping) * 100) / 100;
+    return { lines: lines, subtotal: subtotal, discount: discount, shipping: shipping, total: total };
+  }
+
   // ---- Products (asked from the shop's own API, so a test can check or fake the answer) ----
   function loadProducts() {
     var u = user();
@@ -194,6 +206,6 @@
     $: $, $all: $all, el: el, money: money, toast: toast, params: params, delay: delay,
     getCookie: getCookie, setCookie: setCookie, deleteCookie: deleteCookie, read: read, write: write,
     user: user, requireUser: requireUser, basket: basket, basketCount: basketCount, setQty: setQty, renderBadge: renderBadge,
-    loadProducts: loadProducts, applyTheme: applyTheme
+    basketTotals: basketTotals, loadProducts: loadProducts, applyTheme: applyTheme
   };
 })();

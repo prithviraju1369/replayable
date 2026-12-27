@@ -24,7 +24,7 @@
 // What is reported is cut, and a column whose name says "credential" is shown as read only.
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { compareValue, opWords, opShould, clipText, VALUE_OPS } from './valueCompare.js';
+import { emptiedReason, emptiedBy, emptiedNote, unmarked, compareValue, opWords, opShould, clipText, VALUE_OPS } from './valueCompare.js';
 import { isBlockedAddress, egressGuardEnabled, EGRESS_BLOCK_HINT } from './egressGuard.js';
 import { isSensitiveField, REDACTED_VALUE } from './bodyRedaction.js';
 
@@ -48,6 +48,7 @@ export function parseDbSpec(value) {
   if (!query) throw new Error('This database step has no query');
   const checks = Array.isArray(spec.checks) ? spec.checks : [];
   for (const c of checks) {
+    if (c && c.kind === 'rows' && emptiedBy(c)) throw new Error(`This database step has a rule that cannot be judged: ${emptiedNote(emptiedBy(c))}`);
     const ok = c && ((c.kind === 'rows' && ROW_OPS.includes(c.op) && Number.isInteger(Number(c.value)) && Number(c.value) >= 0)
       || (c.kind === 'cell' && String(c.column == null ? '' : c.column).trim() !== '' && VALUE_OPS.includes(c.op)));
     if (!ok) throw new Error('This database step has a rule this version cannot check');
@@ -201,9 +202,10 @@ export function evaluateDbRule(rule, answer) {
   const row = answer.rows[(Number(rule.row) || 1) - 1];
   if (!row) return { rule, words, passed: false, actual: `there is no ${ordinal(Number(rule.row) || 1)} row (it gives ${answer.rowCount === 0 ? 'no rows' : `${answer.rowCount} ${answer.rowCount === 1 ? 'row' : 'rows'}`})` };
   const text = cellText(row[col]);
-  const c = compareValue(rule.op, text, rule.value);
+  const unsaid = emptiedReason(rule);
+  const c = unsaid ? { passed: false, note: unsaid } : compareValue(rule.op, text, rule.value);
   const secret = isSensitiveField(answer.columns[col]);
-  return { rule, words, passed: c.passed, actual: c.note || (secret ? 'what it is, is not shown: the column\'s name says it may hold a credential' : row[col] === null || row[col] === undefined ? 'it is empty (null)' : `it is “${clipText(text, 120)}”`) };
+  return { rule: unmarked(rule), words, passed: c.passed, actual: c.note || (secret ? 'what it is, is not shown: the column\'s name says it may hold a credential' : row[col] === null || row[col] === undefined ? 'it is empty (null)' : `it is “${clipText(text, 120)}”`) };
 }
 const SHOULD_ROWS = (r) => `it should give ${ROW_WORDS[r.op](Number(r.value))}`;
 export function dbFailureMessage(results) {

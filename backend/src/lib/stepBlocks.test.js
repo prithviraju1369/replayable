@@ -106,3 +106,25 @@ test('only if a remembered value is so: refused, in words', () => {
   assert.equal(code({ kind: 'if', when: 'value', left: '{{TOKEN_URL}}', op: 'notEmpty' }), null, 'an address named after a token is not one');
   assert.equal(code({ kind: 'if', when: 'value', left: '{{STATUS}}', op: 'empty' }), null);
 });
+
+test('REPEAT_NUMBER is the round in what a step looks for too: selectors, settings, frames, code, and a condition inside', () => {
+  const step = (sequence, action_type, o = {}) => ({ sequence, action_type, value: null, url: null, ...o });
+  const { actions } = unrollBlocks([
+    step(1, 'block-start', { value: JSON.stringify({ kind: 'repeat', times: 2 }) }),
+    step(2, 'click', { locator_value_1: '#row-{{REPEAT_NUMBER}} button', locator_value_2: '//li[1]', frame_chain: [{ locators: ['#f{{ REPEAT_NUMBER }}'] }], code: { locator: { css: '.r{{REPEAT_NUMBER}}' } } }),
+    step(3, 'assert-element-has', { locator_value_1: '#row-1', value: JSON.stringify({ rules: [{ kind: 'text', op: 'equals', value: 'Row {{REPEAT_NUMBER}}' }], other: { locators: ['#o{{REPEAT_NUMBER}}'] } }) }),
+    step(4, 'fill', { value: '{"n":  {{REPEAT_NUMBER}}}' }),
+    step(5, 'block-start', { locator_value_1: '#extra-{{REPEAT_NUMBER}}', value: JSON.stringify({ kind: 'if', when: 'shown' }) }),
+    step(6, 'click', { locator_value_1: '#plain' }),
+    step(7, 'block-end'), step(8, 'block-end'),
+  ]);
+  const of = (type) => actions.filter(a => a.action_type === type);
+  const rows = of('click').filter(a => a.locator_value_1 !== '#plain');
+  assert.deepEqual(rows.map(a => a.locator_value_1), ['#row-1 button', '#row-2 button']);
+  assert.deepEqual(rows.map(a => a.locator_value_2), [null, null], 'a selector recorded for one row does not outvote the round');
+  assert.deepEqual(rows.map(a => a.frame_chain[0].locators), [['#f1'], ['#f2']]);
+  assert.deepEqual(rows.map(a => a.code.locator.css), ['.r1', '.r2']);
+  assert.deepEqual(of('assert-element-has').map(a => { const s = JSON.parse(a.value); return [s.rules[0].value, s.other.locators[0], a.locator_value_1]; }), [['Row 1', '#o1', '#row-1'], ['Row 2', '#o2', '#row-1']]);
+  assert.deepEqual(of('fill').map(a => a.value), ['{"n":  1}', '{"n":  2}'], 'what is typed keeps its spaces');
+  assert.deepEqual(of('condition').map(a => a.locator_value_1), ['#extra-1', '#extra-2']);
+});

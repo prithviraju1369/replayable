@@ -7,7 +7,8 @@ const router = Router();
 
 router.post('/:id/copy-steps', async (req, res) => {
   try {
-    const { actionIds, target } = req.body;
+    const { actionIds, target } = req.body || {};
+    if (!target || typeof target !== 'object') return res.status(400).json({ ok: false, code: 'NO_TARGET', error: 'Say where the steps go (`target`).' });
     const result = await copySteps(req.params.id, actionIds, target);
     res.status(201).json({ ok: true, ...result });
   } catch (err) {

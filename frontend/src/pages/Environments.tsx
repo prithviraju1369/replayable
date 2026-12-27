@@ -3,7 +3,7 @@ import { CloudAddressNote } from '../components/CloudAddressNote';
 import type { FormEvent, ReactNode } from 'react';
 import { Globe, Plus, Trash2, Pencil, Check, X, Copy, Lock, ChevronDown, ChevronRight } from 'lucide-react';
 import { createEnvironment, deleteEnvironment } from '../lib/api';
-import {
+import { browserSettingProblem,
   listEnvironments, listEnvVariables, saveEnvVariable, patchEnvVariable, removeEnvVariable,
   renameEnvironment, duplicateEnvironment, environmentUsage,
   keyProblem, typedKey, guessSecret, isTransportKey, ADVANCED_KEYS, cleanWebAddress, WEB_ADDRESS_EXAMPLE,
@@ -14,6 +14,8 @@ import { useConfirm } from '../ui/confirm';
 import { toast } from 'sonner';
 import { usePageTitle, PageHeader, Button, IconButton, Input, Select, Card, Callout, EmptyState, Badge } from '../ui';
 import { formatDateTime } from '../lib/utils';
+import { useAuth } from '../context/AuthContext';
+import { VIEW_ONLY_WHY } from '../lib/viewOnly';
 
 const HEADER_PREFIX = 'HEADER_';
 const headerNameFromKey = (key: string) => key.slice(HEADER_PREFIX.length).replace(/_/g, '-');
@@ -519,6 +521,8 @@ function AdvancedField({ envId, variableKey, label, help, placeholder, secret, c
     const value = draft.trim();
     if (!changed) return;
     if (value === '') { await clear(); return; }
+    const problem = browserSettingProblem(variableKey, value);
+    if (problem) { toast.error(problem); return; }
     setSaving(true);
     try {
       const { variable } = await saveEnvVariable(envId, variableKey, value, secret);
@@ -637,7 +641,7 @@ function EnvDetail({ env, canManage, onEnvDeleted, onEnvRenamed, onEnvDuplicated
 
   async function handleDeleteEnv() {
     // What depends on it goes into the question, so nobody deletes a default by surprise.
-    let usage = { defaultTests: 0, batches: 0, runs: 0 };
+    let usage: { defaultTests: number; batches: number; runs: number; plans?: string[] } = { defaultTests: 0, batches: 0, runs: 0 };
     let counted = true;
     try { usage = (await environmentUsage(env.id)).usage; } catch { counted = false; }
     const lines = [
@@ -649,6 +653,7 @@ function EnvDetail({ env, canManage, onEnvDeleted, onEnvRenamed, onEnvDuplicated
       ...(counted ? [usage.batches > 0
         ? `${usage.batches} ${usage.batches === 1 ? 'batch' : 'batches'} ran against it; their results stay, and a new batch or CI command naming "${env.name}" will fail.`
         : 'No batch has run against it.'] : []),
+      ...(usage.plans?.length ? [`The batch ${usage.plans.length === 1 ? 'plan' : 'plans'} ${usage.plans.slice(0, 3).map(p => `“${p}”`).join(', ')}${usage.plans.length > 3 ? ` and ${usage.plans.length - 3} more` : ''} ${usage.plans.length === 1 ? 'runs' : 'run'} in it, and will not start until another environment is chosen.`] : []),
     ];
     if (!(await confirm({
       title: `Delete "${env.name}"?`,
@@ -737,6 +742,7 @@ export function Environments() {
   usePageTitle('Environments');
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [canManage, setCanManage] = useState(false);
+  const { viewOnly } = useAuth();
   const [loading, setLoading] = useState(true);
   // `?id=`: a link straight to one (the From code tab of a project links to its own).
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('id'));
@@ -768,7 +774,8 @@ export function Environments() {
     finally { setCreating(false); }
   }
 
-  const newButton = canManage ? <Button onClick={() => setShowCreate(v => !v)}><Plus className="w-4 h-4" /> New environment</Button> : undefined;
+  const newButton = canManage ? <Button onClick={() => setShowCreate(v => !v)}><Plus className="w-4 h-4" /> New environment</Button>
+    : viewOnly ? <Button disabled title={VIEW_ONLY_WHY}><Plus className="w-4 h-4" /> New environment</Button> : undefined;
 
   return (
     <div>
@@ -778,7 +785,7 @@ export function Environments() {
         actions={newButton}
       />
 
-      {!loading && !canManage && (
+      {!loading && !canManage && !viewOnly && (
         <Callout tone="info" className="mb-4" title={<span className="inline-flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> Read only</span>}>
           Only an owner or admin of the workspace can change environments. You can see the website address and the values that are not secret, and run tests on any environment.
         </Callout>

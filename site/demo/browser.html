@@ -44,7 +44,7 @@
 
     <section class="card lab">
       <h2 style="margin-top:0">Preferences (stored values)</h2>
-      <p class="what">Saved in the local storage as <code>demo_prefs</code>; the last product you looked at is in the session storage as <code>demo_recent</code>.</p>
+      <p class="what">Saved in the local storage as <code>demo_prefs</code>; the last product you looked at in this tab is in the session storage as <code>demo_recent</code> (until you open a product, it names this page).</p>
       <div class="row">
         <div class="field"><label for="currency">Currency</label><select id="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>INR</option></select></div>
         <div class="field"><label for="language">Language</label><select id="language"><option>English</option><option>Deutsch</option><option>Français</option></select></div>
@@ -112,7 +112,8 @@
   D.$('#save-prefs').addEventListener('click', function () { D.write('demo_prefs', { currency: D.$('#currency').value, language: D.$('#language').value }); showPrefs(); });
   D.$('#clear-prefs').addEventListener('click', function () { localStorage.removeItem('demo_prefs'); showPrefs(); });
   showPrefs();
-  sessionStorage.setItem('demo_recent', JSON.stringify({ page: 'browser-lab', at: new Date().toISOString() }));
+  // Nothing looked at yet in this tab: this page stands in, so the value is always there to check.
+  if (!sessionStorage.getItem('demo_recent')) sessionStorage.setItem('demo_recent', JSON.stringify({ page: 'browser-lab', at: new Date().toISOString() }));
 
   // Clock
   function pad(n) { return String(n).padStart(2, '0'); }

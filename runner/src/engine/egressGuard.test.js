@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isBlockedAddress, checkDestination, egressGuardEnabled, ipv6Parts } from './egressGuard.js';
+import { attachEgressGuard, isBlockedAddress, checkDestination, egressGuardEnabled, ipv6Parts } from './egressGuard.js';
 
 test('private, loopback, link-local and metadata addresses are blocked; public ones are not', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '[::1]']) assert.equal(isBlockedAddress(ip), true, ip);
@@ -48,4 +48,15 @@ test('a destination written as a URL with such an address is refused', async () 
     assert.equal((await checkDestination(url)).blocked, true, url);
   }
   assert.equal((await checkDestination('https://[2606:4700:4700::1111]/')).blocked, false);
+});
+
+test('a page that is redirected to a local address is closed; one redirected elsewhere, and a script\'s request, are not', async () => {
+  let onRequest; const closed = [];
+  await attachEgressGuard({ route: async () => {}, on: (_, fn) => { onRequest = fn; } }, { log: {} });
+  const request = (url, { redirected = true, navigation = true } = {}) => ({ url: () => url, redirectedFrom: () => (redirected ? {} : null), isNavigationRequest: () => navigation, frame: () => ({ page: () => ({ close: async () => { closed.push(url); } }) }) });
+  await onRequest(request('http://127.0.0.1:4000/inside'));
+  await onRequest(request('http://8.8.8.8/'));
+  await onRequest(request('http://127.0.0.1:4000/a', { navigation: false }));
+  await onRequest(request('http://127.0.0.1:4000/b', { redirected: false }));
+  assert.deepEqual(closed, ['http://127.0.0.1:4000/inside']);
 });

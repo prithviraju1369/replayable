@@ -121,3 +121,11 @@ test('the worker log says when a test is running', async () => {
   h.children[0].emit('exit', 1);
   assert.equal(h.worker.job, null, 'a worker that went away is not running anything');
 });
+
+test('a restart after a crash keeps the app version the platform is told', async () => {
+  const h = harness();
+  await h.start({ appVersion: '1.1.61' });
+  h.children[0].emit('spawn'); h.children[0].emit('exit', 1);
+  h.run(h.pending(5000)[0]);
+  assert.deepEqual(h.children.map(c => c.options?.env?.QA_APP_VERSION ?? c.env?.QA_APP_VERSION), ['1.1.61', '1.1.61']);
+});

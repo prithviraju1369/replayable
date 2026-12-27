@@ -1,4 +1,4 @@
-import { query, withTransaction } from '../db/connection.js';
+import { query, retryDeadlock, withTransaction } from '../db/connection.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
 import { last4 } from '../lib/figma.js';
 
@@ -149,9 +149,15 @@ export async function encryptPlainFigmaTokens({ dryRun = false } = {}) {
   return { found: rows.length, encrypted, cleared };
 }
 
-export async function deleteProject(id) {
-  const result = await query('DELETE FROM projects WHERE id = $1 RETURNING id', [id]);
-  return result.rowCount > 0;
+export async function deleteProject(id, { by = null } = {}) {
+  const removed = await import('./removedRunsService.js');
+  await removed.stopOpenRuns('s.project_id = $1', id, by);
+  const gone = await retryDeadlock(() => withTransaction(async (client) => {
+    await removed.rememberRuns(client, 's.project_id = $1', id);
+    return (await client.query('DELETE FROM projects WHERE id = $1 RETURNING id', [id])).rowCount > 0;
+  }));
+  if (gone) removed.cleanRemovedRuns().catch(err => console.error('[removed runs]', err.message));
+  return gone;
 }
 
 // Request headers every run of this project sends (see lib/requestHeaders.js). Stored

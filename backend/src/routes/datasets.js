@@ -90,8 +90,9 @@ router.post('/:id/rows/import', async (req, res) => {
     const body = req.body || {};
     if (Array.isArray(body.rows)) {
       if (body.rows.length === 0) return res.status(400).json({ ok: false, error: 'No rows to import' });
-      const imported = await svc.bulkUpsertRows(req.params.id, body.rows);
-      return res.json({ ok: true, imported: imported.length, rows: imported, skipped: 0, addedColumns: [] });
+      const written = await svc.bulkUpsertRows(req.params.id, body.rows);
+      const rows = [...new Map(written.map(r => [r.id, r])).values()];
+      return res.json({ ok: true, imported: rows.length, repeated: written.length - rows.length, rows, skipped: 0, addedColumns: [] });
     }
     if (typeof body.csv !== 'string') return res.status(400).json({ ok: false, error: 'Provide rows array or csv string' });
     const result = await svc.importCsv(req.params.id, body.csv, { hasHeader: typeof body.hasHeader === 'boolean' ? body.hasHeader : undefined });

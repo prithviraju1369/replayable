@@ -70,6 +70,7 @@ function RunRow({ r, last, onDelete, onStop }: { r: Run; last: boolean; /** offe
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <Link to={`/runs/${r.id}/results`} className="text-sm font-medium text-ink hover:text-brand-700 truncate">{r.session_title || r.session_id}</Link>
+            {r.label && <span className="text-xs text-muted truncate" data-testid="run-row-data">{r.label}</span>}
             <span className={cx('shrink-0 text-xs font-medium', r.status === 'failed' ? 'text-danger-fg' : shownRunStatus(r) === 'completed' ? 'text-success-fg' : shownRunStatus(r) === 'warned' ? 'text-warning-fg' : r.status === 'running' || r.status === 'queued' ? 'text-info-fg' : 'text-muted')} title={r.failure_reason || runWhy(r)} data-testid="run-row-verdict">{fixed ? fixed.title : runLabel(r)}</span>
             {/* It passed and checked nothing: said beside "Passed", as the batch page does. */}
             {passedWithoutChecks(r) && !r.no_checks && <span className="shrink-0 text-xs text-warning-fg" title={NO_CHECKS_WHY} data-testid="run-row-no-checks">{NO_CHECKS}</span>}
@@ -140,13 +141,14 @@ export function Runs() {
     fetchRuns(projectId).then(data => setRuns(data.runs)).catch(err => toast.error(err.message || 'Could not load the runs')).finally(() => setLoading(false));
   }, [projectId]);
 
-  const triggers = useMemo(() => [...new Set(runs.map(r => r.triggered_by || ''))].sort(), [runs]);
+  // Grouped by what is shown: two stored values may be said the same way ("a person, from the dashboard").
+  const triggers = useMemo(() => [...new Set(runs.map(r => startedBySaid(r.triggered_by)))].sort(), [runs]);
   // Each amber kind has a tab of its own, called as the run's verdict calls it (lib/runTabs.ts).
   const counts = useMemo(() => runTabCounts(runs), [runs]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = runs.filter(r => (!q || (r.session_title || '').toLowerCase().includes(q)) && (status === 'all' || runTab(r) === status) && (trigger === 'all' || (r.triggered_by || '') === trigger));
+    const rows = runs.filter(r => (!q || (r.session_title || '').toLowerCase().includes(q)) && (status === 'all' || runTab(r) === status) && (trigger === 'all' || startedBySaid(r.triggered_by) === trigger));
     // A queued run has not started yet: it is the newest thing there is.
     const time = runOrder;
     rows.sort((a, b) => sort === 'newest' ? time(b) - time(a) : time(a) - time(b));
@@ -211,7 +213,7 @@ export function Runs() {
         </div>
         <Select value={trigger} onChange={e => setTrigger(e.target.value)} aria-label="Filter by who or what started the run" className="w-72 max-w-full">
           <option value="all">Started by: anyone or anything</option>
-          {triggers.map(t => <option key={t} value={t}>Started by: {startedBySaid(t || null)}</option>)}
+          {triggers.map(t => <option key={t} value={t}>Started by: {t}</option>)}
         </Select>
         <div className="relative flex-1 min-w-44 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-subtle pointer-events-none" aria-hidden />

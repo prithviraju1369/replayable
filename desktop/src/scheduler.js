@@ -3,6 +3,10 @@
 // runs cover bigger jobs. When each one is due is nextRun.js.
 import { nextRunAt, isDaily } from './nextRun.js';
 
+// A computer that just woke up has no network yet, and an app that just started no engine: what is due is
+// tried again for this long (or its own interval, when shorter) before it counts as missed.
+export const RETRY_FOR_MS = 15 * 60_000;
+
 export class Scheduler {
   constructor({ trigger, now = () => Date.now(), setTimer = setInterval, clearTimer = clearInterval }) {
     this.trigger = trigger;
@@ -13,6 +17,7 @@ export class Scheduler {
     this.schedules = [];
     this.lastRun = new Map();
     this.firstSeen = new Map();   // for a daily schedule saved without `createdAt`
+    this.tryingSince = new Map(); // when a firing that could not start yet was first tried
   }
 
   reload(schedules = []) {
@@ -35,16 +40,27 @@ export class Scheduler {
   // Returns the schedule ids fired this tick (for tests). A trigger that answers
   // `{ skipped: true }` (worker paused, previous run still going, sign-in expired) uses
   // up the interval like a firing does, so it is not retried every tick, but leaves
-  // `lastRunAt` alone: that field is the last time a run was actually queued.
+  // `lastRunAt` alone: that field is the last time a run was actually queued. One that answers
+  // `{ again: true }` (no network yet, the engine still starting) stays due and is tried at the
+  // next tick; it is told `lastTry` when there is no time left for another.
   async tick() {
     const fired = [];
     for (const s of this.schedules) {
       const due = this.nextRun(s);
       if (due === null || this.now() < due) continue;
       const at = this.now();
+      const before = this.lastRun.get(s.id);
+      const since = this.tryingSince.get(s.id) ?? at;
+      const lastTry = at - since >= Math.min(RETRY_FOR_MS, Number(s.everyMinutes) * 60_000);
       this.lastRun.set(s.id, at);
       let result = null;
-      try { result = await this.trigger(s.sessionId, s); } catch { /* reported by the trigger */ }
+      try { result = await this.trigger(s.sessionId, s, { lastTry }); } catch { /* reported by the trigger */ }
+      if (result?.again === true && !lastTry) {
+        this.tryingSince.set(s.id, since);
+        if (before === undefined) this.lastRun.delete(s.id); else this.lastRun.set(s.id, before);
+        continue;
+      }
+      this.tryingSince.delete(s.id);
       if (result?.skipped === true) continue;
       s.lastRunAt = new Date(at).toISOString();
       fired.push(s.id);

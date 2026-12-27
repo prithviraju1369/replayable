@@ -55,7 +55,7 @@
       <h2 style="margin-top:0">Order summary</h2>
       <div class="summary" id="order-summary"></div>
       <label class="check-row" style="margin:16px 0"><input type="checkbox" id="terms" name="terms"> I accept the terms of sale</label>
-      <button class="btn btn-primary" style="width:100%" type="submit" id="place-order">Place order</button>
+      <button class="btn btn-primary" style="width:100%" type="submit" id="place-order" disabled>Place order</button>
     </aside>
   </form>
 
@@ -81,7 +81,8 @@
   var D = window.Demo;
   if (!D.requireUser()) return;
   if (!D.basketCount()) { location.replace(D.BASE + '/basket'); return; }
-  var totals = JSON.parse(sessionStorage.getItem('demo_totals') || 'null');
+  // Worked out from the basket each time the page opens (the same calculation as the basket page).
+  var totals = null;
   var summary = D.$('#order-summary');
   function express() { return D.$('input[name=shipping]:checked').value === 'express'; }
   function finalTotal() {
@@ -90,7 +91,7 @@
   }
   function renderSummary() {
     summary.textContent = '';
-    if (!totals) { summary.appendChild(D.el('span', { text: 'Open the basket first.' })); return; }
+    if (!totals) return;
     [['Subtotal', D.money(totals.subtotal)], totals.discount ? ['Discount', '−' + D.money(totals.discount)] : null,
      ['Delivery', D.money(totals.shipping + (express() ? 9.99 : 0))], ['Total', D.money(finalTotal())]].filter(Boolean).forEach(function (r) {
       summary.appendChild(D.el('span', { class: r[0] === 'Total' ? 'total' : '', text: r[0] }));
@@ -98,9 +99,20 @@
     });
   }
   D.$all('input[name=shipping]').forEach(function (r) { r.addEventListener('change', renderSummary); });
-  renderSummary();
+  summary.appendChild(D.el('span', { text: 'Adding up your basket…' }));
 
   var errors = D.$('#form-errors');
+  D.loadProducts().then(function (products) {
+    var sums = D.basketTotals(products, sessionStorage.getItem('demo_code') || '');
+    if (!sums.lines.length) throw new Error('no prices');
+    totals = sums;
+    renderSummary();
+    D.$('#place-order').disabled = false;
+  }).catch(function () {
+    summary.textContent = '';
+    errors.textContent = 'We could not load your order. Please reload the page.';
+    errors.hidden = false;
+  });
   D.$('#checkout-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var f = e.currentTarget;
@@ -113,6 +125,14 @@
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) problems.push('The email address does not look right.');
     var card = f.elements.cardNumber.value.replace(/\s+/g, '');
     if (card && card !== '4242424242424242') problems.push('This card was declined. Use the test card 4242 4242 4242 4242.');
+    var expiry = f.elements.cardExpiry.value.trim();
+    var date = /^(0[1-9]|1[0-2]|[1-9](?=\s*\/))\s*\/?\s*(\d{2}|20\d{2})$/.exec(expiry);
+    var now = new Date();
+    // A card is good to the end of the month printed on it.
+    if (expiry && !date) problems.push('Write the expiry date as MM/YY, for example 12/30.');
+    else if (date && (2000 + Number(date[2]) % 100) * 12 + Number(date[1]) - 1 < now.getFullYear() * 12 + now.getMonth()) problems.push('This card has expired. Give an expiry date in the future.');
+    var cvc = f.elements.cardCvc.value.trim();
+    if (cvc && !/^\d{3}$/.test(cvc)) problems.push('The security code is 3 digits.');
     if (!D.$('#terms').checked) problems.push('Please accept the terms of sale.');
     if (problems.length) {
       errors.textContent = '';

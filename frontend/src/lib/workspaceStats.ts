@@ -24,13 +24,14 @@ const cache = new Map<string, { at: number; value: ProjectStats }>();
 
 export const DAY = 86_400_000;
 export function runTime(r: Run): number {
-  // A run stopped before it started happened when it was stopped; it never starts.
-  const at = r.started_at || r.stopped_at;
+  // A run stopped before it started happened when it was stopped; one that did not start at all
+  // ("Did not start") happened when it ended. Neither has a start.
+  const at = r.started_at || r.stopped_at || (r.status === 'failed' || r.status === 'completed' ? r.completed_at : null);
   const t = at ? new Date(at).getTime() : NaN;
   return Number.isNaN(t) ? 0 : t;
 }
 /** For sorting: a run that waits to start is the newest thing there is. */
-export const runOrder = (r: Run): number => (r.started_at || r.stopped_at ? runTime(r) : Number.MAX_SAFE_INTEGER);
+export const runOrder = (r: Run): number => runTime(r) || Number.MAX_SAFE_INTEGER;
 export const isFinished = (r: Run) => r.status === 'completed' || r.status === 'failed';
 
 // What counts as passed is one rule, said in lib/passRate.ts: a run that passed with a known issue

@@ -47,6 +47,7 @@
       box.textContent = '';
       if (!p) { box.appendChild(D.el('div', { class: 'alert alert-error', role: 'alert', text: 'This product does not exist.' })); return; }
       document.title = p.name + ' · Practice shop';
+      sessionStorage.setItem('demo_recent', JSON.stringify({ page: 'product', id: p.id, name: p.name, at: new Date().toISOString() }));
       var clothing = p.category === 'Clothing';
       var qty = D.el('select', { id: 'quantity' }, [1, 2, 3, 4, 5].map(function (n) { return D.el('option', { value: String(n), text: String(n) }); }));
       var sizes = clothing ? D.el('fieldset', { class: 'field sizes', style: 'border:0;padding:0;margin:0 0 14px' }, [D.el('legend', { style: 'font-weight:600;font-size:14px;margin-bottom:5px', text: 'Size' })].concat(['S', 'M', 'L'].map(function (s) {

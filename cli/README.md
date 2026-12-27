@@ -141,7 +141,7 @@ machine it runs on needs no browser. With `--here` they run on this machine only
 | `--tag <tag>` / `--story <story>` | Which tests. One of the two is required, not both |
 | `--env <name>` | Required: the environment whose variables the tests use |
 | `--project-ids <a,b>` | Only tests of these projects |
-| `--here` | Run the tests on this machine only, one after another: never another computer or the cloud |
+| `--here` | Run the tests on this machine only: never another computer or the cloud. `--parallel` says how many at once |
 | `--parallel <n>` | With `--here`: tests at once on this machine, 1 to 8 (default 2, or `QA_PARALLEL`), like Playwright's `--workers`. A batch plan's group takes one and runs its tests in order in one browser |
 | `--evidence cloud\|device` | With `--here`: screenshots online (default) or on this machine |
 | `--junit <file>` | Write the results there as JUnit XML, which Zephyr, Xray, TestRail and most CI servers read. If that cannot be done the command fails |
@@ -194,7 +194,8 @@ An option on the command line wins over its variable.
 | --- | --- |
 | `0` | Done. `run`: every step passed, or the only steps that failed have a known fault. `run-batch`: the batch finished and no run failed. Also `--help` and `--version` |
 | `1` | The tests or the platform said no (details below) |
-| `2` | The command line was wrong: unknown command, a required option or key missing, `--tag` together with `--story`. Nothing was run |
+| `2` | The command line was wrong: an unknown command or option, a required option or key missing, an option without its value (for example `--env "$ENV"` with `ENV` not set), `--tag` together with `--story`. Nothing was run |
+| `130` | `run` was stopped (Ctrl+C, or the pipeline was cancelled). Its run ends as failed, with that as the reason |
 
 What exits with `1`:
 

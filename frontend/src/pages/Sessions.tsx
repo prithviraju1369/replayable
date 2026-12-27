@@ -7,6 +7,8 @@ import { useParams, useNavigate, Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { fetchSessions, fetchRuns, deleteSession, usedByWarning, triggerRun, patchSession, fetchSession, copySteps } from '../lib/api';
 import { copyName, sharedNames } from '../lib/testNames';
+import { stuckSaying, firstStuck } from '../lib/stuckRun';
+import { useDesktopStatus } from '../lib/desktop';
 import { EXTENSION_INSTALL_URL } from '../lib/links';
 import { MergeSessionDrawer } from '../components/MergeSessionDrawer';
 import { deviceLabel } from '../components/DeviceBadge';
@@ -21,6 +23,7 @@ import { DateTime } from '../ui/format';
 import { countsAsPassed, passedWithoutChecks, NO_CHECKS, NO_CHECKS_WHY } from '../lib/passRate';
 import { usePageTitle, Button, IconButton, Input, Select, Badge, Card, Pager, usePaging, Segmented, runLabel, runWhy, shownRunStatus, PASSED_WITH_WARNINGS, NOTHING_CHECKED, NOTHING_CHECKED_WHY, KNOWN_FAULT, cx } from '../ui';
 import { RunHistory, Menu, MenuItem, MenuDivider, type HistoryRun } from '../ui/TestsKit';
+import { toastError } from '../lib/planToast';
 
 type StatusFilter = 'all' | 'failing' | 'passing' | 'never' | 'stopped' | 'live' | 'helpers';
 type Sort = 'newest' | 'oldest' | 'name' | 'recent-run';
@@ -129,6 +132,7 @@ function NewTestWay({ icon, to, title, hint }: { icon: React.ReactNode; to: stri
 export function Sessions() {
   usePageTitle('Tests');
   const confirm = useConfirm();
+  const desktopStatus = useDesktopStatus();
   const { projectId } = useParams();
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -276,11 +280,13 @@ export function Sessions() {
   async function handleRunOne(s: Session) {
     setStartingId(s.id);
     try {
+      // Nothing can take it now: the test's page says why, and what to do, in its run window.
+      if (await stuckSaying(s.id, desktopStatus ? desktopStatus.worker : null)) { navigate(`/tests/${s.id}?run=1`); return; }
       const data = await triggerRun(s.id);
       // A test with a dataset of its own runs once per row: the page of all its rows.
       navigate(data.matrixId ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
     } catch (err: any) {
-      toast.error(err.message || 'Could not start the run', { duration: 8000 });
+      toastError(err, 'Could not start the run', { duration: 8000 });
     } finally {
       setStartingId(null);
     }
@@ -289,6 +295,8 @@ export function Sessions() {
   async function handleBulkRun() {
     if (selectedReady.length === 0) return;
     setBusy(true);
+    const stuck = await firstStuck(selectedReady, desktopStatus ? desktopStatus.worker : null);
+    if (stuck && !(await confirm({ title: `Run ${selectedReady.length === 1 ? 'this test' : `these ${selectedReady.length} tests`} now?`, message: `“${stuck.test.title}” cannot run yet. ${stuck.saying.detail} Started now, it waits until then.`, confirmLabel: selectedReady.length === 1 ? 'Start anyway' : `Start all ${selectedReady.length} anyway` }))) { setBusy(false); return; }
     const results = await Promise.allSettled(selectedReady.map(s => triggerRun(s.id)));
     setBusy(false);
     const started = results.filter(r => r.status === 'fulfilled').length;

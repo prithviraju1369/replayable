@@ -40,8 +40,8 @@
 
   function render() {
     box.textContent = '';
-    var b = D.basket();
-    var lines = products.filter(function (p) { return b[p.id]; }).map(function (p) { return { p: p, qty: b[p.id], total: Math.round(p.price * b[p.id] * 100) / 100 }; });
+    var sums = D.basketTotals(products, code());
+    var lines = sums.lines;
     if (!lines.length) {
       box.appendChild(D.el('div', { class: 'card empty' }, [D.el('p', { text: 'Your basket is empty.' }), D.el('a', { class: 'btn btn-primary', href: D.BASE + '/products', text: 'Continue shopping' })]));
       return;
@@ -60,10 +60,7 @@
         D.el('td', {}, [D.el('button', { class: 'btn btn-danger btn-small', type: 'button', text: 'Remove', onclick: function () { D.setQty(l.p.id, 0); render(); } })])
       ]));
     });
-    var subtotal = lines.reduce(function (s, l) { return s + l.total; }, 0);
-    var discount = code() === 'SAVE10' ? Math.round(subtotal * 10) / 100 : 0;
-    var shipping = subtotal - discount >= 50 ? 0 : 4.99;
-    var total = Math.round((subtotal - discount + shipping) * 100) / 100;
+    var subtotal = sums.subtotal, discount = sums.discount, shipping = sums.shipping, total = sums.total;
     sessionStorage.setItem('demo_totals', JSON.stringify({ subtotal: subtotal, discount: discount, shipping: shipping, total: total }));
 
     var codeInput = D.el('input', { type: 'text', id: 'discount-code', placeholder: 'Discount code', value: code() });
@@ -88,9 +85,15 @@
         }, [])),
         D.el('form', { style: 'margin:16px 0', onsubmit: function (e) {
           e.preventDefault();
-          var c = codeInput.value.trim().toUpperCase();
+          var typed = codeInput.value;
+          var c = typed.trim().toUpperCase();
           if (c === 'SAVE10') { sessionStorage.setItem('demo_code', c); render(); D.$('#code-message').textContent = 'SAVE10 applied: 10% off.'; }
-          else { sessionStorage.removeItem('demo_code'); codeMsg.className = 'error-text'; codeMsg.textContent = c ? 'The code “' + c + '” is not valid.' : 'Please enter a code.'; }
+          else {
+            // The discount goes with the code: draw the basket again, then say what was wrong.
+            sessionStorage.removeItem('demo_code'); render();
+            D.$('#discount-code').value = typed;
+            var msg = D.$('#code-message'); msg.className = 'error-text'; msg.textContent = c ? 'The code “' + c + '” is not valid.' : 'Please enter a code.';
+          }
         } }, [D.el('label', { for: 'discount-code', text: 'Discount code' }), D.el('div', { class: 'row' }, [codeInput, D.el('button', { class: 'btn btn-secondary btn-small', type: 'submit', text: 'Apply' })]), codeMsg]),
         D.el('a', { class: 'btn btn-primary', style: 'width:100%', href: D.BASE + '/checkout', text: 'Go to checkout' })
       ])

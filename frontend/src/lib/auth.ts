@@ -8,7 +8,7 @@ import { cameFrom } from './cameFrom';
 export const fetchAuthConfig = () => apiFetch<{ cloudEgress?: string[]; emailVerification?: 'required' | 'optional' | 'off'; sso?: boolean; access?: 'invite' | 'open' }>('/auth/config', { auth: false });
 export const requestPasswordReset = (email: string) => apiFetch<{ message: string }>('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }), auth: false });
 export const resetPassword = (token: string, password: string) => apiFetch<{ email: string }>('/auth/password/reset', { method: 'POST', body: JSON.stringify({ token, password }), auth: false });
-export const verifyEmail = (token: string) => apiFetch<{ email: string }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }), auth: false });
+export const verifyEmail = (token: string) => apiFetch<{ email: string; already?: boolean }>('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }), auth: false });
 export const resendVerification = () => apiFetch<{ sent: boolean; throttled?: boolean; alreadyVerified?: boolean }>('/auth/verify-email/resend', { method: 'POST' });
 export const register = (body: { email: string; password: string; name?: string; orgName?: string }) =>
   apiFetch<AuthSession>('/auth/register', { method: 'POST', body: JSON.stringify({ ...body, source: cameFrom() }), auth: false });

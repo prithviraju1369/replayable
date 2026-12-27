@@ -9,7 +9,15 @@ export const API_KEY_KINDS = ['org', 'ci', 'worker'];
 const INVITE_TTL_DAYS = 7;
 
 const USER_COLS = 'id, email, name, password_hash IS NOT NULL AS has_password, email_verified_at IS NOT NULL AS email_verified, created_at, last_login_at';
+// `settings` also holds keys of other services, encrypted (`…_enc`). Encrypted or not, they are for the
+// server only: what is read here is sent to every member and every API key.
 const ORG_COLS = 'id, name, slug, settings, created_at';
+const withOpenSettings = (org) => org && (org.settings && typeof org.settings === 'object' ? { ...org, settings: withoutSecrets(org.settings) } : org);
+function withoutSecrets(value) {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([k]) => !/_enc$/.test(k)).map(([k, v]) => [k, withoutSecrets(v)]));
+}
 
 export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -38,6 +46,9 @@ export async function getUser(userId) {
 // ---- a person about themselves (routes/auth.js: profile, password, deletion request) ----
 
 export const USER_NAME_MAX = 120;
+function tooLong(value, max, box) {
+  if (value != null && String(value).trim().length > max) throw Object.assign(new Error(`${box} can have up to ${max} characters.`), { code: 'BAD_INPUT' });
+}
 /** The person's own name, as teammates see it. Empty is refused: a name can be changed, not removed. */
 export async function updateOwnName(userId, name) {
   const clean = String(name == null ? '' : name).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -98,13 +109,16 @@ export async function getMembership(orgId, userId) {
 
 export async function getOrg(orgId) {
   const { rows } = await query(`SELECT ${ORG_COLS} FROM organizations WHERE id = $1`, [orgId]);
-  return rows[0] || null;
+  return withOpenSettings(rows[0]) || null;
 }
 
 // Registration always creates a personal organization so the user lands somewhere.
 export async function registerUser({ email, password, name, orgName }) {
   const normalized = normalizeEmail(email);
   if (!normalized || !normalized.includes('@')) throw Object.assign(new Error('A valid email is required'), { code: 'BAD_EMAIL' });
+  // What was typed is refused when too long, never cut without a word.
+  tooLong(name, USER_NAME_MAX, 'Your name');
+  tooLong(orgName, ORG_NAME_MAX, 'The workspace name');
   const passwordHash = password ? await hashPassword(password) : null;
   return withTransaction(async (client) => {
     const existing = await client.query('SELECT id, email_verified_at FROM users WHERE email = $1', [normalized]);
@@ -130,14 +144,14 @@ export async function registerUser({ email, password, name, orgName }) {
         [existing.rows[0].id, passwordHash, name || null]);
       await client.query(`UPDATE email_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, [claimed.id]);
       const { rows: [own] } = await client.query(`SELECT ${ORG_COLS.split(', ').map(c => 'o.' + c).join(', ')} FROM organizations o JOIN memberships m ON m.org_id = o.id WHERE m.user_id = $1 AND m.role = 'owner' ORDER BY m.created_at LIMIT 1`, [claimed.id]);
-      return { user: claimed, org: own || null, role: 'owner', reclaimed: true };
+      return { user: claimed, org: withOpenSettings(own) || null, role: 'owner', reclaimed: true };
     }
     const { rows: [user] } = await client.query(
       `INSERT INTO users (email, name, password_hash, last_login_at, access_status) VALUES ($1, $2, $3, NOW(), $4)
        RETURNING ${USER_COLS}`,
       [normalized, name || null, passwordHash, newAccess()]
     );
-    const orgLabel = orgName || (name ? `${name}'s workspace` : `${normalized.split('@')[0]}'s workspace`);
+    const orgLabel = String(orgName || (name ? `${name}'s workspace` : `${normalized.split('@')[0]}'s workspace`)).slice(0, ORG_NAME_MAX);
     const slug = await uniqueSlug(client, orgLabel);
     const { rows: [org] } = await client.query(
       `INSERT INTO organizations (name, slug) VALUES ($1, $2) RETURNING ${ORG_COLS}`,
@@ -215,6 +229,7 @@ async function ensureOwnOrg(userId) {
 
 export async function createOrg(userId, name) {
   if (!name || !String(name).trim()) throw Object.assign(new Error('A workspace needs a name.'), { code: 'BAD_INPUT' });
+  tooLong(name, ORG_NAME_MAX, 'The name of the new workspace');
   return withTransaction(async (client) => {
     const slug = await uniqueSlug(client, name);
     const { rows: [org] } = await client.query(`INSERT INTO organizations (name, slug) VALUES ($1, $2) RETURNING ${ORG_COLS}`, [String(name).trim(), slug]);
@@ -232,7 +247,7 @@ export async function updateOrg(orgId, { name }) {
     if (name.trim().length > ORG_NAME_MAX) throw Object.assign(new Error(`A workspace name can have up to ${ORG_NAME_MAX} characters.`), { code: 'BAD_INPUT' });
   }
   const { rows } = await query(`UPDATE organizations SET name = COALESCE($2, name), updated_at = NOW() WHERE id = $1 RETURNING ${ORG_COLS}`, [orgId, typeof name === 'string' ? name.trim() : null]);
-  return rows[0] || null;
+  return withOpenSettings(rows[0]) || null;
 }
 
 export async function listMembers(orgId) {
@@ -268,7 +283,7 @@ export async function removeMember(orgId, userId) {
 
 export async function createInvitation(orgId, invitedBy, { email, role = 'member' }) {
   const normalized = normalizeEmail(email);
-  if (!normalized.includes('@')) throw Object.assign(new Error('A valid email is required'), { code: 'BAD_EMAIL' });
+  if (!/^\S+@\S+\.\S+$/.test(normalized)) throw Object.assign(new Error('That is not a whole email address.'), { code: 'BAD_EMAIL' });
   if (!ROLES.includes(role) || role === 'owner') throw Object.assign(new Error('Invite role must be admin, member or viewer'), { code: 'BAD_INPUT' });
   const { rows: already } = await query('SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND u.email = $2', [orgId, normalized]);
   if (already.length) throw Object.assign(new Error(`${normalized} is already in this workspace. Change their role in the list of members.`), { code: 'ALREADY_MEMBER' });
@@ -337,6 +352,7 @@ export async function acceptInvitation(token, { userId = null, password = null, 
         throw Object.assign(new Error('An account with this email already exists. Sign in, then open the invitation link again to join.'), { code: 'ACCOUNT_EXISTS' });
       } else {
         if (!password) throw Object.assign(new Error('Set a password to create your account'), { code: 'PASSWORD_REQUIRED' });
+        tooLong(name, USER_NAME_MAX, 'Your name');
         const passwordHash = await hashPassword(password);
         const { rows: [u] } = await client.query(
           `INSERT INTO users (email, name, password_hash, last_login_at, email_verified_at, access_status) VALUES ($1, $2, $3, NOW(), $4, $5) RETURNING id`,
@@ -361,7 +377,8 @@ export async function acceptInvitation(token, { userId = null, password = null, 
 }
 
 export async function createApiKey(orgId, createdBy, { name, kind = 'org', scopes = [] }) {
-  if (!name || !String(name).trim()) throw Object.assign(new Error('A workspace needs a name.'), { code: 'BAD_INPUT' });
+  if (!name || !String(name).trim()) throw Object.assign(new Error('A key needs a name.'), { code: 'BAD_INPUT' });
+  tooLong(name, ORG_NAME_MAX, 'The key name');
   if (!API_KEY_KINDS.includes(kind)) throw Object.assign(new Error('kind must be org, ci or worker'), { code: 'BAD_INPUT' });
   const { token, prefix, hash } = generateApiKey(kind);
   const { rows: [key] } = await query(

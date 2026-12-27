@@ -112,8 +112,10 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
     if (Number.isFinite(secs) && secs > 0) next.timeoutMs = Math.round(secs * 1000);
     onSave(JSON.stringify(next));
   };
+  const cannotSave = !!nameProblem || (page && !!pageValueProblem(js)) || (takesPart && !!patternProblem) || !!unsaid;
   return (
-    <div className="rounded-md border border-line bg-raised p-3 text-xs space-y-2" data-testid="remember-editor">
+    <div className="rounded-md border border-line bg-raised p-3 text-xs space-y-2" data-testid="remember-editor"
+      onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement && !same && !cannotSave) { e.preventDefault(); save(); } }}>
       <div className="text-muted">
         {page ? 'Remembers a value of the page’s own scripts. Each run keeps whatever it is then.' : parsed.target ? <>Remembers a value from <span className="text-ink font-medium">{parsed.target}</span>. Each run keeps whatever is there then.</> : 'Remembers a value from the element. Each run keeps whatever is there then.'}
       </div>
@@ -152,7 +154,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
       {!same && unsaid && <p className="text-danger-fg" data-testid="keep-problem">{unsaid}</p>}
       {better && usedBy.length > 0 && name === parsed.name && <p className="text-warning-fg" data-testid="name-says-old">The name still says {name}. Change it above if you like: the steps that use it follow.</p>}
       {usedBy.length === 0 && parsed.name && <p className="text-muted">No later step uses it yet. To check it, open this step’s menu and choose “Compare it with another value”, or write <span className="font-mono text-ink">{`{{${name || parsed.name}}}`}</span> in a later step.</p>}
-      <SaveStep dirty={!same} onSave={save} disabled={!!nameProblem || (page && !!pageValueProblem(js)) || (takesPart && !!patternProblem) || !!unsaid} />
+      <SaveStep dirty={!same} onSave={save} disabled={cannotSave} />
     </div>
   );
 }

@@ -128,7 +128,7 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     } else if (dataRows.length) {
       const { runDataset } = await import('../services/datasetRunService.js');
       try {
-        const result = await runDataset({ sessionId: session.id, datasetId: dataRows[0].datasetId, fromList: dataRows, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'manual', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
+        const result = await runDataset({ sessionId: session.id, datasetId: dataRows[0].datasetId, fromList: dataRows, environmentId: req.body?.environmentId, execution: req.body?.execution, device: req.body?.device, triggeredBy: req.body?.triggeredBy || 'dashboard', orgId: req.orgId, auth: req.auth, fromComputer: startedOn(req.body || {}) });
         if (result.queuedForOfflineWorker) res.set('X-QA-Queued-For', 'offline-worker');
         return res.status(201).json({ ok: true, run: result.runs[0], runs: result.runs, matrixId: result.matrixId, perRow: true, datasetId: result.datasetId });
       } catch (err) {
@@ -182,6 +182,8 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
       if (!gridCreds) return res.status(409).json({ ok: false, code: 'GRID_NOT_CONFIGURED', error: 'Connect your BrowserStack account under Settings → BrowserStack before running cross-browser tests.' });
     }
 
+    // A word that is none of them is refused: taken as `auto`, a run meant for this computer could go to the cloud.
+    if (req.body.execution != null && !['auto', 'local', 'hosted', 'browser'].includes(req.body.execution)) return res.status(400).json({ ok: false, code: 'BAD_EXECUTION', error: '`execution` is one of auto, local or hosted.' });
     const requested = ['auto', 'local', 'hosted'].includes(req.body.execution) ? req.body.execution : 'auto';
 
     // Environment + dataset-row variables, resolved before anything is created: when they
@@ -482,6 +484,10 @@ router.get('/runs/batch/:id', async (req, res) => {
     const result = await runBatchService.getRunBatch(req.params.id);
     if (!result) return res.status(404).json({ ok: false, error: 'Batch not found' });
     await markRuns(result.runs || []);
+    // Added: the batch waits for a computer that is not there (the page says it once, at the top).
+    if (result.batch.status === 'running' && !(result.runs || []).some(r => r.status === 'running')) {
+      result.batch.waiting_for_computer = await jobService.waitingForComputer(req.orgId, (result.runs || []).filter(r => r.status === 'queued').map(r => r.id));
+    }
     res.json({ ok: true, ...result });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -506,6 +512,8 @@ router.get('/runs/:id', async (req, res) => {
     const run = await runService.getRunById(req.params.id);
     if (!run) return res.status(404).json({ ok: false, error: 'Run not found' });
     await markRuns([run]);
+    // Added: a queued run that only a computer may take, and none that may is online.
+    if (run.status === 'queued') run.waiting_for_computer = await jobService.waitingForComputer(req.orgId, [run.id]);
     res.json({ ok: true, run });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -701,6 +709,10 @@ router.put('/runs/:id/status', async (req, res) => {
     // BrowserStack key was refused …). Kept only when the run has no reason yet.
     const { status, grid, failureReason, screen } = req.body;
     if (!RUN_STATUSES.includes(status)) return res.status(400).json({ ok: false, error: `status must be one of ${RUN_STATUSES.join(', ')}` });
+    // A run that is over is not opened again: its result, and the time it took, are what people rely on.
+    if (status === 'running' && req.jobAttempt == null && (await query("SELECT 1 FROM runs WHERE id = $1 AND status IN ('completed','failed','skipped')", [req.params.id])).rowCount) {
+      return res.status(409).json({ ok: false, code: 'RUN_FINISHED', error: 'This run is over. Its result is not changed any more.' });
+    }
     // A computer reports that its run failed. When the site's bot protection refused it,
     // the cloud gets one try before that is the run's answer (lib/blockedReroute.js): the
     // run stays open, nothing is notified, and the computer's attempt is over.

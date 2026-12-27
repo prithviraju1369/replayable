@@ -111,12 +111,12 @@ try {
   // 8. What the field holds: offered as the remembered value.
   await addCheck(p, 'Element has');
   await p.click('#search'); await sleep(600);
-  await tick(p, 'It holds the remembered ORDER_NUMBER');
+  await tick(p, 'It holds the remembered order number');
   await panelButton(p, /^Add (check|anyway)$/).click(); await sleep(500);
   // 9. The result names the order.
   await addCheck(p, 'Element has');
   await p.click('#results'); await sleep(600);
-  await tick(p, 'It contains the remembered ORDER_NUMBER');
+  await tick(p, 'It contains order number as it was');
   await panelButton(p, /^Add (check|anyway)$/).click(); await sleep(500);
   await finishCheck(p);
 

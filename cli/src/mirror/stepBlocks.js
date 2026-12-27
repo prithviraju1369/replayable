@@ -25,6 +25,7 @@
 // A block inside a block works (three levels). Each step says which round of which block
 // it is in (`in_block`), kept with its result so the run page can say so.
 import { guessSecret } from './variables.js';
+import { fillNode, fillPlaces } from './selectorVariables.js';
 
 export const MAX_REPEAT = 50;
 export const MAX_WHILE = 20;
@@ -125,10 +126,19 @@ function toTree(actions) {
 }
 
 const NUMBER = /\{\{\s*REPEAT_NUMBER\s*\}\}/g;
+const holdsNumber = (v) => typeof v === 'string' && v.includes('REPEAT_NUMBER');
+// The round's number, everywhere a step can say {{REPEAT_NUMBER}}: what it types or opens, and what
+// it looks for on the page (row {{REPEAT_NUMBER}} of a table), filled in as any variable is.
 const withNumber = (a, n) => {
-  const swap = (v) => (typeof v === 'string' && v.includes('REPEAT_NUMBER') ? v.replace(NUMBER, String(n)) : v);
-  const value = swap(a.value), url = swap(a.url);
-  return value === a.value && url === a.url ? a : { ...a, value, url };
+  if (!holdsNumber(JSON.stringify(a))) return a;
+  const number = { REPEAT_NUMBER: String(n) };
+  const swap = (v) => (holdsNumber(v) ? v.replace(NUMBER, number.REPEAT_NUMBER) : v);
+  const inSettings = (v) => {
+    if (!holdsNumber(v) || typeOf(a) === 'fill' || !/^\s*[{[]/.test(v)) return swap(v);
+    try { return JSON.stringify(fillNode(JSON.parse(v), number, swap)); } catch { return swap(v); }
+  };
+  const code = a.code && holdsNumber(JSON.stringify(a.code)) ? { code: fillNode(a.code, number, swap) } : {};
+  return { ...a, ...fillPlaces(a, number), ...code, value: inSettings(a.value), url: swap(a.url) };
 };
 
 // → { actions, unrolled }. `actions` is the same array when the list has no markers.
@@ -162,7 +172,7 @@ export function unrollBlocks(actions) {
       }
       // `round`: this block's own round (a while); `label`: the round the step is shown in
       // (its own, or the one of a repeat around it).
-      const condition = (key, needs, round, label) => ({
+      const condition = (key, needs, round, label) => (label ? (c) => withNumber(c, label.n) : (c) => c)({
         ...start, action_type: 'condition',
         value: JSON.stringify({ key, when: spec.when, ...(spec.text ? { text: spec.text } : {}), ...(spec.when === 'value' ? { left: spec.left, op: spec.op, value: spec.value, name: spec.name } : {}), kind: spec.kind, ...(round ? { round: round.n, of: round.of } : {}) }),
         ...(needs.length ? { when_keys: [...needs] } : {}),

@@ -2,7 +2,7 @@
 // The runner has the same helper (runner/src/engine/variables.js) for jobs it executes;
 // this copy serves runs the backend hands to the Chrome extension, which replays in the
 // user's own browser and must never receive the unresolved environment.
-import { fillNode, fillPlaces, placeNames, fillSelector, writtenWrong, LOCATOR_FIELDS } from './selectorVariables.js';
+import { fillNode, fillSettings, fillPlaces, placeNames, fillSelector, emptiedName, writtenWrong, LOCATOR_FIELDS } from './selectorVariables.js';
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const SUBSTITUTED_FIELDS = ['value', 'url'];
@@ -41,7 +41,7 @@ export function rememberedByStep(action) {
 const substituteDeep = (node, variables) => fillNode(node, variables, substituteString);
 export function substituteSpecValue(value, variables) {
   if (typeof value !== 'string' || !value.includes('{{')) return value;
-  try { return JSON.stringify(substituteDeep(JSON.parse(value), variables)); }
+  try { return JSON.stringify(fillSettings(JSON.parse(value), variables, substituteString)); }
   catch { return substituteString(value, variables); }
 }
 
@@ -78,6 +78,8 @@ export function substituteVariables(actions, variables = {}) {
     else if (isSpec(type, action.value)) out.value = substituteSpecValue(action.value, variables);
     // Where a drag lets go is a selector.
     else if (type === 'drag') out.value = fillSelector(action.value, variables);
+    // "It says …" with a variable that is empty in this run: marked, so that it does not pass unread.
+    if (type === 'assert-element-visible' && emptiedName(action.value, out.value)) out.emptied = { value: emptiedName(action.value, out.value) };
     // What the step looks for on the page, its frames, its headers.
     Object.assign(out, fillPlaces(action, variables));
     if (codeParts(action)) out.code = { ...action.code, ...substituteDeep(codeParts(action), variables) };

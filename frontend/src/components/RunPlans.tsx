@@ -12,6 +12,9 @@ import { useApp } from '../context/AppContext';
 import { listSavedBatches, createSavedBatch, deleteSavedBatch, runSavedBatch, readJiraForPlan, previewRunBatch, fetchTags, fetchStories, type SavedBatch, type SavedBatchInput, type PlanTab } from '../lib/api';
 import { jiraBugSpaces, jiraBugTypes, jiraPlans, useJira, type JiraPlans } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
+import { toastError } from '../lib/planToast';
+import { VIEW_ONLY_WHY } from '../lib/viewOnly';
+import { useAuth } from '../context/AuthContext';
 
 export const isGroup = (plan: SavedBatch, i: number) => !!plan.group_names[i] || (plan.tests[i]?.length || 0) > 1;
 export const planPath = (id: string) => `/batches/plans/${id}`;
@@ -42,8 +45,9 @@ export function planTests(plan: SavedBatch): string {
 
 // "2 groups · 3 tests on their own · 1 step left out"
 export function planSummary(plan: SavedBatch): string {
-  const groups = plan.tests.filter((_, i) => isGroup(plan, i)).length;
-  const alone = follows(plan) ? plan.loose.length : plan.tests.length - groups;
+  const here = (l: { gone?: boolean }[]) => l.some(t => !t.gone);
+  const groups = plan.tests.filter((l, i) => isGroup(plan, i) && here(l)).length;
+  const alone = follows(plan) ? plan.loose.filter(t => !t.gone).length : plan.tests.filter((l, i) => !isGroup(plan, i) && here(l)).length;
   const out = Object.values(plan.left_out || {}).reduce((n, l) => n + l.length, 0);
   const parts = [`${groups} ${groups === 1 ? 'group' : 'groups'}`, `${alone} ${alone === 1 ? 'test' : 'tests'} on ${alone === 1 ? 'its' : 'their'} own`];
   if (out > 0) parts.push(`${out} ${out === 1 ? 'step' : 'steps'} left out`);
@@ -59,7 +63,8 @@ export function planHow(plan: SavedBatch): string {
 }
 /** What a tab of a plan is called: its environment. */
 export const tabName = (t: PlanTab) => t.environment_name || (t.main ? 'As recorded' : 'Deleted environment');
-export const planIsEmpty = (p: SavedBatch) => !p.lines.flat().length && !p.loose.length;
+// A test that was removed is no test: a plan of only those is empty.
+export const planIsEmpty = (p: SavedBatch) => ![...p.tests.flat(), ...p.loose].some(t => !t.gone);
 
 type Bugs = { space: string; typeId: string; picture: boolean };
 // Starts the plan and answers with where its results are, or null (said in a toast) when it could not start.
@@ -70,7 +75,7 @@ export async function startPlan(p: SavedBatch, jiraBugs?: Bugs): Promise<string 
     const made = await runSavedBatch(p.id, jiraBugs);
     if (made.status === 'failed' && made.queued.length === 0) { toast.error(made.failureReason || 'No test of this plan could run.'); return null; }
     return `/batches/${made.batchId}`;
-  } catch (err: any) { toast.error(err.summary || err.message || 'The plan could not be started'); return null; }
+  } catch (err: any) { toastError(err, 'The plan could not be started', undefined, err.summary); return null; }
 }
 
 /** Starting a plan from a button. With Jira connected, the one thing asked at that moment is whether
@@ -180,6 +185,7 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
   const [making, setMaking] = useState(false);
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const { viewOnly } = useAuth();
   const starter = usePlanStarter();
   const load = () => { setLoadError(''); return listSavedBatches().then(d => { setPlans(d.savedBatches); return d.savedBatches; }).catch((err: any) => { setLoadError(err?.message || 'The batch plans could not be read'); return null; }); };
   useEffect(() => { load(); }, []);
@@ -204,11 +210,11 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
           <h2 className="text-sm font-semibold text-ink">Batch plans</h2>
           <p className="text-sm text-muted mt-1">A batch plan says which tests run together and how: the environment, the screen size and the browsers. Make it once, then run it here, on a schedule or from your pipeline. Open a plan to change how it runs.</p>
         </div>
-        {!making && !!plans?.length && <Button size="sm" onClick={() => setMaking(true)} data-testid="saved-batch-new"><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>}
+        {!making && !!plans?.length && <Button size="sm" disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setMaking(true)} data-testid="saved-batch-new"><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>}
       </div>
 
       {loadError && <Callout tone="danger" className="mx-4 mb-4">{loadError} <button type="button" className="underline" onClick={() => load()}>Try again</button></Callout>}
-      {making && plans && <NewPlan key={askedTag} plans={plans} askedTag={askedTag} onCancel={() => setMaking(false)} onMade={(p) => navigate(planPath(p.id))} />}
+      {making && !viewOnly && plans && <NewPlan key={askedTag} plans={plans} askedTag={askedTag} onCancel={() => setMaking(false)} onMade={(p) => navigate(planPath(p.id))} />}
 
       {plans && plans.length > 0 && (
         <ul className="border-t border-line divide-y divide-line">
@@ -225,9 +231,9 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
                 <p className="text-xs text-muted mt-0.5" data-testid="saved-batch-line">{planSummary(p)} · {planHow(p)}</p>
                 {p.tabs.length > 1 && <p className="text-xs text-muted mt-0.5" data-testid="saved-batch-tabs">Also has its own copy for {p.tabs.filter(t => !t.main).map((t, i) => <span key={t.id}>{i > 0 && ', '}<Link to={planPath(t.id)} className="underline">{tabName(t)}</Link></span>)}</p>}
               </div>
-              <Button size="sm" onClick={() => starter.run(p)} disabled={starter.starting !== null || planIsEmpty(p)} title={planIsEmpty(p) ? 'This plan has no test yet' : undefined}><Play className="w-3.5 h-3.5" aria-hidden /> {starter.starting === p.id ? 'Starting…' : p.tabs.length > 1 && p.environment_name ? `Run in ${p.environment_name}` : 'Run'}</Button>
+              <Button size="sm" onClick={() => starter.run(p)} disabled={viewOnly || starter.starting !== null || planIsEmpty(p)} title={viewOnly ? VIEW_ONLY_WHY : planIsEmpty(p) ? 'This plan has no test yet' : undefined}><Play className="w-3.5 h-3.5" aria-hidden /> {starter.starting === p.id ? 'Starting…' : p.tabs.length > 1 && p.environment_name ? `Run in ${p.environment_name}` : 'Run'}</Button>
               <Button size="sm" variant="secondary" onClick={() => navigate(planPath(p.id))}>Open</Button>
-              <IconButton size="sm" tone="danger" label={`Delete the batch plan ${p.name}`} onClick={() => remove(p)}><Trash2 /></IconButton>
+              {!viewOnly && <IconButton size="sm" tone="danger" label={`Delete the batch plan ${p.name}`} onClick={() => remove(p)}><Trash2 /></IconButton>}
             </li>
           ))}
         </ul>
@@ -236,7 +242,7 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
         <div className="border-t border-line" data-testid="run-plans-empty">
           <EmptyState className="py-8" icon={<ListOrdered />} title="No batch plan yet"
             hint="To run several tests together, make a batch plan: choose the tests (a whole project, a tag, a story, or tests you pick), then press Run."
-            action={<Button size="sm" onClick={() => setMaking(true)}><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>} />
+            action={<Button size="sm" disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setMaking(true)}><Plus className="w-3.5 h-3.5" aria-hidden /> New batch plan</Button>} />
         </div>
       )}
       {starter.dialog}

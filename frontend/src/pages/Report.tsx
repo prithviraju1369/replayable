@@ -59,8 +59,10 @@ export function ReportPage() {
     { name: 'Turned off', value: steps.length ? counts.turnedOff ?? 0 : 0 },
   ].filter(d => d.value > 0);
   // Stopped before its first step: the verdict is all there is to say; the figures would call the test empty.
-  const nothingToCount = !!run?.stopped_at && !steps.length;
-  const verdict = run && (steps.length || run.stopped_at) ? runVerdict({ status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks, knownFault: run.known_fault ?? null, stopped: run.stopped_at ? { by: run.stopped_by_name ?? null } : null }) : null;
+  // The same for a run that has not finished a step yet: zero checks would read as a test without any.
+  const unfinished = run?.status === 'queued' || run?.status === 'running';
+  const nothingToCount = (!!run?.stopped_at || unfinished) && !steps.length;
+  const verdict = run && (steps.length || run.stopped_at || run.status === 'queued' || run.status === 'running') ? runVerdict({ waitingFor: run.waiting_for_computer ?? null, status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks, knownFault: run.known_fault ?? null, stopped: run.stopped_at ? { by: run.stopped_by_name ?? null } : null }) : null;
   const facts: [string, string | null][] = run ? [
     ['Environment', run.environment_name || 'None (the addresses as recorded)'],
     ['Browser', browserOfRun(run.grid)],
@@ -75,7 +77,7 @@ export function ReportPage() {
       <h2 className="text-xl font-semibold text-ink mb-2">{run?.session_title ? `Report: ${run.session_title}` : 'Test report'}</h2>
       {verdict && (
         <p className="mb-2 text-sm" data-testid="report-verdict">
-          <span className={verdict.tone === 'danger' ? 'font-semibold text-danger-fg' : verdict.tone === 'warning' ? 'font-semibold text-warning-fg' : 'font-semibold text-success-fg'}>{verdict.title}</span>
+          <span className={verdict.tone === 'danger' ? 'font-semibold text-danger-fg' : verdict.tone === 'warning' ? 'font-semibold text-warning-fg' : verdict.tone === 'info' ? 'font-semibold text-info-fg' : 'font-semibold text-success-fg'}>{verdict.title}</span>
           {/* The line under the run page's headline ("16 of 20 steps failed after it: they ran on the wrong page."), then what to do. */}
           {verdict.note && <span className="text-ink" data-testid="report-verdict-note"> · {verdict.note}</span>}
           {verdict.reason && <span className="text-ink"> · {verdict.reason}</span>}

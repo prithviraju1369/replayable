@@ -101,7 +101,7 @@ publicAuthRouter.post('/handoff/:code/claim', async (req, res) => {
 
 // The link from the confirmation message.
 publicAuthRouter.post('/verify-email', async (req, res) => {
-  try { const u = await accountEmail.verifyEmail(req.body?.token); res.json({ ok: true, email: u.email }); }
+  try { const u = await accountEmail.verifyEmail(req.body?.token); res.json({ ok: true, email: u.email, ...(u.already ? { already: true } : {}) }); }
   catch (err) { fail(res, err); }
 });
 

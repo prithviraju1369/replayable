@@ -169,3 +169,9 @@ test('a sum is added up as a person adds it: what binary arithmetic leaves behin
   // A site that adds 0.1 and 0.2 its own way shows this for 0.3.
   assert.equal(judgeCompare(total('0.30000000000000004'), [null, { texts: ['$0.10', '$0.20'] }]).passed, true);
 });
+
+test('a typed value may be a sum: it is worked out, never read up to its first number', async () => {
+  const { readingOf } = await import('./compareCheck.js');
+  const n = (value) => { const r = readingOf({ kind: 'value', value }, null, 'number'); return r.ok ? r.n : null; };
+  assert.deepEqual(['1,234.50 + 100', '5 + 1', '7', '$12.00', '3 items', '4 +', '5 + x'].map(n), [1334.5, 6, 7, 12, 3, null, null]);
+});

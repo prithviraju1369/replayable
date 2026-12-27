@@ -829,7 +829,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
         </table></div>
         <pre class="spec">curl -X PUT http://localhost:5001/api/sessions/{sessionId}/links \
   -H &quot;Authorization: Bearer $REPLAYABLE_KEY&quot; \
-  -H &quot;Content-Type: application/json&quot; -d '{}'</pre>
+  -H &quot;Content-Type: application/json&quot; -d '{&quot;testCase&quot;:&quot;WEB-T3&quot;,&quot;stories&quot;:[&quot;WEB-12&quot;]}'</pre>
         <details><summary>Example answer</summary><pre class="spec">{
   &quot;ok&quot;: true,
   &quot;links&quot;: {

@@ -71,7 +71,10 @@ export interface Verdict {
 export declare function stepSeconds(ms: number | null | undefined): string;
 /** What a run used in place of the recorded items: how many steps, and which. */
 export declare function otherItems(results: { status?: string; locator_log?: unknown }[] | null | undefined): { steps: number; names: string[] };
+export declare const COMPUTER_WAIT_TITLE: string;
+export declare function computerWaitWords(why: string, many?: boolean): string;
 export declare function runVerdict(o: {
+  waitingFor?: string | null;
     status: string;
     results: RunResult[];
     expectedSteps: number | null;

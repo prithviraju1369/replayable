@@ -100,5 +100,18 @@ export async function attachEgressGuard(context, { log = console, runId = '' } =
     log.warn?.(`[run ${runId}] blocked request to ${url.slice(0, 120)}: ${verdict.reason}`);
     return route.abort('blockedbyclient').catch(() => {});
   });
+  // A redirect is followed by the browser itself and never comes to a route. A page (or a frame) that was
+  // sent on to such an address is closed, so nothing of it is seen, stored or handed on; the run then
+  // fails at that step. Only navigations: what a script fetches across origins it cannot read anyway.
+  context.on?.('request', async (request) => {
+    if (!request.redirectedFrom?.() || !request.isNavigationRequest?.()) return;
+    const url = request.url();
+    const verdict = await checkDestination(url, { cache }).catch(() => ({ blocked: false }));
+    if (!verdict.blocked) return;
+    log.warn?.(`[run ${runId}] closed a page that was redirected to ${url.slice(0, 120)}: ${verdict.reason}`);
+    let page = null;
+    try { page = request.frame().page(); } catch { /* the page is not there yet, or gone */ }
+    await page?.close().catch(() => {});
+  });
 }
 export const EGRESS_BLOCK_HINT = 'Hosted runs cannot reach private, local or internal addresses. Run this test on your own machine (desktop app or CLI worker) to test sites on your network.';

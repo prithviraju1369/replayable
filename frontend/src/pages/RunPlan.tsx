@@ -25,6 +25,7 @@ import { DateTime } from '../ui/format';
 import { useProjectTests } from '../components/RunTestEditor';
 import { stepSentence } from '../lib/stepWords.js';
 import type { Environment } from '../types';
+import { toastError } from '../lib/planToast';
 
 const BLOCK = new Set(['block-start', 'block-end', 'condition']);
 type Choice = 'once' | 'each';
@@ -74,11 +75,13 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   const { projects } = useApp();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const [projectId, setProjectId] = useState(projects[0]?.id || '');
+  const [projectId, setProjectId] = useState('');
   // The plan's tests are found by what it is for (a tag, a story, a project, a sprint), or picked by hand.
   const found = follows(plan);
   const theTests = planTests(plan);
-  const projectTests = useProjectTests(found ? null : projectId, null);
+  // The projects may arrive after this page does (opened by its address): the first one until another is chosen.
+  const chosenProject = projectId || projects[0]?.id || '';
+  const projectTests = useProjectTests(found ? null : chosenProject, null);
   const [name, setName] = useState(plan.name);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -230,8 +233,8 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   const mainTab = plan.tabs.find(t => t.main)!;
   const tabbed = plan.tabs.length > 1;
   const here = plan.environment_name || (plan.parent_id ? null : 'as recorded');
-  // A tab whose environment was deleted cannot run until another one is chosen for it.
-  const noEnvironment = !!plan.parent_id && !plan.environment_id;
+  // A tab or plan whose environment was deleted cannot run until another one is chosen for it.
+  const noEnvironment = !plan.environment_id && (!!plan.parent_id || !!plan.environment_gone);
   async function removePlan() {
     const copies = plan.tabs.filter(t => !t.main).map(tabName);
     if (!(await confirm({ title: `Delete the batch plan “${plan.name}”?`, message: `${copies.length ? `The whole plan goes, with its ${copies.length === 1 ? 'tab' : 'tabs'} for ${copies.join(', ')}. ` : ''}Its tests stay. Results of earlier runs stay under Past batches.`, confirmLabel: 'Delete', danger: true }))) return;
@@ -250,7 +253,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   };
   const projectChoice = !found && projects.length > 1 ? (
     <Field label="Show tests of the project" className="mb-2">
-      <Picker value={projectId} onChange={setProjectId} label="Show tests of the project" className="sm:!max-w-sm" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
+      <Picker value={chosenProject} onChange={setProjectId} label="Show tests of the project" className="sm:!max-w-sm" items={projects.map(p => ({ value: p.id, label: p.name }))} searchPlaceholder="Find a project" recentKey="project" />
     </Field>
   ) : null;
   const nothingToTick = found ? `All of ${theTests} are in this plan already.` : 'This project has no other test. Record one first.';
@@ -279,7 +282,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setName(plan.name); setRenaming(false); } }}
             onBlur={() => { setRenaming(false); if (name.trim() && name !== plan.name) save({ name: name.trim() }); else setName(plan.name); }} />
         ) : (
-          <span className="inline-flex items-center gap-1.5">{plan.name}<IconButton size="sm" label="Rename the batch plan" onClick={() => setRenaming(true)}><Pencil /></IconButton></span>
+          <span className="whitespace-normal break-words">{plan.name} <IconButton size="sm" label="Rename the batch plan" className="align-middle" onClick={() => setRenaming(true)}><Pencil /></IconButton></span>
         )}
         meta={<span data-testid="run-plan-for">Batch plan for {theTests}{found ? '. Tests that match later join by themselves.' : ''}</span>}
         actions={<>
@@ -290,6 +293,9 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
       <div data-testid="run-plan-view">
         <EnvironmentTabs plan={plan} environments={environments} />
         {error && <Callout tone="danger" className="mb-4">{error}</Callout>}
+        {!plan.parent_id && !plan.environment_id && plan.environment_gone && (
+          <Callout tone="warning" className="mb-4">The environment “{plan.environment_gone}” this plan ran in was deleted, so the plan does not start. Choose another one under “How it runs”, or “As recorded”.</Callout>
+        )}
 
         <p className="mb-5 px-4 py-3 rounded-md bg-raised text-sm text-ink" data-testid="run-plan-how">
           {starts === 0 ? 'This plan has no test yet.' : <>
@@ -446,7 +452,8 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
             <span className="block text-xs text-subtle mt-1">This tab is for {plan.environment_name}. For another environment, add a tab at the top.</span>
           </div>
         ) : <Field label="Environment" hint="The website address the tests open, such as Staging.">
-          <Select value={plan.environment_id || ''} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm" aria-label="Environment">
+          <Select value={plan.environment_id || (!plan.parent_id && plan.environment_gone ? 'gone' : '')} onChange={e => save({ environmentId: e.target.value || null })} className="w-full text-sm" aria-label="Environment">
+            {!plan.parent_id && !plan.environment_id && plan.environment_gone && <option value="gone" disabled>{plan.environment_gone} (deleted)</option>}
             {!plan.parent_id ? <option value="">As recorded (each test where it was recorded)</option> : !plan.environment_id && <option value="" disabled>Choose an environment…</option>}
             {environments.map(env => {
               const taken = plan.tabs.some(t => t.id !== plan.id && t.environment_id === env.id);
@@ -916,7 +923,7 @@ function EnvironmentTabs({ plan, environments }: { plan: SavedBatch; environment
       const made = (await addPlanEnvironment(plan.id, environmentId)).savedBatch;
       toast.success(`Added ${made.environment_name}. It starts with the data and helper choices of ${tabName(now)}; change them here.`);
       navigate(planPath(made.id));
-    } catch (err: any) { toast.error(err.summary || err.message || 'The tab could not be added'); }
+    } catch (err: any) { toastError(err, 'The tab could not be added', undefined, err.summary); }
     finally { setBusy(false); }
   }
   async function remove() {

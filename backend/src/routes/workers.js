@@ -109,7 +109,8 @@ router.post('/register', requireWorkerCredential, async (req, res) => {
     const worker = await jobs.registerWorker({
       orgId: hosted ? null : req.orgId,
       apiKeyId: req.auth.keyId || null,
-      kind: hosted ? 'hosted' : (kind || 'local'),
+      // Only our own cloud is "hosted": a workspace's computer cannot call itself that.
+      kind: hosted ? 'hosted' : (!kind || kind === 'hosted' ? 'local' : kind),
       name: name || hostname || 'worker',
       hostname, version, capabilities: capabilities || {},
       workerId: workerId || null,

@@ -89,6 +89,7 @@ import { countsAsPassed } from '../lib/passRate';
 import { usePageTitle, useDialog, Select, Input, Button, IconButton, Badge, TONE, cx, Callout, EmptyState, shownRunStatus, runLabel, NOTHING_CHECKED_WHY } from '../ui';
 import { DateTime } from '../ui/format';
 import { StepIcon, RunHistory, Menu, MenuItem, MenuCheck, MenuLabel, MenuDivider } from '../ui/TestsKit';
+import { toastError } from '../lib/planToast';
 
 function VarHighlight({ text }: { text: string }) {
   if (!text || !text.includes('{{')) return <span>{text || '-'}</span>;
@@ -1195,6 +1196,14 @@ export function SessionDetail() {
     }
   }, [session, searchParams]);
 
+  // "Run test" on a list opens /tests/<id>?run=1 when nothing can take the run: the run window says why.
+  const [runAsked, setRunAsked] = useState(false);
+  useEffect(() => {
+    if (runAsked || !session || !searchParams.get('run')) return;
+    setRunAsked(true);
+    setShowRunConfig(true);
+  }, [session, searchParams, runAsked]);
+
   // "Change this step" on a run's page opens /sessions/<id>?step=<action id>: that step, opened.
   const stepParam = searchParams.get('step');
   const [stepShown, setStepShown] = useState<string | null>(null);
@@ -1290,7 +1299,7 @@ export function SessionDetail() {
       navigate(data.matrixId && data.runs?.length !== 1 ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
     } catch (err: any) {
       toast.dismiss(pending);
-      toast.error(err.message || 'Could not start the run', { duration: 8000 });
+      toastError(err, 'Could not start the run', { duration: 8000 });
     }
   }
 
@@ -1896,7 +1905,7 @@ export function SessionDetail() {
             <span className="text-sm">
               <span className="font-medium text-ink">{latestRun.outdated ? `Changed since its last run, which ${latestRun.status === 'failed' ? 'failed' : shownRunStatus(latestRun) === 'warned' ? (latestRun.known_fault ? 'passed with a known issue' : latestRun.no_checks ? 'checked nothing' : 'passed with warnings') : 'passed'}` : latestRun.status === 'failed' ? 'Last run failed' : shownRunStatus(latestRun) === 'warned' ? `Last run: ${runLabel(latestRun).toLowerCase()}` : latestRun.status === 'completed' ? 'Last run passed' : latestRun.status === 'running' ? 'Running now' : 'Queued'}</span>
               {/* One sentence with the runs before it ("Last run failed, 2 of the last 4 runs passed"): the two stood apart as two sentences (review 2026-12-07). */}
-              {(latestRun.status === 'completed' || latestRun.status === 'failed') && finishedRuns.length > 0 && <span className="text-muted tabular-nums" data-testid="runs-passed" title="Of the last runs of this test that finished, at most 10. A run that passed with a known issue counts as passed.">{amongRuns(passedRuns, finishedRuns.length)}</span>}
+              {(latestRun.status === 'completed' || latestRun.status === 'failed') && finishedRuns.length > 0 && <span className="text-muted tabular-nums" data-testid="runs-passed" title="Of the last runs of this test that finished, at most 10. A run that passed with a known issue counts as passed.">{amongRuns(passedRuns, finishedRuns.length, sessionRuns.length)}</span>}
               {latestRun.status === 'completed' && !latestRun.outdated && otherItems(lastResults).steps > 0 && <span className="text-muted" data-testid="last-run-other"> · {otherItems(lastResults).steps === 1 ? '1 step used' : `${otherItems(lastResults).steps} steps used`} another item</span>}
               <span className="text-muted"> · <DateTime value={latestRun.started_at || latestRun.completed_at} /></span>
               {/* Why it failed, in one clause: a run can fail while every check passed (a known issue that no longer happens). */}

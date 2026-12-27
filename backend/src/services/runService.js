@@ -683,7 +683,7 @@ export const CHECK_COUNTS_SQL = `COUNT(rr.id) FILTER (WHERE ${IS_CHECK})::intege
 
 export async function getRunsBySession(sessionId) {
   const result = await query(
-    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
+    `SELECT r.id, r.label, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
             s.meta->'stories' AS stories,
             COUNT(rr.id)::integer as result_count,
             COUNT(CASE WHEN rr.status = 'passed' THEN 1 END)::integer as passed_count,
@@ -704,7 +704,7 @@ export async function getRunsBySession(sessionId) {
 
 export async function getRunsByProject(projectId) {
   const result = await query(
-    `SELECT r.id, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.batch_id, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
+    `SELECT r.id, r.label, r.session_id, r.status, r.triggered_by, r.started_at, r.completed_at, r.batch_id, r.device_profile, r.viewport, r.execution, r.grid, r.matrix_id, r.expected_steps, r.failure_reason, r.stopped_at, r.retried,
             s.title as session_title, s.meta->'stories' AS stories,
             COUNT(rr.id)::integer as result_count,
             COUNT(CASE WHEN rr.status = 'passed' THEN 1 END)::integer as passed_count,

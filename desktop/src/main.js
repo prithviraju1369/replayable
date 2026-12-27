@@ -28,7 +28,7 @@ import { Scheduler } from './scheduler.js';
 import { ensureBrowsers, browsersPath, runCli, useRelay, relayEnv } from './browsers.js';
 import { createNetRelay, chooseApiBase } from './netRelay.js';
 import { EngineInstalls } from './engineInstalls.js';
-import { sessionState, sessionMessage, decideFiring, shouldNotify, quitWarning } from './scheduleGuard.js';
+import { sessionState, sessionMessage, decideFiring, couldNotReach, shouldNotify, quitWarning } from './scheduleGuard.js';
 import { PlatformApi } from './platformApi.js';
 import { deriveDashboardUrl, applySession, rememberWorkerKey, signedOut, serverFor, onServer } from './account.js';
 
@@ -46,6 +46,7 @@ let dashboardState = { state: 'idle', error: null };   // idle | loading | ready
 let workerKeyError = null;                             // why this machine has no worker key (e.g. member role)
 let workerError = null;                                // why the last start failed (shown on the Workers page)
 let preparing = false;                                 // first-run browser download in progress
+let pausedMeanwhile = false;   // Pause or sign-out while the first browser download ran
 // Firefox and WebKit on this computer (engineInstalls.js): what is installed, downloads in progress.
 const engines = new EngineInstalls({ run: runCli, onChange: () => broadcast() });
 // The sign-in hand-off in progress, if any: { code, secret, state: waiting|failed, error, connectUrl, timer }.
@@ -225,7 +226,9 @@ async function watchSession() {
 
 // One firing of an on-device schedule. Every outcome is recorded on the schedule
 // (`lastOutcome`, shown through status().schedules) and skipped firings say why.
-async function fireSchedule(sessionId, schedule) {
+// `lastTry`: false while there is time for another try (scheduler.js); then a computer that is not ready
+// yet says nothing, and the schedule stays due.
+async function fireSchedule(sessionId, schedule, { lastTry = true } = {}) {
   await renewSessionIfDue();
   const session = currentSession();
   const workerState = preparing ? 'starting' : (worker?.state || 'stopped');
@@ -235,6 +238,7 @@ async function fireSchedule(sessionId, schedule) {
     try { previousRunStatus = schedule.kind === 'saved-batch' ? await api.batchStatus(schedule.lastRunId) : await api.runStatus(schedule.lastRunId); } catch { previousRunStatus = null; }
   }
   const decision = decideFiring({ session, workerState, previousRunStatus });
+  if (decision.again && !lastTry) return { again: true };
   const at = new Date().toISOString();
   let outcome;
   if (!decision.fire) {
@@ -252,6 +256,7 @@ async function fireSchedule(sessionId, schedule) {
       outcome = { state: 'queued', reason: null, message: 'Scheduled run queued', runId: schedule.lastRunId, at };
       }
     } catch (err) {
+      if (!lastTry && couldNotReach(err)) return { again: true };
       outcome = { state: 'failed', reason: 'error', message: `Scheduled run failed: ${err.message}`, runId: null, at };
     }
   }
@@ -444,10 +449,12 @@ async function startWorker() {
     try {
       await ensureBrowsers({
         log: (m) => worker.appendLog(m),
-        onInstall: () => { preparing = true; workerError = null; settings.browsersReady = false; broadcast(); },
+        onInstall: () => { preparing = true; pausedMeanwhile = false; workerError = null; settings.browsersReady = false; broadcast(); },
       });
     } finally { preparing = false; }
     if (!settings.browsersReady) { settings.browsersReady = true; saveSettings(settings); }
+    // Paused or signed out while the browser was being downloaded: it stays that way.
+    if (pausedMeanwhile) { pausedMeanwhile = false; broadcast(); return { ok: true }; }
     // The engine reaches the platform through the app's own network path (netRelay.js: the
     // system's proxy and certificates, which Node's own networking has neither of). Without
     // the relay it connects by itself, as it always did.
@@ -515,6 +522,7 @@ async function startAgent(cfg) {
 }
 
 async function stopWorker() {
+  if (preparing) pausedMeanwhile = true;
   await worker?.stop();
   broadcast();
   return { ok: true };
@@ -524,6 +532,7 @@ async function stopWorker() {
 // organization's key), the dashboard, and the stored token.
 async function logout() {
   if (!settings.token) return { ok: true };
+  if (preparing) pausedMeanwhile = true;
   await worker?.stop();
   settings = signedOut(settings); saveSettings(settings);
   api = new PlatformApi(settings.apiUrl, null);

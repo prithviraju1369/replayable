@@ -107,6 +107,14 @@ const wrongMessage = (wrong) => wrong.slice(0, 5).map(w => `Step ${w.step} has a
 //   made                  what the run page may say of the values the run made up for itself
 //                         (lib/generatedValues.js madeForReader; null when it made none): kept on
 //                         the run (runs.made) by whoever creates it
+// A run's steps are one flat list: another test's steps stand in place of the step that names it, and a
+// repeated block's steps come once per round. A message names the steps as the test's own page numbers them.
+async function ownNumbers(actions, sessionId) {
+  const { rows } = await deps.query('SELECT id, sequence FROM actions WHERE session_id = $1', [sessionId]);
+  const own = new Map(rows.filter(r => r.id).map(r => [String(r.id), Number(r.sequence)]));
+  const at = new Map((actions || []).map(a => [Number(a.sequence), own.get(String(a.id)) ?? (Number(a.from_test?.at) || Number(a.sequence))]));
+  return (n) => at.get(Number(n)) ?? n;
+}
 // `browserTimezone`: for a run in the person's own browser, the time zone that browser says it is in
 // (the recorder sends it with the request). The days the run makes up ({{TODAY}}) are that zone's.
 // A run that is prepared here is sent out (or refused): it takes the next number of each counter it
@@ -127,10 +135,14 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const forSteps = stepVariables(variables);
   // What a step that is turned off says is not looked at: the run leaves it out.
   const live = stepsThatRun(rewritten.actions);
-  const wrong = await wronglyWritten(live, forSteps, sessionId);
-  if (wrong.length) throw Object.assign(unresolved(wrongMessage(wrong)), { variables: wrong.map(w => ({ name: w.name, steps: [w.step] })) });
-  const missing = unresolvedVariables(rewritten.actions, forSteps);
-  if (missing.length) {
+  const found = await wronglyWritten(live, forSteps, sessionId);
+  if (found.length) {
+    const numbers = await ownNumbers(rewritten.actions, sessionId), wrong = found.map(w => ({ ...w, step: numbers(w.step) }));
+    throw Object.assign(unresolved(wrongMessage(wrong)), { variables: wrong.map(w => ({ name: w.name, steps: [w.step] })) });
+  }
+  const unknown = unresolvedVariables(rewritten.actions, forSteps);
+  if (unknown.length) {
+    const numbers = await ownNumbers(rewritten.actions, sessionId), missing = unknown.map(m => ({ ...m, steps: [...new Set(m.steps.map(numbers))] }));
     throw Object.assign(unresolved(unresolvedMessage(missing, { environmentUsed: !!environmentId })), { variables: missing });
   }
   // A step that would open something other than a web page (a file of the computer the run
@@ -138,7 +150,7 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   for (const a of substituteVariables(live, forSteps)) {
     const opened = openedAddress(a);
     const refused = opened ? notOpenable(opened) : null;
-    if (refused) throw Object.assign(new Error(`Step ${a.sequence} cannot be opened. ${refused}.`), { code: 'ADDRESS_NOT_ALLOWED', status: 422 });
+    if (refused) throw Object.assign(new Error(`Step ${(await ownNumbers(rewritten.actions, sessionId))(a.sequence)} cannot be opened. ${refused}.`), { code: 'ADDRESS_NOT_ALLOWED', status: 422 });
   }
   // Only what the run really carries: the values its steps are sent with (scopeVariables, as the
   // job and a run in the person's own browser get them), not a name only the code's own way of

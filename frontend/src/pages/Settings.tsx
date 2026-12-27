@@ -21,6 +21,7 @@ import { NotificationsSection } from '../components/NotificationsSection';
 import { DateTime, formatNumber, formatDay } from '../ui/format';
 import { usePageTitle, Page, Select } from '../ui';
 import { useConfirm } from '../ui/confirm';
+import { toastError } from '../lib/planToast';
 
 const input = 'border border-line-strong rounded px-3 py-1.5 text-sm';
 const btn = 'px-3 py-1.5 rounded text-sm font-medium';
@@ -44,6 +45,12 @@ const SECTIONS: [string, string][] = [
   ['ai', 'Ask Replayable'], ['browserstack', 'BrowserStack'], ['jira', 'Jira'], ['zephyr', 'Zephyr'], ['connected-apps', 'Connected apps'],
   ['sso', 'Single sign-on'], ['audit-log', 'Audit log'], ['new-workspace', 'New workspace'], ['delete-account', 'Delete my account'],
 ];
+// What a person loses by lowering their own role: said before it is done, only they cannot undo it.
+const OWN_ROLE_LOSS: Record<string, string> = {
+  admin: 'You will no longer be able to make or change owners, or set up single sign-on. Only an owner can give this back to you.',
+  member: 'You will no longer be able to manage people, API keys, billing or workspace settings. Only an owner or admin can give this back to you.',
+  viewer: 'You will only be able to look: no recording, changing or running tests, and no managing people, keys or billing. Only an owner or admin can give this back to you.',
+};
 const looksLikeEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s.trim());
 
 // What the last action of a form said, shown under that form (a toast alone is far from
@@ -51,7 +58,7 @@ const looksLikeEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s.trim());
 type Note = { ok: boolean; text: string } | null;
 function FormNote({ note, testId }: { note: Note; testId?: string }) {
   if (!note) return null;
-  return <p role="status" data-testid={testId} className={`text-xs ${note.ok ? 'text-success-fg' : 'text-danger-fg'}`}>{note.text}</p>;
+  return <p role="status" data-testid={testId} className={`text-xs [overflow-wrap:anywhere] ${note.ok ? 'text-success-fg' : 'text-danger-fg'}`}>{note.text}</p>;
 }
 // Why a greyed button cannot be pressed yet, next to it.
 const Why = ({ children }: { children: ReactNode }) => <span className="text-xs text-subtle self-center">{children}</span>;
@@ -93,7 +100,10 @@ export function Settings() {
   const [present, setPresent] = useState<string[]>([]);
   const box = useRef<HTMLDivElement>(null);
 
-  const say = (form: string, ok: boolean, text: string) => { setNotes(n => ({ ...n, [form]: { ok, text } })); (ok ? toast.success : toast.error)(text); };
+  const say = (form: string, ok: boolean, text: string, err?: unknown) => {
+    setNotes(n => ({ ...n, [form]: { ok, text } }));
+    if (ok) toast.success(text); else toastError(err, text, undefined, text);
+  };
   const clear = (form: string) => setNotes(n => ({ ...n, [form]: null }));
 
   async function load() {
@@ -136,7 +146,7 @@ export function Settings() {
   const act = (form: string, fn: () => Promise<unknown>, ok?: string) => async () => {
     setBusy(form); clear(form);
     try { const said = await fn(); const text = typeof said === 'string' ? said : ok; if (text) say(form, true, text); await load(); }
-    catch (e: any) { say(form, false, e.message || 'That did not work'); }
+    catch (e: any) { say(form, false, e.message || 'That did not work', e); }
     finally { setBusy(''); }
   };
 
@@ -161,6 +171,22 @@ export function Settings() {
   }
 
   const emailTyped = inviteEmail.trim();
+
+  async function changeRole(m: Member, next: string) {
+    const done = `${m.email} is now ${roleLabel(next).toLowerCase()}`;
+    if (m.id !== user?.id) { await act('members', () => setMemberRole(m.id, next), done)(); return; }
+    if (!(await confirm({ title: `Change your own role to ${roleLabel(next).toLowerCase()}?`, message: OWN_ROLE_LOSS[next], confirmLabel: 'Change my role', danger: true }))) return;
+    setBusy('members'); clear('members');
+    try {
+      await setMemberRole(m.id, next);
+      // The page learns the new role first. No longer a manager: the effect on `canManage` reloads
+      // what may still be read, so nothing is asked for with rights that are gone.
+      await refresh();
+      if (next === 'owner' || next === 'admin') await load();
+      say('members', true, done);
+    } catch (e: any) { say('members', false, e.message || 'That did not work', e); }
+    finally { setBusy(''); }
+  }
 
   async function saveName() {
     const name = myName.trim();
@@ -197,7 +223,7 @@ export function Settings() {
       <div ref={box} className="space-y-8">
         <div>
           <h1 className="text-xl font-semibold text-ink">Settings</h1>
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted [overflow-wrap:anywhere]">
             Workspace <span className="font-medium">{org?.name}</span> · you are <span className="font-medium">{type === 'user' ? roleLabel(role) : type === 'apikey' ? 'signed in with an API key' : 'signed in with an API key (full access)'}</span>
           </p>
           {present.length > 1 && (
@@ -291,10 +317,10 @@ export function Settings() {
               {members.map(m => (
                 <tr key={m.id} className="border-t">
                   <td className="px-3 py-2 break-all">{m.email}{m.id === user?.id && <span className="text-subtle"> (you)</span>}{inviteOnly && m.access && m.access !== 'approved' && <span className="block text-xs text-warning-fg">{m.access === 'pending' ? 'Waiting for approval by Replayable' : 'No access to Replayable'}</span>}</td>
-                  <td className="hidden sm:table-cell px-3 py-2 text-muted">{m.name || '—'}</td>
+                  <td className="hidden sm:table-cell px-3 py-2 text-muted [overflow-wrap:anywhere]">{m.name || '—'}</td>
                   <td className="px-3 py-2">
                     {canManage && (role === 'owner' || m.role !== 'owner') ? (
-                      <Select className="w-52 max-w-full" aria-label={`Role of ${m.email}`} value={m.role} onChange={e => { const next = e.target.value; act('members', () => setMemberRole(m.id, next), `${m.email} is now ${roleLabel(next).toLowerCase()}`)(); }}>
+                      <Select className="w-52 max-w-full" aria-label={`Role of ${m.email}`} value={m.role} onChange={e => changeRole(m, e.target.value)}>
                         {(role === 'owner' || m.role === 'owner') && <option value="owner">{ROLE_LABEL.owner}</option>}<option value="admin">{ROLE_LABEL.admin}</option><option value="member">{ROLE_LABEL.member}</option><option value="viewer">{ROLE_LABEL.viewer}</option>
                       </Select>
                     ) : roleLabel(m.role)}
@@ -362,7 +388,7 @@ export function Settings() {
               {KEY_KINDS.map(([id, label, what, starts]) => <li key={id}><strong className="text-ink font-medium">{label}</strong>: {what} <span className="text-subtle">Starts with <code className="font-mono">{starts}</code></span></li>)}
             </ul>
             <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (keyName.trim()) act('key', async () => { const r = await createApiKey(keyName.trim(), keyKind); setLastToken(r.token); setKeyName(''); return `Key "${r.key.name}" created. Copy it below.`; })(); }}>
-              <input className={`${input} flex-1 min-w-[14rem]`} placeholder="Key name, for example Office laptop" aria-label="Key name" value={keyName} onChange={e => { setKeyName(e.target.value); clear('key'); }} />
+              <input className={`${input} flex-1 min-w-[14rem]`} placeholder="Key name, for example Office laptop" aria-label="Key name" maxLength={120} value={keyName} onChange={e => { setKeyName(e.target.value); clear('key'); }} />
               <Select className="w-80 max-w-full" aria-label="What the key is for" value={keyKind} onChange={e => setKeyKind(e.target.value)}>{KEY_KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select>
               <button type="submit" className={primary} disabled={!keyName.trim() || busy === 'key'}>Create key</button>
               {!keyName.trim() && <Why>Type a name for the key first.</Why>}
@@ -380,7 +406,7 @@ export function Settings() {
               <tbody>
                 {keys.map(k => (
                   <tr key={k.id} className={`border-t ${k.revoked_at ? 'text-subtle' : ''}`}>
-                    <td className="px-3 py-2">{k.name}</td>
+                    <td className="px-3 py-2 [overflow-wrap:anywhere]">{k.name}</td>
                     <td className="px-3 py-2">{keyKindLabel(k.kind)}</td>
                     <td className="hidden sm:table-cell px-3 py-2 font-mono text-xs">{k.prefix}…</td>
                     <td className="px-3 py-2 text-xs">{k.revoked_at ? 'Revoked' : k.last_used_at ? <DateTime value={k.last_used_at} /> : 'Never'}</td>
@@ -424,12 +450,12 @@ export function Settings() {
             <h2 className="font-medium text-ink">New workspace</h2>
             <p className="text-xs text-muted">A separate space with its own projects, tests and members. For example one for each client or company.</p>
             <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (newOrgName.trim()) act('newWorkspace', async () => { const r = await createOrg(newOrgName.trim()); setNewOrgName(''); setMadeOrg({ id: r.org.id, name: r.org.name }); await refresh(); return `Workspace "${r.org.name}" created.`; })(); }}>
-              <input className={`${input} flex-1 min-w-[14rem]`} placeholder="Name of the new workspace" aria-label="Name of the new workspace" value={newOrgName} onChange={e => { setNewOrgName(e.target.value); clear('newWorkspace'); }} />
+              <input className={`${input} flex-1 min-w-[14rem]`} placeholder="Name of the new workspace" aria-label="Name of the new workspace" maxLength={120} value={newOrgName} onChange={e => { setNewOrgName(e.target.value); clear('newWorkspace'); }} />
               <button type="submit" className={subtle} disabled={!newOrgName.trim() || busy === 'newWorkspace'}>Create workspace</button>
               {!newOrgName.trim() && <Why>Type a name for the new workspace first.</Why>}
             </form>
             <FormNote note={notes.newWorkspace || null} testId="new-workspace-note" />
-            {madeOrg && <p className="text-xs text-muted">You are still in {org?.name}. <button type="button" className="text-brand-700 hover:underline font-medium" onClick={() => switchOrg(madeOrg.id).catch((e: any) => say('newWorkspace', false, e.message))}>Switch to {madeOrg.name}</button>, or pick it in the workspace list in the menu at any time.</p>}
+            {madeOrg && <p className="text-xs text-muted [overflow-wrap:anywhere]">You are still in {org?.name}. <button type="button" className="text-brand-700 hover:underline font-medium" onClick={() => switchOrg(madeOrg.id).catch((e: any) => say('newWorkspace', false, e.message))}>Switch to {madeOrg.name}</button>, or pick it in the workspace list in the menu at any time.</p>}
           </section>
         )}
 
@@ -446,7 +472,7 @@ export function Settings() {
             ) : (
               <>
                 <p className="text-sm text-muted">You ask, and the people who run this server delete the account by hand: nothing is deleted the moment you press the button. What will be removed:</p>
-                <ul className="text-sm text-muted list-disc pl-5 space-y-0.5">
+                <ul className="text-sm text-muted list-disc pl-5 space-y-0.5 [overflow-wrap:anywhere]">
                   <li>Your account: your name, your email address and your sign-in.</li>
                   <li>{onlyOwner ? <>The workspace <span className="text-ink">{org?.name}</span>, because you are its only owner, with its tests, runs and screenshots.</> : <>A workspace only when you are its only owner, with its tests, runs and screenshots. {org?.name ? <><span className="text-ink">{org.name}</span> stays for the others in it.</> : null}</>}</li>
                 </ul>

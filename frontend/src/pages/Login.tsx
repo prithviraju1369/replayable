@@ -1,7 +1,7 @@
 import { BrandMark, BRAND_NAME } from '../ui/Brand';
 import { useEffect, useState } from 'react';
 import { fetchAuthConfig, login, register, storeSession } from '../lib/auth';
-import { setAuthToken } from '../lib/api';
+import { setAuthToken, apiFetch, SESSION_ENDED_KEY } from '../lib/api';
 import { desktop, useDesktopStatus } from '../lib/desktop';
 import { startSso } from '../lib/sso';
 import { Chrome, ExternalLink } from 'lucide-react';
@@ -10,6 +10,8 @@ import { recorderBrowserSupported } from '../lib/useRecorderStatus';
 import { usePublicPageHead } from '../ui';
 
 type Mode = 'signin' | 'signup' | 'apikey' | 'sso';
+const KEY_REFUSED = 'That key does not work. Check that you copied all of it, or that it was not revoked.';
+
 // Help that works signed out (the Support page itself needs a sign-in).
 
 /** The mode a page opens the sign-in in: /signup and ?mode=signup open "Create account". */
@@ -31,6 +33,9 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Said once after a session ended by itself (lib/api.ts leaves the note); read here, taken away after.
+  const [ended] = useState(() => { try { return sessionStorage.getItem(SESSION_ENDED_KEY) === '1'; } catch { return false; } });
+  useEffect(() => { try { sessionStorage.removeItem(SESSION_ENDED_KEY); } catch { /* ignore */ } }, []);
   // Set when a password sign-in was refused because the organization takes single sign-on only.
   const [ssoOrg, setSsoOrg] = useState<string | null>(null);
   // Inside the desktop app single sign-on hands off to the system browser (the /connect
@@ -62,7 +67,12 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
         return;
       } else if (mode === 'apikey') {
         if (!apiKey.trim()) throw new Error('Paste an API key');
-        setAuthToken(apiKey.trim());
+        // Asked before it is kept: a refused key must say so here, not reload into an empty form.
+        const key = apiKey.trim();
+        if (!/^[\x21-\x7e]+$/.test(key)) throw new Error(KEY_REFUSED);
+        await apiFetch('/auth/me', { auth: false, headers: { Authorization: `Bearer ${key}` } })
+          .catch((e: any) => { throw e.status === 401 || e.status === 403 ? new Error(KEY_REFUSED) : e; });
+        setAuthToken(key);
       } else if (mode === 'signin') {
         storeSession(await login({ email, password }));
       } else {
@@ -93,6 +103,8 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
           </p>
         </div>}
 
+        {ended && !error && <div role="status" data-testid="session-ended" className="text-sm text-ink bg-warning-bg border border-warning-border rounded px-3 py-2">You were signed out because your session ended. Sign in again.</div>}
+
         {mode !== 'sso' && <div className="grid grid-cols-2 p-0.5 bg-raised border border-line rounded-lg text-xs" role="tablist">
           {(['signin', 'signup'] as Mode[]).map(m => (
             <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setError(''); }}
@@ -110,13 +122,13 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
           ) : (
             <>
               {mode === 'signup' && (
-                <input placeholder="Your name" value={name} onChange={e => setName(e.target.value)} className={input} />
+                <input placeholder="Your name" maxLength={120} value={name} onChange={e => setName(e.target.value)} className={input} />
               )}
               <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} className={input} required autoFocus />
               <input type="password" placeholder={mode === 'signup' ? 'Password (8+ characters)' : 'Password'} value={password}
                 onChange={e => setPassword(e.target.value)} className={input} required minLength={mode === 'signup' ? 8 : undefined} />
               {mode === 'signup' && (
-                <input placeholder="Workspace name, such as your company (optional)" title="A workspace holds your projects, your tests and the people you invite." value={orgName} onChange={e => setOrgName(e.target.value)} className={input} />
+                <input placeholder="Workspace name, such as your company (optional)" title="A workspace holds your projects, your tests and the people you invite." maxLength={120} value={orgName} onChange={e => setOrgName(e.target.value)} className={input} />
               )}
               {mode === 'signin' && (
                 <div className="text-right -mt-1"><a href="/forgot-password" className="text-xs text-muted hover:text-ink">Forgot your password?</a></div>

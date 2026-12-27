@@ -3,7 +3,7 @@
 // Leases that expire (worker died) are requeued until max_attempts, then failed.
 import { query, withTransaction } from '../db/connection.js';
 import { hostedCapParams, hostedCapSql } from '../lib/capabilities.js';
-import { OWN_COMPUTER_GRACE_SECONDS, CLOUD_GRACE_SECONDS, FROM_COMPUTER_GRACE_SECONDS, fromComputerOf, fromHoldSeconds } from '../lib/runRoute.js';
+import { OWN_COMPUTER_GRACE_SECONDS, CLOUD_GRACE_SECONDS, FROM_COMPUTER_GRACE_SECONDS, fromComputerOf, fromHoldSeconds, mayTake, testScope } from '../lib/runRoute.js';
 import { hashToken, looksLikeApiKey } from '../lib/tokens.js';
 import { uploadsScreenshots } from '../lib/evidence.js';
 import * as runBatchService from './runBatchService.js';
@@ -69,11 +69,18 @@ export async function markWorkerDraining(workerId) {
 // A worker that stops for good removes its row, so runners that come and go (auto-scaling)
 // do not pile up as "offline" workers. Refused while it still holds a job: deleting the row
 // would clear jobs.worker_id and the job could no longer be completed or handed back.
+// What was held for this computer alone (a group begun on it, a pipeline's own batch) is skipped with
+// the reason: without it the test would be anybody's, and run somewhere its site may not be.
 export async function deregisterWorker(workerId) {
+  const { rows: held } = await query(`SELECT j.run_id, r.group_key FROM jobs j JOIN runs r ON r.id = j.run_id WHERE j.pinned_worker_id = $1 AND j.status IN ('queued','waiting')`, [workerId]);
   const { rows } = await query(
     `DELETE FROM workers w WHERE w.id = $1
        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.worker_id = w.id AND j.status IN ('leased','running'))
      RETURNING id`, [workerId]);
+  if (rows.length && held.length) {
+    const order = await import('./runOrderService.js');
+    for (const h of held) await order.skipRun(h.run_id, h.group_key ? order.COMPUTER_GONE : order.PIPELINE_GONE).catch(err => console.error('[jobs] held run:', err.message));
+  }
   return rows.length > 0;
 }
 
@@ -156,6 +163,23 @@ export async function listComputers(orgId) {
     engines: Array.isArray(w.capabilities?.engines) ? w.capabilities.engines : ['chromium'],
     installsEngines: w.capabilities?.installsEngines === true,
   }));
+}
+
+// Of these runs: what one of them waits for when nothing can take it until somebody opens the app on a
+// computer (the run is only a computer's and none that may take it is online). null = nothing of the kind:
+// a computer or the cloud takes them, or they are not waiting. → null | 'localhost' | 'private-address' | 'computer'
+export async function waitingForComputer(orgId, runIds) {
+  if (!orgId || !runIds.length) return null;
+  const { rows: jobs } = await query(
+    `SELECT requested_by, own_only, payload->'actions' AS actions FROM jobs
+      WHERE org_id = $1 AND run_id = ANY($2::uuid[]) AND status = 'queued' AND kind_required = 'local' AND pinned_worker_id IS NULL
+        AND (from_hold_until IS NULL OR from_hold_until <= NOW())`, [orgId, runIds]);
+  if (!jobs.length) return null;
+  const computers = await listComputers(orgId);
+  const scopes = jobs.filter(j => !computers.some(c => c.online && mayTake(c, { requestedBy: j.requested_by, ownOnly: j.own_only })))
+    .map(j => testScope(Array.isArray(j.actions) ? j.actions : []));
+  if (!scopes.length) return null;
+  return scopes.includes('loopback') ? 'localhost' : scopes.includes('private') ? 'private-address' : 'computer';
 }
 
 // Built-in engines beyond Chromium on the organization's own computers. A worker reports
@@ -680,7 +704,24 @@ export async function reapExpiredLeases() {
   await skipGroupsOfGoneComputers().catch(err => console.error('[jobs] groups of gone computers:', err.message));
   const expired2 = await expireStaleQueuedJobs().catch(err => { console.error('[jobs] queued-job expiry failed:', err.message); return 0; });
   await pruneHostedWorkers().catch(err => console.error('[jobs] hosted worker pruning failed:', err.message));
+  await endRunsNeverSentOut().catch(err => console.error('[jobs] runs never sent out:', err.message));
+  await import('./removedRunsService.js').then(m => m.cleanRemovedRuns()).catch(err => console.error('[jobs] files of removed runs:', err.message));
   return { requeued, failed, expired: expired2 };
+}
+
+// The runs of a batch are made first and sent out a few at a time (runBatchService.js). When the server is
+// restarted in between, the rest has no job and would stay "queued", and its batch "running", for ever.
+export const NEVER_SENT_OUT_MINUTES = 30;
+export async function endRunsNeverSentOut({ minutes = NEVER_SENT_OUT_MINUTES } = {}) {
+  const { rows } = await query(
+    `SELECT r.id FROM runs r JOIN run_batches b ON b.id = r.batch_id
+      WHERE r.status = 'queued' AND COALESCE(r.execution, '') <> 'browser' AND b.created_at < NOW() - make_interval(mins => $1::int)
+        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.run_id = r.id)
+        -- nothing of the batch was sent out lately either: a long batch still being sent out is left alone
+        AND NOT EXISTS (SELECT 1 FROM jobs j JOIN runs o ON o.id = j.run_id WHERE o.batch_id = b.id AND j.created_at > NOW() - make_interval(mins => $1::int))
+      ORDER BY r.group_key, r.group_pos LIMIT 500`, [minutes]);
+  for (const r of rows) await failRunIfUnfinished(r.id, 'Replayable was restarted while this batch was being started, so this test was never sent out. Run it again.');
+  return rows.length;
 }
 
 // A group's next test waits for the computer that ran the group so far. When that computer has not been

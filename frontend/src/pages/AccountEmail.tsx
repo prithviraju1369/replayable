@@ -92,17 +92,18 @@ export function ResetPassword() {
 export function VerifyEmail() {
   const [state, setState] = useState<'working' | 'done' | 'failed'>('working');
   const [message, setMessage] = useState('');
+  const [already, setAlready] = useState(false);
   const sent = useRef(false); // the link works once: never post it twice (React runs effects twice in development)
   useEffect(() => {
     if (sent.current) return; sent.current = true;
     const token = tokenFromUrl();
     if (!token) { setState('failed'); setMessage('This link is missing its code. Open the link from the message again.'); return; }
-    verifyEmail(token).then(r => { setState('done'); setMessage(r.email); }).catch((err: any) => { setState('failed'); setMessage(err.message || 'Something went wrong'); });
+    verifyEmail(token).then(r => { setState('done'); setAlready(!!r.already); setMessage(r.email); }).catch((err: any) => { setState('failed'); setMessage(err.message || 'Something went wrong'); });
   }, []);
   return (
     <Card title="Confirm your email">
       {state === 'working' && <p className="text-sm text-muted">Confirming…</p>}
-      {state === 'done' && (<><div className={okBox}>{message} is confirmed.</div><a href="/" className={`${primary} block text-center`}>Continue to {BRAND_NAME}</a></>)}
+      {state === 'done' && (<><div className={okBox}>{message} is {already ? 'already ' : ''}confirmed.</div><a href="/" className={`${primary} block text-center`}>Continue to {BRAND_NAME}</a></>)}
       {state === 'failed' && (<><div className={errorBox}>{message}</div><a href="/" className="block text-center text-sm text-brand-700 hover:underline">Sign in to send a new link</a></>)}
     </Card>
   );

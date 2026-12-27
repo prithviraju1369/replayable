@@ -19,6 +19,12 @@ export const STALE_ATTEMPT = 'STALE_ATTEMPT';
 // engine, instead of a step silently going missing.
 const REPORT_TRIES = 4;
 const REPORT_BACKOFF_MS = 500;
+// Nobody answers (no connection, the platform restarting): asked again for this long, a little less
+// than a job's lease lasts (120 s). Longer than a release of the platform takes; after it the job is
+// another computer's anyway.
+export const AWAY_FOR_MS = 75_000;
+const AWAY_BACKOFF_MAX_MS = 8000;
+const isAway = (err) => err.status === undefined || [429, 502, 503, 504].includes(err.status);
 
 function isTransient(err) {
   return err.code !== STALE_ATTEMPT && (err.status === undefined || err.status === 429 || err.status >= 500);
@@ -35,7 +41,7 @@ export function unreachable(err, base) {
 
 // Errors carry `status` (HTTP, undefined for a network failure) and `code` (the backend's
 // machine-readable code, e.g. STALE_ATTEMPT when this job attempt no longer holds the lease).
-export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPORT_BACKOFF_MS, tries = REPORT_TRIES, sleepImpl = sleep } = {}) {
+export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPORT_BACKOFF_MS, tries = REPORT_TRIES, sleepImpl = sleep, awayForMs = AWAY_FOR_MS } = {}) {
   const base = apiUrl.replace(/\/$/, '');
   async function call(method, path, body, extraHeaders = {}) {
     const res = await fetchImpl(`${base}/api${path}`, {
@@ -51,11 +57,15 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
     return data;
   }
   async function callWithRetry(method, path, body, extraHeaders) {
+    const since = Date.now(); let waited = 0;
     for (let attempt = 1; ; attempt++) {
       try { return await call(method, path, body, extraHeaders); }
       catch (err) {
-        if (attempt >= tries || !isTransient(err)) throw err;
-        await sleepImpl(retryBaseMs * 2 ** (attempt - 1));
+        if (!isTransient(err)) throw Object.assign(err, { triedBefore: attempt > 1 });
+        if (isAway(err) ? Math.max(waited, Date.now() - since) >= awayForMs : attempt >= tries) throw err;
+        const wait = Math.min(retryBaseMs * 2 ** (attempt - 1), AWAY_BACKOFF_MAX_MS);
+        waited += wait;
+        await sleepImpl(wait);
       }
     }
   }
@@ -70,9 +80,12 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
     // `runId` leases that run's job only (the one-shot CLI); without it, the oldest eligible job.
     // `pinnedOnly`: only a job held for this worker (`qa-runner run-batch --here`).
     lease: (workerId, { runId = null, pinnedOnly = false } = {}) => call('POST', `/workers/${workerId}/lease`, runId || pinnedOnly ? { ...(runId ? { runId } : {}), ...(pinnedOnly ? { pinnedOnly: true } : {}) } : undefined),
-    start: (jobId) => call('POST', `/workers/jobs/${jobId}/start`, undefined, fence),
+    start: (jobId) => callWithRetry('POST', `/workers/jobs/${jobId}/start`, undefined, fence),
     heartbeatJob: (jobId) => call('POST', `/workers/jobs/${jobId}/heartbeat`, undefined, fence),
-    complete: (jobId, status, error) => call('POST', `/workers/jobs/${jobId}/complete`, { status, error }, fence),
+    // Told a second time because the first answer got lost, the platform says the job is not ours any
+    // more: it is over, which is what was asked.
+    complete: (jobId, status, error) => callWithRetry('POST', `/workers/jobs/${jobId}/complete`, { status, error }, fence)
+      .catch((err) => { if (err.code === STALE_ATTEMPT && err.triedBefore) return null; throw err; }),
     // Hands a job in flight back to the queue (this worker is being stopped): another
     // worker takes it as a new attempt, and this attempt's fence stops matching.
     release: (jobId, reason) => call('POST', `/workers/jobs/${jobId}/release`, { reason }, fence),

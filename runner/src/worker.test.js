@@ -234,3 +234,23 @@ test('not reached: the reason is said, and a pipeline gives up after its time in
   assert.ok(n > 1);
   assert.match(said[0], /could not reach/);
 });
+
+test('nobody answers for a while: start, results and the end are asked again for over a minute, then given up', async () => {
+  let waited = 0, away = 40_000; const paths = [];
+  const opts = { sleepImpl: async (ms) => { waited += ms; } };
+  const fetchImpl = async (url) => { paths.push(new URL(url).pathname); if (waited < away) throw new TypeError('fetch failed'); return { status: 200, ok: true, json: async () => ({ ok: true }) }; };
+  const api = createApi('http://x', 'tok', fetchImpl, opts).forJob({ id: 'j', attempts: 1 });
+  for (const call of [() => api.start('j'), () => api.stepResult('r', { sequence: 1 }), () => api.runStatus('r', 'completed'), () => api.complete('j', 'completed', null)]) { waited = 0; await call(); assert.ok(waited >= away); }
+  away = Infinity; waited = 0;
+  await assert.rejects(api.complete('j', 'completed', null), /fetch failed/);
+  assert.ok(waited >= 75_000 && waited < 90_000, `gives up before the lease has long ended: ${waited}`);
+});
+
+test('the end told twice because the answer got lost is an end, not a lost job; told once and refused stays refused', async () => {
+  let n = 0;
+  const stale = { status: 409, ok: false, json: async () => ({ ok: false, code: 'STALE_ATTEMPT', error: 'gone' }) };
+  const lost = createApi('http://x', 'tok', async () => { if (!n++) throw new TypeError('fetch failed'); return stale; }, noSleep).forJob({ id: 'j', attempts: 1 });
+  assert.equal(await lost.complete('j', 'completed', null), null);
+  const refused = createApi('http://x', 'tok', async () => stale, noSleep).forJob({ id: 'j', attempts: 1 });
+  await assert.rejects(refused.complete('j', 'completed', null), { code: 'STALE_ATTEMPT' });
+});

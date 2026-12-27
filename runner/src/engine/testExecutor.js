@@ -759,7 +759,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
       const stepAfter = () => { const n = live[live.indexOf(actions[stepIndex]) + 1]; return n && Object.keys(remembered).length ? substituteVariables([n], remembered)[0] : n; };
       const after = timeWatch ? null : live[live.indexOf(actions[stepIndex]) + 1];
       if (after && countsTime(after)) timeWatch = watchShown(() => page, Object.keys(remembered).length ? substituteVariables([after], remembered)[0] : after);
-      if (action.action_type !== 'dialog') dialogs.arm(dialogLookahead(live, live.indexOf(actions[stepIndex])), { fail: watch.questions });
+      if (action.action_type !== 'dialog') dialogs.arm(dialogLookahead(Object.keys(remembered).length ? live.map(a => (a.action_type === 'dialog' ? substituteVariables([a], remembered)[0] : a)) : live, live.indexOf(actions[stepIndex])), { fail: watch.questions });
 
       if (sessionEnded) {
         // The browser is gone: every remaining step would only time out against nothing.

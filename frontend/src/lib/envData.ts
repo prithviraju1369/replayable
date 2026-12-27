@@ -92,7 +92,7 @@ export const environmentUsage = (envId: string) => apiFetch<{ usage: EnvUsage }>
 
 // ── Datasets ────────────────────────────────────────────────────────────────────────────
 export interface DatasetColumn { name: string; secret: boolean }
-export interface DatasetInfo { id: string; name: string; created_at: string; columns: DatasetColumn[]; row_count: number; test_count: number; run_count: number }
+export interface DatasetInfo { id: string; name: string; created_at: string; columns: DatasetColumn[]; row_count: number; test_count: number; run_count: number; plan_names?: string[] }
 export interface DatasetRowData {
   id: string;
   identifier: string;
@@ -100,6 +100,9 @@ export interface DatasetRowData {
   secret_set: string[];             // secret columns that hold a value (never the value)
   test_count: number;
   run_count: number;
+  plan_names?: string[];
+  /** tests that run with every row of the dataset, this one included */
+  every_row_count?: number;
   created_at: string;
 }
 
@@ -112,7 +115,7 @@ export const addDatasetRowValues = (datasetId: string, identifier: string, value
 export const updateDatasetRow = (datasetId: string, rowId: string, change: { identifier?: string; values?: Record<string, string | null> }) =>
   apiFetch<{ row: DatasetRowData }>(`/datasets/${datasetId}/rows/${rowId}`, { method: 'PATCH', body: JSON.stringify(change) });
 export const importDatasetCsv = (datasetId: string, csv: string, hasHeader?: boolean) =>
-  apiFetch<{ rows: DatasetRowData[]; columns: DatasetColumn[]; skipped: number; addedColumns: DatasetColumn[]; imported: number }>(`/datasets/${datasetId}/rows/import`, { method: 'POST', body: JSON.stringify({ csv, ...(typeof hasHeader === 'boolean' ? { hasHeader } : {}) }) });
+  apiFetch<{ rows: DatasetRowData[]; columns: DatasetColumn[]; skipped: number; repeated?: number; addedColumns: DatasetColumn[]; imported: number }>(`/datasets/${datasetId}/rows/import`, { method: 'POST', body: JSON.stringify({ csv, ...(typeof hasHeader === 'boolean' ? { hasHeader } : {}) }) });
 
 // Run ONE test once per row: one run per row, shown together on the matrix page.
 // `matrixId` with one row runs that row's column of an existing comparison again (no datasetId needed).
@@ -122,12 +125,4 @@ export const runDataset = (sessionId: string, body: { datasetId?: string; matrix
 // "No environment" said on purpose: the test's default environment is not used either.
 export const NO_ENVIRONMENT = 'none';
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-// What deleting something made from a dataset leaves behind, for the confirmation text.
-export function madeFromSentence(tests: number, runs: number): string | null {
-  const parts = [];
-  if (tests > 0) parts.push(plural(tests, 'test was', 'tests were') + ' copied from it');
-  if (runs > 0) parts.push(plural(runs, 'run', 'runs') + ' used it');
-  if (parts.length === 0) return null;
-  return `${parts.join(' and ')}. They stay, but lose their values from here: the copied tests will need their variables from an environment.`;
-}
+export { browserSettingProblem, deleteDataSentence } from './envWords';

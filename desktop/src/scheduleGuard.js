@@ -48,6 +48,10 @@ export function decideFiring({ session, workerState, previousRunStatus = null })
   if (session.state === 'none' || session.state === 'expired') {
     return { fire: false, reason: 'sign-in-again', message: sessionMessage(session) };
   }
+  // Not paused by anyone: it is starting, or starting again after it stopped by itself. Tried again soon.
+  if (workerState === 'starting' || workerState === 'crashed') {
+    return { fire: false, again: true, reason: 'worker-starting', message: 'Skipped: this computer was not ready to run tests.' };
+  }
   if (workerState !== 'running') {
     return { fire: false, reason: 'worker-stopped', message: 'Skipped: test runs on this computer are paused.' };
   }
@@ -55,6 +59,12 @@ export function decideFiring({ session, workerState, previousRunStatus = null })
     return { fire: false, reason: 'previous-run-active', message: `Skipped: the previous scheduled run is still ${previousRunStatus}.` };
   }
   return { fire: true, reason: null, message: null };
+}
+
+// Nobody answered (no network yet, the platform restarting), so nothing was started: worth another try.
+// An answer that says no (a plan, a deleted test) is final.
+export function couldNotReach(err) {
+  return err?.status === undefined || [502, 503, 504].includes(err.status);
 }
 
 // A schedule that keeps being skipped for the same reason says so once, not every interval.

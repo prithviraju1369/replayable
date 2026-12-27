@@ -17,6 +17,12 @@ const MANAGE = requireRole('owner', 'admin');
 
 const router = Router();
 
+// An id that is no id names nothing here: "not found", not a database error.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const needsUuid = (what) => (req, res, next, value) => (UUID.test(value) ? next() : res.status(404).json({ ok: false, error: `${what} not found` }));
+router.param('userId', needsUuid('Member'));
+router.param('id', needsUuid('Item'));
+
 // The caller's organizations and the one in use
 router.get('/', async (req, res) => {
   try {

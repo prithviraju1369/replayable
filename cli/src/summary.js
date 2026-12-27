@@ -62,7 +62,10 @@ export function runsToTake(made) {
 export async function leaseRun(api, workerId, runId, { timeoutMs = 60_000, pollMs = 1000, sleep = (ms) => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
   const deadline = now() + timeoutMs;
   while (now() < deadline) {
-    const leased = await api.lease(workerId, { runId });
+    let leased = null;
+    // Nobody answers for a moment (the platform restarting): asked again until the time is up.
+    try { leased = await api.lease(workerId, { runId }); }
+    catch (err) { if (err.status !== undefined && err.status < 500 && err.status !== 429) throw err; }
     if (leased?.job) {
       if (leased.job.run_id === runId) return leased.job;
       // Only a backend from before run-scoped leases does this. The job is somebody

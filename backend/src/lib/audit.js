@@ -73,6 +73,16 @@ export const ACTIONS = {
   'settings.browserstack_saved': { group: 'Settings', label: 'BrowserStack account saved', fields: {}, say: () => 'Saved the BrowserStack account' },
   'settings.browserstack_removed': { group: 'Settings', label: 'BrowserStack account removed', fields: {}, say: () => 'Removed the BrowserStack account' },
 
+  // Single sign-on (routes/sso.js). The issuer and the domain, never the client secret.
+  'sso.provider_saved': { group: 'Single sign-on', label: 'Identity provider saved', fields: { issuer: 's', secretReplaced: 'b' },
+    say: (e) => `Saved the identity provider${e.details.issuer ? ` ${e.details.issuer}` : ''} for single sign-on${e.details.secretReplaced ? ', with a new client secret' : ''}` },
+  'sso.provider_removed': { group: 'Single sign-on', label: 'Identity provider removed', fields: { issuer: 's' }, say: (e) => `Removed the identity provider${e.details.issuer ? ` ${e.details.issuer}` : ''}: single sign-on is off` },
+  'sso.required_on': { group: 'Single sign-on', label: 'Single sign-on required', fields: {}, say: () => 'Made single sign-on required for this workspace' },
+  'sso.required_off': { group: 'Single sign-on', label: 'Single sign-on no longer required', fields: {}, say: () => 'Stopped requiring single sign-on for this workspace' },
+  'sso.domain_added': { group: 'Single sign-on', label: 'Email domain added', fields: {}, say: (e) => `Added the email domain ${e.target?.name || ''} for single sign-on`.replace('  ', ' ') },
+  'sso.domain_verified': { group: 'Single sign-on', label: 'Email domain verified', fields: {}, say: (e) => `Verified the email domain ${e.target?.name || ''}`.trim() },
+  'sso.domain_removed': { group: 'Single sign-on', label: 'Email domain removed', fields: {}, say: (e) => `Removed the email domain ${e.target?.name || ''}`.trim() },
+
   'saved_batch.created': { group: 'Projects and tests', label: 'Saved batch created', fields: {}, say: (e) => `Saved the batch ${named(e, '')}`.trim() },
   'saved_batch.changed': { group: 'Projects and tests', label: 'Saved batch changed', fields: {}, say: (e) => `Changed the saved batch ${named(e, '')}`.trim() },
   'saved_batch.deleted': { group: 'Projects and tests', label: 'Saved batch deleted', fields: {}, say: (e) => `Deleted the saved batch ${named(e, '')}`.trim() },

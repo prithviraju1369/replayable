@@ -365,6 +365,7 @@ export const OPERATIONS = [
       { name: 'addStories', in: 'body', schema: { type: 'array', items: { type: 'string' } }, description: 'Stories to add to those there are. Not together with `stories`.' },
       { name: 'removeStories', in: 'body', schema: { type: 'array', items: { type: 'string' } }, description: 'Stories to take off. Not together with `stories`.' },
     ],
+    exampleBody: { testCase: 'WEB-T3', stories: ['WEB-12'] },
     example: { ok: true, links: { testCase: 'WEB-T3', stories: ['WEB-12'], bugs: [], suggested: { testCase: null, stories: [] } } },
   },
   {

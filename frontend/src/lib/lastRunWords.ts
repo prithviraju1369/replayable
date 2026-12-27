@@ -21,10 +21,11 @@ export function failedBecause(run: RunLike | null | undefined): string | null {
   return 'it did not run to its end';
 }
 
+/** `all`: every run of the test, also the ones that wait or were stopped: one finished run among those is not "the only run". */
 /** After "Last run passed" / "Last run failed", in the same sentence: ", the only run so far" · ", 2 of the last 4 runs passed" ('' when no run has finished). */
-export function amongRuns(passed: number, finished: number): string {
+export function amongRuns(passed: number, finished: number, all = finished): string {
   if (finished <= 0) return '';
-  if (finished === 1) return ', the only run so far';
+  if (finished === 1) return all > 1 ? '' : ', the only run so far';
   return `, ${passed} of the last ${finished} runs passed`;
 }
 

@@ -42,3 +42,25 @@ test('a skipped firing uses up the interval but does not count as a run', async 
   assert.deepEqual(await s.tick(), ['a']);
   assert.equal(schedule.lastRunAt, new Date(t).toISOString());
 });
+
+test('not ready yet (no network, the engine starting): tried again until it starts, never lost for the day', async () => {
+  let t = Date.parse('2026-12-28T09:00:00');
+  let ready = false; const calls = [];
+  const s = new Scheduler({ trigger: async (id, _s, { lastTry }) => { calls.push(lastTry); return ready ? {} : { again: true }; }, now: () => t, setTimer: () => 1, clearTimer: () => {} });
+  const daily = { id: 'd', sessionId: 'x', everyMinutes: 1440, atTime: '09:00', enabled: true, createdAt: new Date(t - 3 * 86400_000).toISOString(), lastRunAt: new Date(t - 86400_000).toISOString() };
+  s.reload([daily]);
+  assert.deepEqual(await s.tick(), []);
+  t += 30_000; assert.deepEqual(await s.tick(), []);
+  t += 30_000; ready = true;
+  assert.deepEqual(await s.tick(), ['d']);
+  t += 30_000; assert.deepEqual(await s.tick(), [], 'once a day');
+  assert.deepEqual(calls, [false, false, false]);
+});
+
+test('still not ready after a quarter of an hour: told it is the last try, and missed for this time', async () => {
+  let t = Date.parse('2026-12-28T09:00:00'); const calls = [];
+  const s = new Scheduler({ trigger: async (id, _s, { lastTry }) => { calls.push(lastTry); return lastTry ? { skipped: true } : { again: true }; }, now: () => t, setTimer: () => 1, clearTimer: () => {} });
+  s.reload([{ id: 'd', sessionId: 'x', everyMinutes: 60, enabled: true }]);
+  for (let i = 0; i < 40; i++) { await s.tick(); t += 30_000; }
+  assert.equal(calls.length, 31); assert.equal(calls.at(-1), true); assert.equal(calls.filter(Boolean).length, 1);
+});

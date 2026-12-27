@@ -32,7 +32,7 @@ test('a schedule fires when the session is usable, the worker runs and the previ
 });
 
 test('worker not running: skipped with a reason', () => {
-  for (const workerState of ['stopped', 'starting', 'crashed', 'stopping', undefined]) {
+  for (const workerState of ['stopped', 'stopping', undefined]) {
     const d = decideFiring({ session: OK, workerState, previousRunStatus: null });
     assert.equal(d.fire, false);
     assert.equal(d.reason, 'worker-stopped');
@@ -77,4 +77,15 @@ test('quitting warns only when a schedule would stop running', async () => {
   assert.equal(quitWarning([{ id: 'a', sessionId: 's', enabled: false }]), null);
   assert.match(quitWarning([{ id: 'a', sessionId: 's', enabled: true }]), /^Your scheduled test will not run while Replayable is closed/);
   assert.match(quitWarning([{ id: 'a', sessionId: 's', enabled: true }, { id: 'b', sessionId: 't', enabled: true }]), /^Your 2 scheduled tests will not run/);
+});
+
+test('an engine that is starting is not a paused one; only no answer is worth another try', async () => {
+  const { couldNotReach } = await import('./scheduleGuard.js');
+  const ok = { state: 'ok' };
+  for (const workerState of ['starting', 'crashed']) {
+    const d = decideFiring({ session: ok, workerState });
+    assert.deepEqual([d.fire, d.again, d.reason], [false, true, 'worker-starting']); assert.doesNotMatch(d.message, /paused/);
+  }
+  assert.equal(decideFiring({ session: ok, workerState: 'stopped' }).again, undefined);
+  assert.deepEqual([new Error('net::ERR'), { status: 503 }, { status: 402 }, { status: 404 }, { status: 500 }].map(couldNotReach), [true, true, false, false, false]);
 });

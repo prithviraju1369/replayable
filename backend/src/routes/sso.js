@@ -12,6 +12,7 @@ import { Router } from 'express';
 import { requireOrg, requireRole } from '../middleware/auth.js';
 import { signJwt, verifyJwt } from '../lib/tokens.js';
 import * as sso from '../services/ssoService.js';
+import * as audit from '../services/auditService.js';
 
 const one = (v) => (typeof v === 'string' && v.length <= 4000 ? v : null);
 const TEST_TICKET_SECONDS = 120;
@@ -114,32 +115,67 @@ ssoSettingsRouter.get('/', async (req, res) => {
   try { res.json(await view(req.orgId)); } catch (err) { fail(res, err); }
 });
 
+// The audit log gets one line for each thing that really changed (the client secret never goes near it).
+const PROVIDER = { type: 'sso_provider', name: 'Single sign-on' };
+const note = (req, action, extra = {}) => audit.record(req, { action, target: PROVIDER, ...extra });
+const noteDomain = (req, action, d) => audit.record(req, { action, target: { type: 'sso_domain', id: d.id, name: d.domain } });
+
 ssoSettingsRouter.put('/', OWNER, async (req, res) => {
-  try { await sso.saveConfig(req.orgId, req.body || {}); res.json(await view(req.orgId)); } catch (err) { fail(res, err); }
+  try {
+    const before = await sso.summary(req.orgId);
+    await sso.saveConfig(req.orgId, req.body || {});
+    const after = await view(req.orgId);
+    const secretReplaced = !!String(req.body?.clientSecret || '').trim();
+    if (!before.configured || before.issuer !== after.issuer || before.clientId !== after.clientId || secretReplaced) await note(req, 'sso.provider_saved', { details: { issuer: after.issuer, secretReplaced } });
+    if (before.requireSso && !after.requireSso) await note(req, 'sso.required_off');
+    res.json(after);
+  } catch (err) { fail(res, err); }
 });
 
 // Removing things and switching the requirement OFF are always allowed (also after a downgrade).
 ssoSettingsRouter.delete('/', OWNER, async (req, res) => {
-  try { await sso.deleteConfig(req.orgId); res.json(await view(req.orgId)); } catch (err) { fail(res, err); }
+  try {
+    const before = await sso.summary(req.orgId);
+    await sso.deleteConfig(req.orgId);
+    if (before.configured) await note(req, 'sso.provider_removed', { details: { issuer: before.issuer } });
+    res.json(await view(req.orgId));
+  } catch (err) { fail(res, err); }
 });
 
 ssoSettingsRouter.patch('/require', OWNER, async (req, res) => {
-  try { await sso.setRequire(req.orgId, req.body?.require === true); res.json(await view(req.orgId)); } catch (err) { fail(res, err); }
+  try {
+    const before = await sso.summary(req.orgId);
+    await sso.setRequire(req.orgId, req.body?.require === true);
+    const after = await view(req.orgId);
+    if (before.requireSso !== after.requireSso) await note(req, after.requireSso ? 'sso.required_on' : 'sso.required_off');
+    res.json(after);
+  } catch (err) { fail(res, err); }
 });
 
 ssoSettingsRouter.post('/domains', OWNER, async (req, res) => {
-  try { await sso.addDomain(req.orgId, req.body?.domain); res.status(201).json(await view(req.orgId)); } catch (err) { fail(res, err); }
+  try {
+    const had = new Set((await sso.listDomains(req.orgId)).map(d => d.id));
+    for (const d of await sso.addDomain(req.orgId, req.body?.domain)) if (!had.has(d.id)) await noteDomain(req, 'sso.domain_added', d);
+    res.status(201).json(await view(req.orgId));
+  } catch (err) { fail(res, err); }
 });
 
 ssoSettingsRouter.post('/domains/:id/check', OWNER, async (req, res) => {
   try {
+    const before = (await sso.listDomains(req.orgId)).find(d => d.id === req.params.id);
     const r = await sso.checkDomain(req.orgId, req.params.id);
+    if (r.verified && before && !before.verified) await noteDomain(req, 'sso.domain_verified', before);
     res.json({ ...(await view(req.orgId)), check: { verified: r.verified, found: r.found, reason: r.reason || null } });
   } catch (err) { fail(res, err); }
 });
 
 ssoSettingsRouter.delete('/domains/:id', OWNER, async (req, res) => {
-  try { await sso.removeDomain(req.orgId, req.params.id); res.json(await view(req.orgId)); } catch (err) { fail(res, err); }
+  try {
+    const gone = (await sso.listDomains(req.orgId)).find(d => d.id === req.params.id);
+    await sso.removeDomain(req.orgId, req.params.id);
+    if (gone) await noteDomain(req, 'sso.domain_removed', gone);
+    res.json(await view(req.orgId));
+  } catch (err) { fail(res, err); }
 });
 
 // A full round trip through the provider that signs nobody in and creates nothing; the

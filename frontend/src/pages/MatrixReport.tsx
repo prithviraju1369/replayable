@@ -15,6 +15,7 @@ import { describeStep, stepLabel } from '../lib/stepLabels';
 import { screenshotRef, isDeviceSrc } from '../lib/screenshots';
 import { DeviceScreenshotNote } from '../components/DeviceScreenshotNote';
 import { humanizeStepError } from '../lib/stepErrors';
+import { toastError } from '../lib/planToast';
 
 interface MatrixRun extends Run { grid?: RunGrid | null; session_title?: string; label?: string | null; dataset_row_id?: string | null; queued_at?: string | null }
 interface MatrixStep { id: string | null; sequence: number; action_type: string; value: string | null; url: string | null }
@@ -160,7 +161,7 @@ export function MatrixReport() {
       toast.success(`${col.title} is running again`);
       setRefresh(x => x + 1);
     } catch (e: any) {
-      toast.error(e.message || 'Could not start the run', { duration: 8000 });
+      toastError(e, 'Could not start the run', { duration: 8000 });
     } finally { setRerunning(null); }
   }
 

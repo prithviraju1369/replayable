@@ -149,7 +149,8 @@ export function Home() {
   const stopped = useMemo(() => projects.reduce((n, p) => n + stoppedTests(stats[p.id]?.runs || []).filter(f => runTime(f.run) >= Date.now() - 7 * DAY).length, 0), [projects, stats]);
   const ran = useMemo(() => projects.reduce((n, p) => n + testsThatRan(stats[p.id]?.runs || []), 0), [projects, stats]);
   const recent = useMemo(() => [...allRuns].sort((a, b) => runOrder(b) - runOrder(a)).slice(0, 8), [allRuns]);
-  const running = allRuns.filter(r => r.status === 'running' || r.status === 'queued').length;
+  const running = allRuns.filter(r => r.status === 'running').length;
+  const queuedNow = allRuns.filter(r => r.status === 'queued').length;
 
   const first = (user?.name || '').trim().split(/\s+/)[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -173,6 +174,7 @@ export function Home() {
               : week.length > 0 ? 'Every test that ran this week passed in its last run.' : 'Nothing has run this week yet.'}
             {!pending && stopped > 0 && (failing.length > 0 || unchecked.length > 0) && ` ${stopped} ${stopped === 1 ? 'test was' : 'tests were'} stopped before ${stopped === 1 ? 'it' : 'they'} finished.`}
             {running > 0 && <span className="ml-1 text-info-fg">{running} running now.</span>}
+            {queuedNow > 0 && <span className="ml-1 text-info-fg">{queuedNow} waiting to run.</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -262,6 +264,7 @@ export function Home() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-[13px] font-medium text-ink truncate">{r.session_title || 'Untitled test'}</span>
+                        {r.label && <span className="text-xs text-muted truncate">{r.label}</span>}
                         <span className="hidden sm:inline text-xs text-subtle truncate">{r.project_name}</span>
                       </div>
                       <div className="text-xs text-muted truncate" data-testid="recent-run-verdict">{fixedIssue(r)?.title || runLabel(r)}{passedWithoutChecks(r) && !r.no_checks && <span className="text-warning-fg" title={NO_CHECKS_WHY}> ({NO_CHECKS})</span>} · {triggerLabel(r.triggered_by)}{r.passed_count != null && r.result_count ? ` · ${r.passed_count}/${r.expected_steps ?? r.result_count} steps` : ''}</div>

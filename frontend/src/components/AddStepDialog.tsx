@@ -345,7 +345,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
       }
       case 'navigate': {
         if (!url.trim()) { setError('Type the address of the page'); return null; }
-        return { actionType: 'navigate', url: url.trim() };
+        // Loaded even when the page is open already: someone who adds this step wants the page as new.
+        return { actionType: 'navigate', url: url.trim(), value: 'fresh' };
       }
       case 'click':
       case 'hover': {

@@ -25,6 +25,9 @@ export const getApiKey = getAuthToken;
 export const setApiKey = setAuthToken;
 export const clearApiKey = clearAuthToken;
 
+/** Set when a session ended by itself, so the sign-in page can say why it is there. */
+export const SESSION_ENDED_KEY = 'qa_session_ended';
+
 type FetchOptions = RequestInit & { auth?: boolean };
 
 // A request path with nothing secret or customer-specific in it: no query, ids and the
@@ -46,6 +49,8 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
     },
   });
   if (res.status === 401 && auth) {
+    // Only for a session that was still the stored one: not after "Sign out", not without a token.
+    if (token && getAuthToken() === token) { try { sessionStorage.setItem(SESSION_ENDED_KEY, '1'); } catch { /* ignore */ } }
     clearAuthToken();
     window.location.reload();
     throw new Error('Session expired — please sign in again');
@@ -340,6 +345,8 @@ export interface RunBatchSummary {
   id: string;
   /** The device every test of the batch was asked to run as ('desktop' also when none was named: then each run took its test's recorded size). */
   device_profile?: string | null;
+  /** While it runs: it waits for the app to be opened on a computer (lib/runTrace computerWaitWords). */
+  waiting_for_computer?: string | null;
   tag: string | null;
   story: string | null;
   /** A batch of a Jira sprint or version: which kind, and the keys of its stories (never Jira's names). */
@@ -509,7 +516,7 @@ export interface OwnRow { datasetId: string; rowId: string }
 /** What a batch plan is for: a tag, a story, every test of some projects, a Jira sprint or version, or tests picked by hand. */
 export type PlanSelection = { kind: 'tag'; tag: string } | { kind: 'story'; story: string } | { kind: 'all' } | { kind: 'jira'; of: 'sprint' | 'version'; id: string; name: string | null; stories: string[]; readAt: string | null } | { kind: 'picked' };
 export interface SavedBatch {
-  id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null;
+  id: string; name: string; tag: string | null; environment_id: string | null; environment_name: string | null; /** The deleted environment it ran in: it does not start until another one, or as recorded, is chosen. */ environment_gone?: string | null;
   selection: PlanSelection; project_ids: string[] | null; project_names: string[] | null;
   /** How it runs: the device (null = each test at its recorded size), the browsers, BrowserStack's by their id (null = Chrome), an AI summary of its batches. */
   device: string | null; engines: string[] | null; ai_analysis: boolean;

@@ -9,6 +9,7 @@
 import * as audit from '../services/auditService.js';
 import { Router } from 'express';
 import { query } from '../db/connection.js';
+import { agentLimit } from '../lib/agentLimits.js';
 import { requireRole, requireOrg } from '../middleware/auth.js';
 import * as usageService from '../services/usageService.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
@@ -271,9 +272,12 @@ agentSettingsRouter.patch('/', requireOrg, requireRole('owner', 'admin'), async 
         patch.agent_anthropic_key_checked = check.ok === true;
       } else { patch.agent_anthropic_key_enc = null; patch.agent_anthropic_key_saved_at = null; patch.agent_anthropic_key_checked = null; }
     }
-    if (stepCap !== undefined) patch.agent_step_cap = stepCap ? Math.max(1, Math.min(100, Number(stepCap))) : null;
-    if (monthlyRunCap !== undefined) patch.agent_monthly_run_cap = monthlyRunCap ? Math.max(0, Math.floor(Number(monthlyRunCap))) : null;
-    if (monthlyTokenCap !== undefined) patch.agent_monthly_token_cap = monthlyTokenCap ? Math.max(0, Math.floor(Number(monthlyTokenCap))) : null;
+    for (const [name, column, raw] of [['stepCap', 'agent_step_cap', stepCap], ['monthlyRunCap', 'agent_monthly_run_cap', monthlyRunCap], ['monthlyTokenCap', 'agent_monthly_token_cap', monthlyTokenCap]]) {
+      if (raw === undefined) continue;
+      const { value, error } = agentLimit(name, raw);
+      if (error) return res.status(400).json({ ok: false, code: 'BAD_INPUT', error });
+      patch[column] = value;
+    }
     await query(`UPDATE organizations SET settings = settings || $2::jsonb, updated_at = NOW() WHERE id = $1`, [req.orgId, JSON.stringify(patch)]);
     // The audit log says THAT each thing changed. The key itself never goes near it.
     const ai = { type: 'settings', name: 'AI' };

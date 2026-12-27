@@ -12,7 +12,7 @@
 // { existing }, of a drag { at, moves } (actionHandlers.js).
 //
 // What a cookie or a stored value holds is never said in a result: it may be a sign-in.
-import { compareValue, clipText, opWords, opShould } from './valueCompare.js';
+import { compareValue, clipText, opWords, opShould, emptiedReason } from './valueCompare.js';
 import { parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
 import { isSensitiveField, redactKnownValues, REDACTED_VALUE } from './bodyRedaction.js';
 import { findElement, firstAction } from './selfHealingLocator.js';
@@ -459,6 +459,8 @@ async function assertPageValue(page, spec, deadline, secrets = []) {
   if (!parts) throw new Error(`“${text(spec.name, 80)}” is not the name of a JavaScript value. Write it like digitalData.page.name, dataLayer[0].event or, for any entry of a list, dataLayer[*].event`);
   const op = spec.op || 'exists', any = parts.includes(ANY_ENTRY), about = `“${text(spec.name, 80).trim()}” in the page’s JavaScript`;
   const details = { kind: 'browser', what: 'js', name: spec.name, op, expected: spec.value ?? null };
+  const unsaid = emptiedReason(spec);
+  if (unsaid) throw Object.assign(new Error(`${about} ${opShould(op, spec.value)} (${unsaid})`), { details: { ...details, actual: null, passed: false } });
   // A page that is just loading, or one that cannot be asked, has nothing yet.
   let last = { found: [], lost: 0 };
   const sent = parts.map(p => (p === ANY_ENTRY ? 0 : p));
@@ -485,6 +487,7 @@ export async function assertBrowser(page, action, { context, tabs, networkLog } 
   if (!BROWSER_WHATS.includes(spec.what)) throw new Error('This check does not say what of the browser it is about');
   const op = spec.op || 'exists', deadline = Date.now() + checkWaitOf(action, CHECK_MS);
   if (spec.what === 'js') return assertPageValue(page, spec, deadline, networkLog?.secrets);
+  if (emptiedReason(spec)) throw Object.assign(new Error(`${browserSubject(spec)} cannot be checked: ${emptiedReason(spec)}`), { details: { kind: 'browser', what: spec.what, name: spec.name ?? null, op, passed: false } });
   const read = async () => {
     if (spec.what === 'cookie') { const url = /^https?:/i.test(page.url()) ? page.url() : null; const all = url ? await context.cookies(url) : await context.cookies(); return all.find(c => c.name === spec.name)?.value ?? null; }
     if (spec.what === 'tabs') return String((Array.isArray(tabs) ? tabs : context.pages()).filter(p => !p.isClosed()).length);

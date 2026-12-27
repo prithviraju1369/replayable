@@ -163,9 +163,18 @@ export function csvToRows(text, columns, { hasHeader = undefined } = {}) {
 
 // ── Datasets ────────────────────────────────────────────────────────────────────────────
 
+// What runs with a dataset or a row, for the question asked before deleting it: tests (their Data list,
+// else the default dataset from code, and tests copied from a row) and batch plans (a copy's data or a
+// test's own row, in any environment tab; the plan is named once).
+const planNames = (org, paths, id) => `(SELECT COALESCE(json_agg(DISTINCT m.name), '[]'::json) FROM saved_batches b JOIN saved_batches m ON m.id = COALESCE(b.parent_id, b.id)
+   WHERE b.org_id = ${org} AND (${['b.group_copies', 'b.test_copies', 'b.group_rows'].flatMap(c => paths.map(p => `jsonb_path_exists(${c}, '${p}', jsonb_build_object('id', ${id}::text))`)).join(' OR ')}))`;
+
 const DATASET_COLUMNS = `d.id, d.name, d.created_at, d.columns,
   (SELECT COUNT(*) FROM dataset_rows WHERE dataset_id = d.id)::integer AS row_count,
-  (SELECT COUNT(DISTINCT s.id) FROM sessions s LEFT JOIN dataset_rows r ON r.id = s.dataset_row_id WHERE r.dataset_id = d.id OR s.default_dataset_id = d.id)::integer AS test_count,
+  (SELECT COUNT(*) FROM sessions s WHERE EXISTS (SELECT 1 FROM session_data x WHERE x.session_id = s.id AND x.dataset_id = d.id)
+     OR (NOT s.data_list_set AND s.default_dataset_id = d.id)
+     OR EXISTS (SELECT 1 FROM dataset_rows r WHERE r.id = s.dataset_row_id AND r.dataset_id = d.id))::integer AS test_count,
+  ${planNames('d.org_id', ['$.**.datasetId ? (@ == $id)'], 'd.id')} AS plan_names,
   (SELECT COUNT(*) FROM runs ru JOIN dataset_rows r ON r.id = ru.dataset_row_id WHERE r.dataset_id = d.id)::integer AS run_count`;
 const presentDataset = (d) => (d ? { ...d, columns: columnsOf(d) } : null);
 
@@ -188,7 +197,7 @@ export async function createDataset(name, orgId, columns = undefined) {
      RETURNING id, name, created_at, columns`,
     [name, orgId ?? null, cols ? JSON.stringify(cols) : null]
   );
-  return { ...presentDataset(rows[0]), row_count: 0, test_count: 0, run_count: 0 };
+  return { ...presentDataset(rows[0]), row_count: 0, test_count: 0, run_count: 0, plan_names: [] };
 }
 
 export async function deleteDataset(id) {
@@ -226,7 +235,10 @@ export async function setColumns(datasetId, input) {
 // ── Rows ────────────────────────────────────────────────────────────────────────────────
 
 const ROW_COLUMNS = `dr.id, dr.identifier, dr.username, dr.password_encrypted, dr.extra_data, dr.created_at,
-  (SELECT COUNT(*) FROM sessions WHERE dataset_row_id = dr.id)::integer AS test_count,
+  (SELECT COUNT(*) FROM sessions s WHERE s.dataset_row_id = dr.id
+     OR EXISTS (SELECT 1 FROM session_data x WHERE x.session_id = s.id AND x.row_ids ? dr.id::text))::integer AS test_count,
+  ${planNames('(SELECT org_id FROM datasets WHERE id = dr.dataset_id)', ['$.**.rowId ? (@ == $id)', '$.**.rowIds[*] ? (@ == $id)'], 'dr.id')} AS plan_names,
+  (SELECT COUNT(DISTINCT x.session_id) FROM session_data x WHERE x.dataset_id = dr.dataset_id AND x.row_ids IS NULL)::integer AS every_row_count,
   (SELECT COUNT(*) FROM runs WHERE dataset_row_id = dr.id)::integer AS run_count`;
 
 const isEnc = (v) => v && typeof v === 'object' && typeof v.enc === 'string';
@@ -249,7 +261,7 @@ export function presentRow(row, columns) {
   return {
     id: row.id, identifier: row.identifier, username: row.username ?? null, created_at: row.created_at,
     has_password: !!row.password_encrypted, values, secret_set: secretSet, extra_data: plainExtra,
-    test_count: row.test_count ?? 0, run_count: row.run_count ?? 0,
+    test_count: row.test_count ?? 0, run_count: row.run_count ?? 0, plan_names: row.plan_names ?? [], every_row_count: row.every_row_count ?? 0,
   };
 }
 
@@ -359,9 +371,10 @@ export async function importCsv(datasetId, csv, { hasHeader = undefined } = {}) 
   const parsed = csvToRows(csv, columns, { hasHeader });
   if (parsed.rows.length === 0) throw fail(400, 'NO_ROWS', parsed.skipped ? `No rows to import: ${parsed.skipped} ${parsed.skipped === 1 ? 'row has' : 'rows have'} no identifier.` : 'No rows to import.');
   if (parsed.newColumns.length) columns = await setColumns(datasetId, [...columns, ...parsed.newColumns]);
-  const rows = [];
-  for (const row of parsed.rows) rows.push(await upsertDatasetRow(datasetId, row, columns));
-  return { rows, skipped: parsed.skipped, addedColumns: parsed.newColumns, columns };
+  // A later line with the name of an earlier one changes that row: rows are counted, not lines.
+  const byId = new Map();
+  for (const row of parsed.rows) { const saved = await upsertDatasetRow(datasetId, row, columns); byId.set(saved.id, saved); }
+  return { rows: [...byId.values()], repeated: parsed.rows.length - byId.size, skipped: parsed.skipped, addedColumns: parsed.newColumns, columns };
 }
 
 export async function deleteDatasetRow(rowId, datasetId = null) {

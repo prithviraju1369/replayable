@@ -1,5 +1,7 @@
 import path from 'path';
 import fs from 'fs';
+import { plainErrors, bodyError } from './lib/plainErrors.js';
+import { noteNul, cleanBody } from './lib/withoutNul.js';
 import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
@@ -124,7 +126,9 @@ const strictCors = cors({
 app.use((req, res, next) => (OPEN_TO_ANY_ORIGIN.test(req.path) ? openCors : strictCors)(req, res, next));
 app.use('/.well-known', wellKnownRouter);
 app.use('/api/oauth', publicOauthRouter);        // register / token / revoke: the app has no token yet
-app.use(express.json({ limit: '50mb' }));
+app.use(plainErrors);
+app.use(express.json({ limit: '50mb', verify: noteNul }));
+app.use(cleanBody);
 app.use('/api', serverEvents);                   // journey steps for analytics, recorded after a successful answer
 
 app.get('/health', (req, res) => {
@@ -254,6 +258,8 @@ app.use((err, req, res, next) => {
   if (err.message === 'Not allowed by CORS') {
     return res.status(403).json({ ok: false, error: 'Not allowed by CORS' });
   }
+  const unread = bodyError(err);
+  if (unread) return res.status(unread.status).json({ ok: false, code: unread.code, error: unread.error });
   logger.error('unhandled route error', { reqId: req.id, path: req.originalUrl, error: err.message, stack: err.stack, orgId: req.orgId || null });
   res.status(500).json({ ok: false, error: 'Internal server error', reqId: req.id });
 });

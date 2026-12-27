@@ -89,7 +89,7 @@ export class WorkerProcess {
           this.restarts++;
           this.restartTimer = this.setTimer(() => {
             this.restartTimer = null;
-            this.start({ apiUrl, workerKey, name, kind, evidence, servePort, proxyUrl, headed, installBrowsers, browsersPath, execPath, env }).catch(() => {});
+            this.start({ apiUrl, workerKey, name, kind, evidence, servePort, proxyUrl, headed, installBrowsers, browsersPath, appVersion, execPath, env }).catch(() => {});
           }, 5000 * this.restarts);
         }
       } else {

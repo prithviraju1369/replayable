@@ -15,6 +15,7 @@ test('why the last run failed, in one clause', () => {
 test('the last run and the runs before it are one sentence', () => {
   assert.equal(`Last run failed${amongRuns(2, 4)}`, 'Last run failed, 2 of the last 4 runs passed');
   assert.equal(`Last run passed${amongRuns(1, 1)}`, 'Last run passed, the only run so far');
+  assert.equal(amongRuns(1, 1, 3), '', 'others wait or were stopped');
   assert.equal(amongRuns(0, 0), '');
 });
 

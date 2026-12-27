@@ -8,7 +8,7 @@ import { FileCode2, RotateCw, Sparkles, Square } from 'lucide-react';
 import { Button, Badge, StatusBadge, Callout, usePageTitle, runLabel, runWhy, shownRunStatus } from '../ui';
 import { toast } from 'sonner';
 import { plainStep } from '../lib/stepLabels';
-import { stepOutcome } from '../lib/runTrace';
+import { stepOutcome, computerWaitWords, COMPUTER_WAIT_TITLE } from '../lib/runTrace';
 import { checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../ui/confirm';
@@ -19,6 +19,7 @@ import { runTookMs, runsTookMs } from '../lib/runTime';
 import { gridLabel } from '../components/GridBadge';
 import { batchScreen, runScreen, EACH_AS_RECORDED } from '../lib/screenWords';
 import { DEVICE_LABEL, engineName } from '../lib/browserNames';
+import { toastError } from '../lib/planToast';
 
 /** What became of a failed run in a batch that asked for Jira bugs: its bug, the bug of the same failure, or why none. */
 function BugOf({ mark, stopped, siteUrl }: { mark: string | null | undefined; stopped: boolean; siteUrl?: string }) {
@@ -99,7 +100,7 @@ export function BatchReport() {
       setBatch(null); setRuns([]); setSkipped([]);
       navigate(`/batches/${next.batchId}`);
     } catch (err: any) {
-      toast.error(err.message || 'The runs could not be started', { duration: 8000 });
+      toastError(err, 'The runs could not be started', { duration: 8000 });
     } finally {
       setStarting(false);
     }
@@ -115,7 +116,7 @@ export function BatchReport() {
       setBatch(null); setRuns([]); setSkipped([]);
       navigate(`/batches/${next.batchId}`);
     } catch (err: any) {
-      toast.error(err.message || 'The group could not be started', { duration: 8000 });
+      toastError(err, 'The group could not be started', { duration: 8000 });
     } finally {
       setStarting(false);
     }
@@ -195,7 +196,7 @@ export function BatchReport() {
       {/* One line that says how it went (the usability review of 2026-12-06, B10): how many tests passed and how long
           it took. A batch in which nothing could run is not "Failed": nothing was tested, and the box below says why. */}
       <p className={`text-sm font-medium mb-1 ${statusColor}`} data-testid="batch-headline">
-        {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${new Set(runs.map(r => r.session_id)).size < runs.length ? 'test runs have' : runs.length === 1 ? 'test has' : 'tests have'} finished`
+        {batch.status === 'running' ? `${batch.waiting_for_computer ? 'Waiting' : 'Running'}: ${finishedCount} of ${runs.length} ${new Set(runs.map(r => r.session_id)).size < runs.length ? 'test runs have' : runs.length === 1 ? 'test has' : 'tests have'} finished`
           : nothingRan ? NOTHING_RAN
           : batch.stopped_at ? stoppedBatchLine(batch.stopped_by_name, ended, runs.length, passedCount + emptyCount + faultCount, emptyCount)
           : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length)].filter(Boolean).join(' · ')}
@@ -209,6 +210,8 @@ export function BatchReport() {
             || (batch.status === 'running' ? 'This page follows the batch as it goes.' : emptyCount || batch.stopped_at ? '' : 'Every test passed.')}
       </p>
       {batch.took_ms != null && <p className="text-sm text-muted mb-6" data-testid="batch-took" title="From the start of the first test to the end of the last one. Tests that ran at the same time are not added up.">Time taken: <span className="text-ink tabular-nums">{formatDuration(batch.took_ms)}</span></p>}
+      {/* Said once, here, not on each row: nothing can take the runs that wait until the app is open. */}
+      {batch.status === 'running' && batch.waiting_for_computer && <div className="mb-4" data-testid="batch-waiting-computer"><Callout tone="warning" title={COMPUTER_WAIT_TITLE}><p>{computerWaitWords(batch.waiting_for_computer, true)}</p></Callout></div>}
       {/* A batch that started no run says why (run_batches.failure_reason): no test failed, none could run. */}
       {runs.length === 0 && batch.failure_reason && <div className="mb-6" data-testid="batch-did-not-run"><Callout tone="warning" title="Why nothing ran"><p>{batch.failure_reason}</p></Callout></div>}
       {batch.jira_bugs && (
@@ -393,6 +396,8 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>
                           {r.group_ref?.own && <Badge tone="info" title="This test ran with a dataset row of its own in this group">{r.group_ref.own}</Badge>}
+                          {/* The data row, when the heading does not say it (a test's own Data list). */}
+                          {!ref?.copy && r.label && r.label !== r.group_ref?.own && <span className="text-xs text-muted" data-testid="batch-group-row">{r.label}</span>}
                           <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />
                           {steps.length > 0 && <Badge tone="warning">{steps.length === 1 ? `Step ${steps[0].sequence} left out by the plan` : `Steps ${steps.map(x => x.sequence).join(', ')} left out by the plan`}</Badge>}
                           {helpers.map(h => <Badge key={h.sequence} tone="neutral">“{h.helper}” skipped: it ran in “{h.after}”</Badge>)}

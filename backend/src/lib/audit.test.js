@@ -134,3 +134,10 @@ test('no machine key reads the audit log, and it is not in the published API', (
   assert.equal(viewerMayCall('GET', '/orgs/current/audit-log'), true);
   assert.equal(JSON.stringify(OPERATIONS).includes('audit'), false);
 });
+
+test('single sign-on: every change has a line, and none can keep a secret', () => {
+  assert.deepEqual(ACTION_NAMES.filter(n => n.startsWith('sso.')).sort(), ['sso.domain_added', 'sso.domain_removed', 'sso.domain_verified', 'sso.provider_removed', 'sso.provider_saved', 'sso.required_off', 'sso.required_on']);
+  assert.deepEqual(cleanDetails('sso.provider_saved', { issuer: 'https://id.example.com', secretReplaced: true, clientSecret: 's3cr3t', clientId: 'abc' }), { issuer: 'https://id.example.com', secretReplaced: true });
+  assert.equal(describe({ action: 'sso.provider_saved', details: { issuer: 'https://id.example.com', secretReplaced: true } }), 'Saved the identity provider https://id.example.com for single sign-on, with a new client secret');
+  assert.equal(describe({ action: 'sso.domain_verified', target: { name: 'example.com' } }), 'Verified the email domain example.com');
+});

@@ -263,9 +263,9 @@ const COLS = `b.id, b.org_id, b.parent_id, m.lines AS plan_lines, m.group_names 
   (SELECT array_agg(p.name ORDER BY lower(p.name)) FROM projects p WHERE p.id = ANY(m.project_ids)) AS project_names,
   (SELECT json_agg(json_build_object('id', t.id, 'main', t.parent_id IS NULL, 'environment_id', t.environment_id, 'environment_name', te.name, 'lines', t.lines, 'rows', t.group_rows) ORDER BY t.parent_id IS NOT NULL, t.created_at)
      FROM saved_batches t LEFT JOIN environments te ON te.id = t.environment_id WHERE t.id = m.id OR t.parent_id = m.id) AS tabs,
-  b.environment_id, e.name AS environment_name, b.lines, b.group_names, b.group_helpers, b.group_copies, b.group_rows, b.test_copies, b.left_out, b.created_at, b.updated_at,
-  (SELECT r.id FROM run_batches r WHERE r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id) ORDER BY r.created_at DESC LIMIT 1) AS last_batch_id,
-  (SELECT r.status FROM run_batches r WHERE r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id) ORDER BY r.created_at DESC LIMIT 1) AS last_status`;
+  b.environment_id, e.name AS environment_name, CASE WHEN b.environment_id IS NULL THEN b.environment_gone END AS environment_gone, b.lines, b.group_names, b.group_helpers, b.group_copies, b.group_rows, b.test_copies, b.left_out, b.created_at, b.updated_at,
+  (SELECT r.id FROM run_batches r WHERE NOT r.one_group AND (r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id)) ORDER BY r.created_at DESC LIMIT 1) AS last_batch_id,
+  (SELECT r.status FROM run_batches r WHERE NOT r.one_group AND (r.saved_batch_id = b.id OR r.saved_batch_id IN (SELECT t.id FROM saved_batches t WHERE t.parent_id = b.id)) ORDER BY r.created_at DESC LIMIT 1) AS last_status`;
 const FROM = 'FROM saved_batches b JOIN saved_batches m ON m.id = COALESCE(b.parent_id, b.id) LEFT JOIN environments e ON e.id = b.environment_id';
 
 /** With the tests' names and projects, for the page: lines of { id, title, project, helper }. */
@@ -358,24 +358,37 @@ export async function create(orgId, { name, environmentId, lines, tag, scope, pr
   } catch (err) { throw taken(err); }
 }
 const groupsChanged = () => bad('The groups of this plan were changed in another tab or by somebody else. They are shown as they are now: make your change again.', 'GROUPS_CHANGED', 409);
-export async function update(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds, from, seen }) {
-  let before = await get(orgId, id);
+// Everything is checked first and then written at once, or nothing is. Two people changing one plan at the
+// same moment both keep their change: whoever comes second starts again from what the first one saved.
+const CHANGED = Symbol('changed meanwhile');
+export async function update(orgId, id, change) {
+  for (let tries = 1; ; tries++) {
+    try { return await updateOnce(orgId, id, change); }
+    catch (err) { if (err !== CHANGED) throw err; if (tries >= 8) throw bad('This batch plan is being changed by somebody else right now. Try again in a moment.', 'PLAN_BUSY', 409); }
+  }
+}
+// What a row of the plan is now (its version, which every write of it changes).
+const versions = async (run, ids) => (await run('SELECT id, xmin::text AS v FROM saved_batches WHERE id = ANY($1::uuid[]) ORDER BY id', [ids])).rows.map(r => `${r.id}:${r.v}`).join();
+async function updateOnce(orgId, id, { name, environmentId, lines, groupNames, groupHelpers, groupCopies, groupRows, testCopies, leftOut, device, engines, aiAnalysis, jiraStories, projectIds, from, seen }) {
+  if (!UUID.test(String(id))) return null;
+  const { rows: [own] } = await query('SELECT parent_id FROM saved_batches WHERE id = $1 AND org_id = $2', [id, orgId]);
+  if (!own) return null;
+  const mainId = own.parent_id || id, rowIds = [...new Set([mainId, id])];
+  const version = await versions(query, rowIds);
+  const before = await get(orgId, id);
   if (!before) return null;
   // Data, helper choices and rows are said by place: a page that shows other groups than the plan has now
   // (changed in another tab, or by somebody else) would set them for the wrong group. `seen`: its groups.
   if (seen && Array.isArray(seen.lines) && !sameLayout({ lines: seen.lines, names: cleanGroupNames(seen.groupNames, seen.lines) }, { lines: before.lines, names: before.group_names })) throw groupsChanged();
   // A tab's name, projects and Jira stories are the whole plan's: changed there, for every tab.
-  if (before.parent_id && (name !== undefined || projectIds !== undefined || jiraStories !== undefined)) {
-    await update(orgId, before.parent_id, { name, projectIds, jiraStories });
-    name = projectIds = jiraStories = undefined;
-    before = await get(orgId, id);
-  }
+  const forPlan = {};      // column → value, written to the main plan's row
   // One tab per environment; a tab is always for one (a run as recorded is the main plan's).
   if (environmentId !== undefined && (environmentId || null) !== before.environment_id) {
     if (before.parent_id && !environmentId) throw bad('A tab is for an environment: choose one');
     if (environmentId && before.tabs.some(t => t.id !== id && t.environment_id === environmentId)) throw tabTaken();
   }
   const n = name === undefined ? before.name : cleanName(name);
+  if (name !== undefined) forPlan.name = n;
   const env = environmentId === undefined ? before.environment_id : await cleanEnvironment(orgId, environmentId);
   const l = lines === undefined ? before.lines : await cleanLines(orgId, lines, groupNames === undefined ? before.group_names : groupNames);
   // Names follow their lines: new lines without names given keep the names they had, by position.
@@ -394,28 +407,30 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
   if (projectIds !== undefined && before.selection.kind !== 'picked') {
     const pr = await cleanProjects(orgId, projectIds);
     const sel = before.selection;
-    await selectionFree(orgId, { tag: before.tag, scope: before.tag ? null : sel.kind === 'jira' ? { kind: 'jira', of: sel.of, id: sel.id } : sel, projectIds: pr }, id);
-    await query('UPDATE saved_batches SET project_ids = $3 WHERE id = $1 AND org_id = $2', [id, orgId, pr]);
+    await selectionFree(orgId, { tag: before.tag, scope: before.tag ? null : sel.kind === 'jira' ? { kind: 'jira', of: sel.of, id: sel.id } : sel, projectIds: pr }, mainId);
+    forPlan.project_ids = pr;
   }
   // A Jira sprint's stories, read again as a person (the route reads them): the plan follows the sprint.
   if (Array.isArray(jiraStories) && before.selection.kind === 'jira') {
     const { kind: _k, ...sel } = before.selection;
-    await query('UPDATE saved_batches SET scope = $3 WHERE id = $1 AND org_id = $2', [id, orgId, JSON.stringify({ kind: 'jira', ...sel, stories: jiraStories.map(String).slice(0, 500), readAt: new Date().toISOString() })]);
+    forPlan.scope = JSON.stringify({ kind: 'jira', ...sel, stories: jiraStories.map(String).slice(0, 500), readAt: new Date().toISOString() });
   }
   try {
     await withTransaction(async (client) => {
     // The main plan's row first, whichever tab is changed: two changes at once wait for each other.
-    const { rows: [main] } = await client.query('SELECT lines, group_names FROM saved_batches WHERE id = $1 AND org_id = $2 FOR UPDATE', [before.parent_id || id, orgId]);
+    const { rows: [main] } = await client.query('SELECT lines, group_names FROM saved_batches WHERE id = $1 AND org_id = $2 FOR UPDATE', [mainId, orgId]);
     if (!main) throw bad('This batch plan was deleted', 'NOT_FOUND', 404);
+    if (await versions((t, p) => client.query(t, p), rowIds) !== version) throw CHANGED;
+    for (const [column, value] of Object.entries(forPlan)) await client.query(`UPDATE saved_batches SET ${column} = $3, updated_at = NOW() WHERE id = $1 AND org_id = $2`, [mainId, orgId, value]);
     if (!sameLayout({ lines: main.lines || [], names: cleanGroupNames(main.group_names, main.lines || []) }, { lines: before.lines, names: before.group_names })) throw groupsChanged();
     await client.query('UPDATE saved_batches SET device = $3, engines = $4, ai_analysis = $5 WHERE id = $1 AND org_id = $2', [id, orgId, how.device, how.engines ? JSON.stringify(how.engines) : null, ai]);
-    await client.query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, group_rows = $11, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), JSON.stringify(gr)]);
+    await client.query('UPDATE saved_batches SET name = $3, environment_id = $4, lines = $5, group_names = $6, left_out = $7, group_helpers = $8, group_copies = $9, test_copies = $10, group_rows = $11, environment_gone = CASE WHEN $12 THEN NULL ELSE environment_gone END, updated_at = NOW() WHERE id = $1 AND org_id = $2', [id, orgId, n, env, JSON.stringify(l), JSON.stringify(g), JSON.stringify(lo), JSON.stringify(gh), JSON.stringify(gc), JSON.stringify(tc), JSON.stringify(gr), environmentId !== undefined]);
     // The groups are the plan's: changed in one tab, they change in every tab, and what each has set for
     // them goes along. `from` says where each place stood before (two places of one test look the same).
     const was = { lines: before.lines, names: before.group_names }, now = { lines: l, names: g };
     if (!sameLayout(was, now)) {
       const said = originsOf(from, was.lines, l);
-      const { rows: others } = await client.query('SELECT id, lines, group_names, group_helpers, group_copies, group_rows FROM saved_batches WHERE org_id = $1 AND id <> $2 AND (id = $3 OR parent_id = $3) ORDER BY id FOR UPDATE', [orgId, id, before.parent_id || id]);
+      const { rows: others } = await client.query('SELECT id, lines, group_names, group_helpers, group_copies, group_rows FROM saved_batches WHERE org_id = $1 AND id <> $2 AND (id = $3 OR parent_id = $3) ORDER BY id FOR UPDATE', [orgId, id, mainId]);
       for (const o of others) {
         const own = layoutOf(o), there = sameLayout(own, was) ? own : { ...was, ...carryLayout(own, was) };
         const c = carryLayout(there, now, said);
@@ -423,7 +438,7 @@ export async function update(orgId, id, { name, environmentId, lines, groupNames
       }
     }
     });
-  } catch (err) { throw taken(err); }
+  } catch (err) { throw err === CHANGED ? err : taken(err); }
   return get(orgId, id);
 }
 /** A tab for another environment: the plan's groups, with the data, helper choices, left-out steps and

@@ -35,6 +35,12 @@ export async function sendVerification(user, { cfg = emailConfig() } = {}) {
 }
 
 export async function verifyEmail(token) {
+  // The same link pressed again: whoever holds it has seen the mailbox, so it may be told
+  // that the address is confirmed. A link that was never confirmed with learns nothing.
+  const { rows: [done] } = await query(
+    `SELECT u.id, u.email FROM email_tokens t JOIN users u ON u.id = t.user_id
+      WHERE t.token_hash = $1 AND t.kind = 'verify' AND t.used_at IS NOT NULL AND u.email_verified_at IS NOT NULL`, [hashToken(String(token || ''))]);
+  if (done) return { ...done, already: true };
   return withTransaction(async (client) => {
     const userId = await consume(client, token, 'verify');
     const { rows: [u] } = await client.query(`UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = $1 RETURNING id, email`, [userId]);

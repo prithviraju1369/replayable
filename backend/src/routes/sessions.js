@@ -99,7 +99,7 @@ router.patch('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const before = await sessionService.getSessionById(req.params.id);
-    const deleted = await sessionService.deleteSession(req.params.id);
+    const deleted = await sessionService.deleteSession(req.params.id, { by: req.auth?.userId || null });
     if (!deleted) return res.status(404).json({ ok: false, error: 'Session not found' });
     // Not the draft a cloud AI run throws away with its run-only session: nobody's test.
     // `bulk`: the tests list deletes a selection one request at a time and says so.

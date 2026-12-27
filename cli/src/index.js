@@ -20,7 +20,9 @@ async function apiJson(apiUrl, token, method, p, body) {
 
 async function cmdWorker(options) {
   const { runWorker } = await import('./worker.js');
-  await runWorker({ ...options, name: options.name || os.hostname() });
+  const { stopGently } = await import('./stopGently.js');
+  const { stop, handBack } = stopGently();
+  await runWorker({ ...options, name: options.name || os.hostname(), loop: { signal: stop.signal, handBackSignal: handBack.signal } });
 }
 
 // Offline execution of an exported file (no backend involved): its tests one after another,
@@ -87,7 +89,9 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
   process.env.SCREENSHOTS_DIR = dir;
   if (headed) process.env.HEADLESS = 'false';
   const { executeJob } = await import('@replayable/runner/src/engine/testExecutor.js');
-  const { createApi, startJobHeartbeat, looksFor } = await import('@replayable/runner/src/worker.js');
+  const { createApi, startJobHeartbeat, looksFor, anySignal } = await import('@replayable/runner/src/worker.js');
+  const { stopGently } = await import('./stopGently.js');
+  const { stop } = stopGently({ exitCode: 130 });
   const api = createApi(apiUrl, key);
   // `retries`: this command takes the next try of its own run itself when the test asks
   // for a failed run to be tried again (the platform leaves a one-shot worker without it
@@ -99,12 +103,20 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
   const made = await apiJson(apiUrl, key, 'POST', `/sessions/${sessionId}/run`, { execution: 'local', triggeredBy: 'cli', ...(environmentId && { environmentId }) });
   // One test can be several runs: the helper it starts from first, and one run per row of its data.
   const runs = runsToTake(made);
-  const one = (run) => takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor });
+  const one = (run) => takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor, anySignal, stop });
   if (runs.length === 1) return one(runs[0]);
   let failed = 0;
   for (const [i, run] of runs.entries()) {
     console.log(`${i ? '\n' : ''}${i + 1} of ${runs.length}: ${run.name}`);
     const code = await one(run);
+    if (stop.signal.aborted) {
+      // Nobody is left to run the others here, and no other computer may take them later.
+      for (const other of runs.slice(i + 1)) {
+        const job = (await api.lease(worker.id, { runId: other.id }).catch(() => null))?.job;
+        if (job) await api.forJob(job).complete(job.id, 'failed', STOPPED_HERE).catch(() => {});
+      }
+      return code;
+    }
     if (code) failed++;
     // What starts from the helper cannot run when the helper did not pass: the platform skips it.
     if (code && run.helper) { console.error(`Error: “${run.name}” did not pass, and the test starts from it.`); return code; }
@@ -113,8 +125,12 @@ async function cmdRunSession({ sessionId, apiUrl, key, envName, evidence, headed
   return failed ? EXIT.failed : EXIT.ok;
 }
 
+// Ctrl+C, or the pipeline was cancelled: the run ends as that, with this as its reason. It used to go back
+// to the queue, and the next computer online ran it although nobody was waiting for it any more.
+const STOPPED_HERE = 'it was stopped on the computer it ran on (Ctrl+C, or the pipeline was cancelled)';
+
 // Takes exactly this run and runs it here; its exit code.
-async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor }) {
+async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, summarizeRun, leaseRun, checksNothing, NOTHING_CHECKED, executeJob, startJobHeartbeat, looksFor, anySignal, stop }) {
   console.log(`Run ${run.id} queued for local execution`);
 
   // Lease our own run and nothing else: other runs waiting for a local worker are not ours
@@ -140,12 +156,17 @@ async function takeRun({ run, api, worker, apiUrl, evidence, dir, makeReporter, 
     const hb = startJobHeartbeat(jobApi, job);
     try {
       await jobApi.start(job.id);
-      await executeJob({ ...job.payload, callbackUrl: apiUrl }, { reporter: tee, signal: hb.signal, looks: looksFor(jobApi, job) });
+      await executeJob({ ...job.payload, callbackUrl: apiUrl }, { reporter: tee, signal: anySignal([hb.signal, stop.signal]), looks: looksFor(jobApi, job) });
       if (!retrying) {
         if (hb.isStale()) throw Object.assign(new Error('lease lost'), { code: 'STALE_ATTEMPT' });
         await jobApi.complete(job.id, 'completed', null);
       }
     } catch (err) {
+      if (stop.signal.aborted && !hb.isStale()) {
+        const told = await jobApi.complete(job.id, 'failed', STOPPED_HERE).then(() => true, () => false);
+        console.error(`Stopped before the test ended${told ? '' : ' (the platform could not be told: it notices within a few minutes)'}.`);
+        return 130;
+      }
       if (err.code === 'STALE_ATTEMPT' || hb.isStale()) {
         // Not ours any more: a person stopped the run, or another attempt holds the job now.
         console.error('Run ended by the platform: it was stopped in the dashboard, or this worker lost its lease on it (was the machine asleep or offline?), in which case it is queued again.');
@@ -202,7 +223,8 @@ async function main() {
     const { runBatch, runBatchHere } = await import('./runBatch.js');
     const { timeoutMinutes, ...rest } = options;
     const opts = { ...rest, ...(timeoutMinutes ? { timeoutMs: timeoutMinutes * 60_000 } : {}) };
-    if (opts.here) { process.env.QA_BROWSER_INSTALL_HINT = 'cli'; return runBatchHere(opts); }
+    // Its browsers outlive the signal: the tests in progress are handed back first (runBatchHere).
+    if (opts.here) { process.env.QA_BROWSER_INSTALL_HINT = 'cli'; process.env.RUNNER_GRACEFUL_STOP = '1'; return runBatchHere(opts); }
     return runBatch(opts);
   }
   return EXIT.usage;

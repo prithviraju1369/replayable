@@ -27,7 +27,7 @@
 //   - What is reported: who sent it, its subject, when it arrived, which rules held.
 //     Never its text: that is where the code and the link are.
 import dns from 'node:dns/promises';
-import { compareValue, opWords, opShould, clipText, collapse, execPattern, VALUE_OPS } from './valueCompare.js';
+import { emptiedReason, unmarked, compareValue, opWords, opShould, clipText, collapse, execPattern, VALUE_OPS } from './valueCompare.js';
 import { egressGuardEnabled } from './egressGuard.js';
 import { addressToConnect } from './dbQuery.js';
 
@@ -324,10 +324,11 @@ const PART = { subject: 'its subject', from: 'its sender', body: 'its text' };
 export function emailRuleWords(rule) { return `${PART[rule.kind]} ${opWords(rule.op, rule.value)}`; }
 export function evaluateEmailRule(rule, message) {
   const have = rule.kind === 'subject' ? message.subject : rule.kind === 'from' ? message.from : message.text;
-  const c = compareValue(rule.op, have, rule.value);
+  const unsaid = emptiedReason(rule);
+  const c = unsaid ? { passed: false, note: unsaid } : compareValue(rule.op, have, rule.value);
   // The text of an email is not repeated in a result: it is where the code is.
   const actual = c.note || (rule.kind === 'body' ? 'its text is not shown here' : `it is “${clipText(have, 80)}”`);
-  return { rule, words: emailRuleWords(rule), passed: c.passed, actual };
+  return { rule: unmarked(rule), words: emailRuleWords(rule), passed: c.passed, actual };
 }
 export function emailFailureMessage(results) {
   const failed = (results || []).filter(r => !r.passed);

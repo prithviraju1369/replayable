@@ -5,7 +5,7 @@
 // dataset of the list that is for that environment; with none, it runs once, as written.
 // A test whose list was never saved has its default dataset (from code) as its list, for every
 // environment and every row: what it did before lists existed.
-import { query } from '../db/connection.js';
+import { query, withTransaction } from '../db/connection.js';
 import { actionsForRun } from './includedTestsService.js';
 import { referencedNames, stepsThatRun, unresolvedVariables } from '../lib/variables.js';
 import { columnsOf } from './datasetService.js';
@@ -38,12 +38,16 @@ export async function saveList(orgId, sessionId, entries) {
   if (entries.length > MAX_ENTRIES) throw bad(`A test holds up to ${MAX_ENTRIES} datasets`);
   const clean = [];
   for (const e of entries) clean.push(await cleanEntry(orgId, e));
-  await query('DELETE FROM session_data WHERE session_id = $1', [sessionId]);
+  // One save after another: two at once would each clear the old list and then both add theirs.
+  await withTransaction(async (client) => {
+  await client.query('SELECT id FROM sessions WHERE id = $1 FOR UPDATE', [sessionId]);
+  await client.query('DELETE FROM session_data WHERE session_id = $1', [sessionId]);
   for (const [i, e] of clean.entries()) {
-    await query('INSERT INTO session_data (session_id, dataset_id, row_ids, environment_ids, position) VALUES ($1, $2, $3, $4, $5)',
+    await client.query('INSERT INTO session_data (session_id, dataset_id, row_ids, environment_ids, position) VALUES ($1, $2, $3, $4, $5)',
       [sessionId, e.datasetId, e.rowIds && JSON.stringify(e.rowIds), e.environmentIds && JSON.stringify(e.environmentIds), i]);
   }
-  await query('UPDATE sessions SET data_list_set = true WHERE id = $1', [sessionId]);
+  await client.query('UPDATE sessions SET data_list_set = true WHERE id = $1', [sessionId]);
+  });
   return listFor(sessionId);
 }
 
@@ -77,10 +81,11 @@ export async function entryRows(e) {
 
 /**
  * The rows a run of the test in this environment runs with: [{ datasetId, datasetName, row: { id, identifier } }],
- * in the list's order; [] = it runs once, as written. A row deleted since it was chosen is passed by.
+ * in the list's order; [] = it runs once, as written. A row deleted since it was chosen is passed by, but when
+ * none of the chosen is left the run is refused: it would go once with other values, and nobody would know.
  * `environmentId` null = a run with no environment: only the datasets for every environment.
  */
-export async function rowsFor(sessionId, environmentId) {
+export async function rowsFor(sessionId, environmentId, { goneIsFine = false } = {}) {
   const list = await listFor(sessionId);
   if (!list) return [];
   const out = [];
@@ -88,6 +93,7 @@ export async function rowsFor(sessionId, environmentId) {
     if (e.environmentIds && !(environmentId && e.environmentIds.includes(String(environmentId)))) continue;
     const { rows } = await query('SELECT id, identifier FROM dataset_rows WHERE dataset_id = $1 ORDER BY identifier', [e.datasetId]);
     const picked = e.rowIds ? rows.filter(r => e.rowIds.includes(r.id)) : rows;
+    if (e.rowIds && !picked.length && !goneIsFine) throw bad(`The rows of “${e.datasetName}” chosen for this test were deleted. Choose others under Data on the test's page.`, 'DATA_GONE', 409);
     for (const row of picked) out.push({ datasetId: e.datasetId, datasetName: e.datasetName, row });
   }
   return out;
@@ -98,7 +104,7 @@ export async function rowsFor(sessionId, environmentId) {
  * a row the list gives this environment. One that is neither refuses the run: left out, the run would test
  * less than was asked, or go once without data, and nobody would know. */
 export async function rowsForRun(sessionId, environmentId, { datasets = null, rows = null } = {}) {
-  const own = (await rowsFor(sessionId, environmentId)).filter(x => !datasets || datasets.includes(x.datasetId));
+  const own = (await rowsFor(sessionId, environmentId, { goneIsFine: !!rows })).filter(x => !datasets || datasets.includes(x.datasetId));
   if (!rows) return own;
   const ids = [...new Set(rows.map(r => String(r).toLowerCase()))];
   if (!ids.length) throw bad('Choose at least one row, or run the test without its datasets.', 'ROW_NOT_IN_LIST');

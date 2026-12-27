@@ -6,14 +6,15 @@ import { findVisibleTextInPage } from './textMatch.js';
 import { usesCode, fromCode, namesElement, anyShown, countByCode, itemsByCode, everyShown, waitOf, checkWaitOf } from './codeLocator.js';
 import { addressMatcher } from './networkCapture.js';
 import { evaluate } from './networkAssertEvaluator.js';
+import { compareCount, countProblem, addressProblem, everyCall, unanswered, unreadWarning } from './networkRules.js';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseA11ySpec, axeOptions, summarizeAxe, judgeA11y, a11yFailureMessage, a11yWarningMessage, framesPassedBy } from './a11yCheck.js';
 import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, absentCheck, absentResult, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
-import { parsePageSpec, judgePage, textInPage, textThere, aboutTag, tagNever, tagsInPage, askTags, tagClock, pageFailureMessage } from './valueCompare.js';
+import { emptiedBy, emptiedNote, parsePageSpec, judgePage, textInPage, textThere, aboutTag, tagNever, tagsInPage, askTags, tagClock, pageFailureMessage } from './valueCompare.js';
 import './safePattern.js';   // patterns written into checks get a time limit in this process
 import { readPageHealth, parseHealthSpec, healthReadOptions, needsErrors, needsLoad, evaluateHealthRules, healthFailureMessage, healthWarningMessage, HEALTH_LOAD_WAIT_MS } from './pageHealth.js';
-import { readListItems, parseListSpec, listReadOptions, listPageLimit, sameItems, evaluateListRules, listFailureMessage, listSummary, LIST_TIMEOUT_MS, LIST_PAGE_WAIT_MS, LIST_MAX_ITEMS, listIsEach, eachLabel } from './listCheck.js';
+import { readListItems, parseListSpec, listReadOptions, listPageLimit, sameItems, evaluateListRules, listFailureMessage, listSummary, LIST_TIMEOUT_MS, LIST_PAGE_WAIT_MS, LIST_MAX_ITEMS, listIsEach, eachLabel, LIST_SLOW_PAGE_MS, readPageTurn, judgePageTurn, pageFailure, pagesWarning } from './listCheck.js';
 import { resolveSubject } from './networkAssertEvaluator.js';
 import { remembersElementValue, rememberElementValue, othersOf } from './elementValues.js';
 import { withOtherSiteNote } from './otherSite.js';
@@ -35,13 +36,7 @@ const urlMatches = (meant, e) => {
   return yes;
 };
 // spec.expectedCalls = { op: equals|gte|lte, value }: how many calls the step must make.
-export function compareCount(op, actual, expected) {
-  const n = Number(expected);
-  if (!Number.isFinite(n)) return true;
-  if (op === 'gte') return actual >= n;
-  if (op === 'lte') return actual <= n;
-  return actual === n;
-}
+export { compareCount };
 // Warnings a passing check still carries: warn-only rules that missed, and other matching
 // calls in the window that would not have passed (first-passing would otherwise hide them).
 function collectWarnings(spec, results, checkable, passingIndex) {
@@ -66,7 +61,9 @@ export async function assertElementVisible(page, action) {
   // only checks visibility, same as always. "validate" is an explicit opt-in (set via the
   // dashboard) to also require the element's text to contain the recorded value — this is
   // NOT automatic even when a value is present, since many older recordings carry a value
-  // that was never meant to be asserted against.
+  // that was never meant to be asserted against. (No text to compare at all is only "is it shown",
+  // but not when the text was a variable that is empty in this run.)
+  if (action.input_type === 'validate' && emptiedBy(action)) throw Object.assign(new Error(`It is shown, but its text could not be checked: ${emptiedNote(emptiedBy(action))}`), { locatorLog });
   if (action.input_type === 'validate' && action.value) {
     const rawText = (await locator.textContent()) ?? '';
     const actualText = rawText.trim();
@@ -363,6 +360,7 @@ export async function assertList(page, action) {
   let pages = 1, last = first.items;
   const next = { ...action, locator_value_1: null, locator_value_2: null, locator_value_3: null, locator_value_4: null, locator_value_5: null, locator_value_6: null, locator_value_7: null };
   spec.pages.next.filter(Boolean).slice(0, 7).forEach((sel, i) => { next[`locator_value_${i + 1}`] = sel; });
+  let warning = null;   // the list was not seen to its end, and why
   while (pages < maxPages && all.length < LIST_MAX_ITEMS) {
     // The button for more: not there, hidden or disabled means this was the last page.
     let button;
@@ -373,25 +371,61 @@ export async function assertList(page, action) {
       return !off;
     }).catch(() => false);
     if (!canPress) break;
-    try { await target.click({ timeout: 5000 }); } catch { break; }
+    const pressedAt = Date.now();
+    const busyBefore = (await page.evaluate(readPageTurn, pressedAt).catch(() => null))?.busy ?? 0;
+    const onItsWay = watchPageTurn(page);
+    const pressed = await target.click({ timeout: 5000 }).then(() => true, () => false);
+    onItsWay.pressed();
+    if (!pressed && !onItsWay()) { onItsWay.stop(); warning = pagesWarning(pages, 'the button for it could not be pressed'); break; }
     // The next page: other items than the ones just read, whether the list was redrawn in
     // place or the page loaded anew.
     const until = Date.now() + LIST_PAGE_WAIT_MS;
-    let now = null;
+    let now = null, items = 0, turn = null, waiting = false;
     for (;;) {
       await page.waitForTimeout(ELEMENT_POLL_MS);
       now = await read().catch(() => null);
       if (now && now.items.length > 0 && !sameItems(now.items, last)) break;
-      if (Date.now() >= until) { now = null; break; }
+      items = now ? now.items.length : 0;
+      now = null;
+      if (Date.now() < until) continue;
+      // Nothing new. One that is still on its way gets longer; one that answered with an error does not.
+      turn = await page.evaluate(readPageTurn, pressedAt).catch(() => null);
+      waiting = onItsWay() || !turn || turn.busy > busyBefore;
+      if (!waiting || Date.now() >= pressedAt + LIST_SLOW_PAGE_MS || judgePageTurn({ turn, waiting, items })?.failed) break;
     }
-    if (!now) break;   // the same items again: there was no further page
+    onItsWay.stop();
+    if (!now) {
+      // The same items again: there was no further page. Unless it did not load (listCheck.js judgePageTurn).
+      const why = judgePageTurn({ turn, waiting, items });
+      if (why?.failed) throw Object.assign(new Error(pageFailure(spec.target, pages + 1, why.failed)), { locatorLog, details: details(evaluateListRules(spec, all), all, pages) });
+      if (why) warning = pagesWarning(pages, why.unsure);
+      break;
+    }
     all.push(...now.items);
     last = now.items;
     pages++;
   }
   results = evaluateListRules(spec, all.slice(0, LIST_MAX_ITEMS));
-  if (results.every(r => r.passed)) return { selectorUsed, locatorLog, visualComparison: details(results, all, pages) };
-  throw fail(results, all, pages);
+  if (results.every(r => r.passed)) return { selectorUsed, locatorLog, ...(warning ? { warned: true, warning } : {}), visualComparison: details(results, all, pages) };
+  const failure = fail(results, all, pages);
+  if (warning) failure.message += `. ${warning}`;
+  throw failure;
+}
+// Is the page the button for more leads to still on its way? The page itself, or the first requests
+// it made after the press, that nothing answered yet.
+function watchPageTurn(page) {
+  const open = new Set();
+  let until = Infinity;   // counted from the press itself: on a busy computer the click alone takes a second
+  const asked = (r) => {
+    const own = r.isNavigationRequest() ? r.frame() === page.mainFrame() : /^(xhr|fetch)$/.test(r.resourceType()) && Date.now() < until;
+    if (own) open.add(r);
+  };
+  const answered = (r) => open.delete(r), response = (r) => open.delete(r.request());
+  page.on('request', asked); page.on('requestfailed', answered); page.on('requestfinished', answered); page.on('response', response);
+  const waiting = () => open.size > 0;
+  waiting.pressed = () => { until = Date.now() + 1000; };
+  waiting.stop = () => { page.off('request', asked); page.off('requestfailed', answered); page.off('requestfinished', answered); page.off('response', response); };
+  return waiting;
 }
 
 // "Remember a value" (`remember`): what the element shows, holds or carries is kept under a
@@ -737,6 +771,7 @@ export async function assertNetworkRequest(page, action, context) {
 }
 
 async function evaluateNetworkRequestOnce(spec, action, context) {
+  if (addressProblem(spec)) throw Object.assign(new Error(addressProblem(spec)), { final: true, details: { kind: 'network', urlPattern: '', candidates: [] } });
   const networkLog = context?.networkLog || [];
   const stepTimeline = context?.stepTimeline || [];
 
@@ -761,6 +796,7 @@ async function evaluateNetworkRequestOnce(spec, action, context) {
   // retries); too many is final.
   if (spec.expectedCalls && typeof spec.expectedCalls === 'object') {
     const { op = 'equals', value } = spec.expectedCalls;
+    if (countProblem(spec.expectedCalls)) throw Object.assign(new Error(countProblem(spec.expectedCalls)), { final: true, details: { kind: 'network', urlPattern: spec.urlPattern, callCount: candidates.length, candidates: candidates.map(c => describeCandidate(c, null)) } });
     if (!compareCount(op, candidates.length, value)) {
       const tooMany = candidates.length > Number(value) && op !== 'gte';
       throw Object.assign(new Error(`Expected ${op === 'gte' ? 'at least' : op === 'lte' ? 'at most' : 'exactly'} ${value} call(s) to network:${spec.urlPattern}, saw ${candidates.length}`), {
@@ -831,6 +867,10 @@ async function evaluateNetworkRequestOnce(spec, action, context) {
     if (needsRequestBody  && c.requestBody  === null) return false;
     return true;
   });
+  // "Every call" is every call (networkRules.js everyCall).
+  const needs = { status: needsStatus, response: needsResponseBody, request: needsRequestBody };
+  const every = spec.occurrence === 'all' ? everyCall(orderedCandidates, needs) : null;
+  if (every) checkableCandidates = every.calls;
   // A WebSocket check written against a received frame should not try to pass on a sent one.
   if (spec.method === 'WS' && spec.direction) checkableCandidates = checkableCandidates.filter(c => c.direction === spec.direction);
 
@@ -849,9 +889,11 @@ async function evaluateNetworkRequestOnce(spec, action, context) {
       const c = checkableCandidates[i];
       const results = evaluate(spec, c);
       lastCheckResults = results;
-      if (!results.every(r => r.passed)) {
+      const silent = unanswered(c, needs) || (c.error ? `the request failed: ${c.error}` : null);
+      if (!results.every(r => r.passed) || unanswered(c, needs)) {
         const fails = results.filter(r => !r.passed)
           .map(r => `${r.field}[${r.op}]: expected ${JSON.stringify(r.expected)}, got ${JSON.stringify(r.actual)}${r.message ? ` (${r.message})` : ''}`);
+        if (silent) fails.push(silent);
         failures.push(`  call ${i + 1} (${c.method} ${c.status ?? 'no-status'} ${trim(c.url, 60)}): ${fails.join('; ')}`);
       }
     }
@@ -861,7 +903,7 @@ async function evaluateNetworkRequestOnce(spec, action, context) {
       ), { details: { kind: 'network', urlPattern: spec.urlPattern, candidates: checkableCandidates.map(c => describeCandidate(c, evaluate(spec, c))) } });
     }
     const allResults = checkableCandidates.map(c => evaluate(spec, c));
-    const warnings = allResults.flatMap(r => collectWarnings(spec, r, null, null));
+    const warnings = [...allResults.flatMap(r => collectWarnings(spec, r, null, null)), ...(every.unread.length && checkableCandidates !== orderedCandidates ? [unreadWarning(every.unread.length)] : [])];
     return {
       selectorUsed: `network:${spec.urlPattern}`,
       ...(warnings.length ? { warned: true } : {}),
@@ -928,6 +970,7 @@ export function rememberFromCall(spec, call) {
 export const NETWORK_NOT_CALLED_GRACE_MS = 1_500;
 export async function assertNetworkNotCalled(page, action, context) {
   const spec = parseSpec(action.value);
+  if (addressProblem(spec)) throw Object.assign(new Error(addressProblem(spec)), { details: { kind: 'network', urlPattern: '', notCalled: true, candidates: [] } });
   const networkLog = context?.networkLog || [];
   const stepTimeline = context?.stepTimeline || [];
 

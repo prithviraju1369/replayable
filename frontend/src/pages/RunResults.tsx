@@ -28,7 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { browserOfRun } from '../lib/browserNames';
 import { runScreen } from '../lib/screenWords';
 import { ReportBugDialog } from '../components/ReportBugDialog';
-import { withRemembered, stepExpectation, stepOutcome, runVerdict, initialStep, stepTimes, startedByLabel, isNotShown, isLeftOut } from '../lib/runTrace';
+import { withRemembered, stepExpectation, stepOutcome, runVerdict, COMPUTER_WAIT_TITLE, initialStep, stepTimes, startedByLabel, isNotShown, isLeftOut } from '../lib/runTrace';
 import { reroutedSaying, type Rerouted } from '../lib/rerouted';
 import { humanizeStepError } from '../lib/stepErrors';
 import { retriedSaying, type RetriedTry } from '../lib/retried';
@@ -44,6 +44,7 @@ import { queuedSaying } from '../lib/runRoute';
 import type { RunResult, RunGrid } from '../types';
 import { bugStepOf, faultOf, type RunKnownFault } from '../lib/knownFault';
 import { Callout, Button, EmptyState, IconButton, Segmented, usePageTitle, cx } from '../ui';
+import { toastError } from '../lib/planToast';
 
 type ResultsTab = 'all' | 'functional' | 'visual' | 'spacing' | 'locators' | 'network';
 type StepFilter = 'all' | 'functional' | 'problems';   // 'problems' is shown as "Failed steps"
@@ -80,10 +81,11 @@ export function RunResults() {
   const [rerunning, setRerunning] = useState(false);
   // Inside the desktop app: what this computer's test engine is doing, for a run that waits.
   const desktopStatus = useDesktopStatus();
-  const queued = queuedSaying(desktopStatus ? desktopStatus.worker : null);
   // Every result the run reported; `results` (below) is what the page shows of them.
   const [allResults, setResults] = useState<RunResult[]>([]);
   const [runStatus, setRunStatus] = useState<string>('queued');
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  const queued = waitingFor ? { title: 'No steps yet', hint: 'Steps appear here once it runs. This page updates by itself.' } : queuedSaying(desktopStatus ? desktopStatus.worker : null);
   // The run it waits for and starts from (a helper's run: backend services/runOrderService.js).
   const [startsFrom, setStartsFrom] = useState<{ id: string; title: string; status: string; group?: boolean } | null>(null);
   // Steps its batch plan left out (shown "turned off" in the steps): said here with the plan's name.
@@ -143,6 +145,7 @@ export function RunResults() {
           fetchRunResults(runId!),
         ]);
         setRunStatus(runData.run.status);
+        setWaitingFor(runData.run.waiting_for_computer || null);
         setNoChecks(!!runData.run.no_checks);
         setKnownFault(runData.run.known_fault ?? null);
         setDevice(runData.run.device_profile || null);
@@ -229,7 +232,7 @@ export function RunResults() {
       // A test with a dataset of its own runs once per row: the page of all its rows.
       navigate(data.matrixId ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}/results`);
     } catch (err: any) {
-      toast.error(err.message || 'Could not start the run', { duration: 8000 });
+      toastError(err, 'Could not start the run', { duration: 8000 });
     } finally {
       setRerunning(false);
     }
@@ -316,7 +319,7 @@ export function RunResults() {
   const missing = expectedSteps != null ? Math.max(0, expectedSteps - results.length) : 0;
   const tookMs = startedAt && completedAt ? Math.max(0, new Date(completedAt).getTime() - new Date(startedAt).getTime()) : null;
   const fallbackSteps = locators.healed + locators.unmatched;
-  const verdict = runVerdict({ status: runStatus, results, expectedSteps, failureReason, noChecks, knownFault, stopped });
+  const verdict = runVerdict({ status: runStatus, results, expectedSteps, failureReason, noChecks, knownFault, stopped, waitingFor });
   const { rows: times } = stepTimes(results);
   const problemSteps = results.filter(r => isProblemStep(r, technical));
   const problemCount = problemSteps.length;

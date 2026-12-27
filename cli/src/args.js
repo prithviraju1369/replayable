@@ -5,7 +5,9 @@
 //   0  the command did what was asked (every step passed; warnings are listed, not failures)
 //   1  the tests or the platform said no: a failed step, missing results, a failed or
 //      timed-out batch, a key the platform refused, a network error
-//   2  the command line itself was wrong: unknown command, a required argument or key missing
+//   2  the command line itself was wrong: unknown command, a required argument or key missing,
+//      an unknown option or one without its value
+//   130  `run` was stopped (Ctrl+C, a cancelled pipeline)
 export const EXIT = { ok: 0, failed: 1, usage: 2 };
 
 // The local server. `--api-url` or QA_API_URL point the runner at another server.
@@ -188,6 +190,33 @@ const usage = (command, message) => ({ kind: 'usage', command, message, text: he
 //   { kind: 'version', exitCode: 0 }
 //   { kind: 'usage', message, text, exitCode: 2 }      the command line was wrong
 //   { kind: 'command', command, options }              worker | run-session | run-file | run-batch | browsers-list | browsers-install | agent
+// What each command takes. An option it does not know, or one without its value (a variable of the pipeline
+// that is not set), is refused: left out silently, the tests ran against the wrong site and the build was green.
+const OPTIONS = {
+  worker: { value: ['--worker-key', '--name', '--evidence', '--serve-port', '--proxy', '--kind', '--api-url'], flag: ['--headed', '--install-browsers'] },
+  run: { value: ['--worker-key', '--api-key', '--env', '--evidence', '--file', '--test', '--set', '--output', '--api-url'], flag: ['--headed'] },
+  'run-batch': { value: ['--api-key', '--tag', '--story', '--plan', '--saved', '--env', '--project-ids', '--parallel', '--evidence', '--junit', '--timeout', '--poll-interval', '--api-url'], flag: ['--here', '--headed'] },
+  browsers: { value: [], flag: ['--json'] },
+};
+function wrongOption(cmd, args) {
+  const known = OPTIONS[cmd];
+  if (!known) return null;
+  for (let i = 1; i < args.length; i++) {
+    const a = String(args[i]);
+    if (!a.startsWith('--')) continue;
+    const at = a.indexOf('='), name = at < 0 ? a : a.slice(0, at);
+    if (known.flag.includes(name)) { if (at >= 0) return `${name} takes no value.`; continue; }
+    if (!known.value.includes(name)) return `Unknown option "${name}".`;
+    const value = at < 0 ? args[i + 1] : a.slice(at + 1);
+    // The value of --set starts with a name; every other value may not look like the next option.
+    // (these say it in their own words below)
+    if (['--plan', '--saved', '--junit'].includes(name)) { if (at < 0 && typeof value === 'string' && !value.startsWith('--')) i++; continue; }
+    if (typeof value !== 'string' || !value.trim() || (at < 0 && value.startsWith('--'))) return `${name} was given without a value. If it comes from a variable of your pipeline, that variable is empty; leave ${name} out if you do not need it.`;
+    if (at < 0) i++;
+  }
+  return null;
+}
+
 export function resolve(argv, env = {}) {
   const args = Array.isArray(argv) ? argv : [];
   const cmd = args[0];
@@ -197,6 +226,9 @@ export function resolve(argv, env = {}) {
   if (wantsHelp) return { kind: 'help', command: COMMANDS.includes(cmd) ? cmd : null, text: helpFor(cmd), exitCode: EXIT.ok };
   if (cmd === '--version' || cmd === '-v' || (!COMMANDS.includes(cmd) && hasFlag(args, '--version'))) return { kind: 'version', exitCode: EXIT.ok };
   if (!cmd) return usage(null, 'No command given.');
+
+  const wrong = wrongOption(cmd, args);
+  if (wrong) return usage(cmd, wrong);
 
   const apiUrl = apiUrlFrom(args, env);
   const headed = hasFlag(args, '--headed');

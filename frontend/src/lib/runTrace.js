@@ -257,6 +257,16 @@ function otherItemsNote(results) {
   return ` ${steps} step${steps === 1 ? '' : 's'} used another item than the recorded one${named ? `: ${named}${names.length > 2 ? ' and more' : ''}` : ''}.`;
 }
 
+// A queued run or batch that only a computer may take, with none there (`waiting_for_computer` of the API:
+// 'localhost' | 'private-address' | 'computer'). Said as the test page says it before a run (runRoute.ts).
+export const COMPUTER_WAIT_TITLE = 'Waiting for your computer';
+export function computerWaitWords(why, many = false) {
+  const these = many ? 'Tests here open' : 'This test opens';
+  if (why === 'localhost') return `${these} a site on your own computer (localhost), so only that computer can run ${many ? 'them' : 'it'}. Open the Replayable app there.`;
+  if (why === 'private-address') return `${these} a site on your own network, which the cloud cannot reach. Open the Replayable app on a computer in that network.`;
+  return 'No computer of yours is connected. Open the Replayable app on your computer.';
+}
+
 export function runVerdict(o) {
   const { status, results, expectedSteps, failureReason } = o;
   const total = expectedSteps ?? results.length;
@@ -267,7 +277,9 @@ export function runVerdict(o) {
     return { tone: 'warning', title: 'Stopped', reason: `${by} ${results.length ? `after step ${results.length}${total ? ` of ${total}` : ''}` : 'before its first step'}.${red ? ` Step ${red.sequence} had failed before that.` : ''}`, step: null };
   }
   if (status === 'skipped') return { tone: 'warning', title: 'Did not run', reason: failureReason, step: null };
-  if (status === 'queued') return { tone: 'info', title: 'Waiting to start', reason: 'The run is queued for the next free browser.', step: null };
+  if (status === 'queued') return o.waitingFor
+    ? { tone: 'warning', title: COMPUTER_WAIT_TITLE, reason: computerWaitWords(o.waitingFor), step: null }
+    : { tone: 'info', title: 'Waiting to start', reason: 'The run is queued for the next free browser.', step: null };
   if (status === 'running') return { tone: 'info', title: results.length ? `Running step ${Math.min(results.length + 1, total || results.length + 1)}${total ? ` of ${total}` : ''}` : 'Starting the browser', reason: null, step: null };
   // A known fault on a step: amber while the fault is there, red on the day the step passes.
   const fault = knownFaultVerdict({ status, results, failureReason, knownFault: o.knownFault, said: (r) => stepOutcome(r).summary });

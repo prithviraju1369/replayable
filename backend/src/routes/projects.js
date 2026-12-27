@@ -180,7 +180,7 @@ router.delete('/:id/request-headers/:name', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const [name, tests] = await Promise.all([audit.nameOf('project', req.params.id), audit.countOf('SELECT COUNT(*)::int AS n FROM sessions WHERE project_id = $1', [req.params.id])]);
-    const deleted = await projectService.deleteProject(req.params.id);
+    const deleted = await projectService.deleteProject(req.params.id, { by: req.auth?.userId || null });
     if (!deleted) return res.status(404).json({ ok: false, error: 'Project not found' });
     await audit.record(req, { action: 'project.deleted', target: { type: 'project', id: req.params.id, name }, details: { tests } });
     res.json({ ok: true });

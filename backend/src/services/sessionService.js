@@ -1,5 +1,5 @@
 import { sanitizeByKind } from '../lib/byKind.js';
-import { query, withTransaction } from '../db/connection.js';
+import { query, retryDeadlock, withTransaction } from '../db/connection.js';
 import { withRecordedWaits } from '../lib/recordedWait.js';
 import { withoutStepToken, stepsWithoutTokens } from '../lib/figma.js';
 import * as sessionSecrets from './sessionSecrets.js';
@@ -177,7 +177,7 @@ export async function patchSession(id, { tags, meta, default_environment_id, ai_
   // A helper test: reused at the start of other tests, listed apart (migration 003).
   if (helper !== undefined) { params.push(helper === true); updates.push(`is_helper = $${params.length}`); }
   if (designCompare !== undefined) { params.push(designCompare ? JSON.stringify(designCompare) : null); updates.push(`design_compare = $${params.length}::jsonb`); }
-  if (updates.length === 0) throw new Error('Nothing to update');
+  if (updates.length === 0) throw Object.assign(new Error('Nothing to update'), { status: 400 });
   const result = await query(
     `UPDATE sessions SET ${updates.join(', ')} WHERE id = $1
      RETURNING id, title, tags, meta, default_environment_id, ai_analysis, retries, fail_when, is_helper, design_compare`,
@@ -350,9 +350,16 @@ export async function getActionsBySession(sessionId) {
   return withRecordedWaits(stepsWithoutTokens(result.rows));
 }
 
-export async function deleteSession(id) {
-  const result = await query('DELETE FROM sessions WHERE id = $1 RETURNING id', [id]);
-  return result.rows[0] || null;
+// With everything its runs left: runs that are still going are stopped, and their files removed.
+export async function deleteSession(id, { by = null } = {}) {
+  const removed = await import('./removedRunsService.js');
+  await removed.stopOpenRuns('s.id = $1', id, by);
+  const gone = await retryDeadlock(() => withTransaction(async (client) => {
+    await removed.rememberRuns(client, 's.id = $1', id);
+    return (await client.query('DELETE FROM sessions WHERE id = $1 RETURNING id', [id])).rows[0] || null;
+  }));
+  if (gone) removed.cleanRemovedRuns().catch(err => console.error('[removed runs]', err.message));
+  return gone;
 }
 
 // After any renumbering, network checks must point at the final number of the step

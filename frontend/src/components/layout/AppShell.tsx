@@ -161,8 +161,9 @@ export function AppShell() {
     <div className="flex h-full bg-surface">
       <CommandMenu pages={commandPages} />
       {navOpen && <div className="fixed inset-0 z-30 qa-backdrop md:hidden" onClick={() => setNavOpen(false)} aria-hidden="true" />}
-      <aside className={cx('fixed inset-y-0 left-0 z-40 w-64 md:static md:translate-x-0 bg-surface border-r border-line md:border-r-0 flex flex-col transform transition-[transform,width] duration-200',
-        navOpen ? 'translate-x-0' : '-translate-x-full', collapsed ? 'md:w-[60px]' : 'md:w-60')} aria-label="Main navigation">
+      <aside className={cx('fixed inset-y-0 left-0 z-40 w-64 md:static md:translate-x-0 bg-surface border-r border-line md:border-r-0 flex flex-col transform transition-[transform,width,visibility] duration-200',
+        // Closed on a phone it is off the screen: hidden too, so Tab does not walk through it.
+        navOpen ? 'translate-x-0' : '-translate-x-full max-md:invisible', collapsed ? 'md:w-[60px]' : 'md:w-60')} aria-label="Main navigation">
         <div className={cx('pt-4 pb-3 space-y-3 [@media(max-height:920px)]:pt-3 [@media(max-height:920px)]:pb-2 [@media(max-height:920px)]:space-y-2', rail ? 'px-2' : 'px-3')}>
           <div className={cx('flex items-center', rail ? 'justify-center' : 'justify-between px-1')}>
             <Link to="/" className="min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300" aria-label="Home">{rail ? <BrandMark size={26} /> : <BrandLockup size={26} />}</Link>
@@ -201,7 +202,7 @@ export function AppShell() {
             <div className="space-y-0.5 [@media(max-height:920px)]:space-y-0">
               <div className="flex items-center justify-between pl-2.5 pr-1 pb-1 [@media(max-height:920px)]:pb-0.5 text-[11px] font-medium text-subtle">
                 <Link to="/projects" className="hover:text-muted">Your projects</Link>
-                <Link to="/projects?new=1" className="grid place-items-center w-5 h-5 rounded text-subtle hover:text-ink hover:bg-raised" title="New project" aria-label="New project"><Plus className="w-3.5 h-3.5" /></Link>
+                {!viewOnly && <Link to="/projects?new=1" className="grid place-items-center w-5 h-5 rounded text-subtle hover:text-ink hover:bg-raised" title="New project" aria-label="New project"><Plus className="w-3.5 h-3.5" /></Link>}
               </div>
               {listed.map(p => {
                 const active = p.id === projectId;

@@ -1,4 +1,5 @@
-import { query } from '../db/connection.js';
+import { browserSettingsFromVariables } from '../lib/requestHeaders.js';
+import { query, withTransaction } from '../db/connection.js';
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { cleanWebAddress, guessSecret, isTransportKey, isValidKey, normalizeKey, WEB_ADDRESS_EXAMPLE } from '../lib/variables.js';
 
@@ -99,11 +100,17 @@ export async function environmentUsage(id) {
             (SELECT COUNT(*)::int FROM runs WHERE environment_id = e.id) AS runs
      FROM environments e WHERE e.id = $1`, [id]);
   const r = rows[0] || {};
-  return { defaultTests: r.default_tests || 0, batches: r.batches || 0, runs: r.runs || 0 };
+  const { rows: plans } = await query(
+    `SELECT DISTINCT m.name FROM saved_batches b JOIN saved_batches m ON m.id = COALESCE(b.parent_id, b.id) WHERE b.environment_id = $1 ORDER BY 1`, [id]);
+  return { defaultTests: r.default_tests || 0, batches: r.batches || 0, runs: r.runs || 0, plans: plans.map(p => p.name) };
 }
 
 export async function deleteEnvironment(id) {
-  await query('DELETE FROM environments WHERE id = $1', [id]);
+  await withTransaction(async (client) => {
+    // A batch plan that ran in it asks for another one; it never goes on as recorded by itself.
+    await client.query('UPDATE saved_batches b SET environment_gone = e.name FROM environments e WHERE e.id = $1 AND b.environment_id = e.id', [id]);
+    await client.query('DELETE FROM environments WHERE id = $1', [id]);
+  });
 }
 
 const VARIABLE_COLUMNS = `v.id, v.key, v.value_plain AS value, v.is_secret, (v.is_secret AND v.value_encrypted IS NOT NULL) AS secret_set, v.updated_at, v.updated_by,
@@ -153,6 +160,19 @@ export function nextSecrecy({ key, existing = null, asked = undefined }) {
   return typeof asked === 'boolean' ? asked : guessSecret(key);
 }
 
+// The run browser's language and time zone. A run takes a value it does not know as if there were none
+// (lib/requestHeaders.js browserSettingsFromVariables), so it is refused here instead. Empty = none.
+export function browserSettingValue(key, value) {
+  if (key !== 'BROWSER_LOCALE' && key !== 'BROWSER_TIMEZONE') return value;
+  const text = String(value ?? '').trim();
+  if (!text) return value;
+  const read = browserSettingsFromVariables({ [key]: text });
+  if (key === 'BROWSER_LOCALE' ? !read?.locale : !read?.timezoneId) {
+    throw fail(400, 'INVALID_BROWSER_SETTING', key === 'BROWSER_LOCALE' ? `“${text}” is not a browser language. Write it like de-DE or en-IN.` : `“${text}” is not a timezone. Write it like Europe/Berlin or Asia/Kolkata.`);
+  }
+  return text;
+}
+
 // Creates the variable or replaces its value. A new name must be a valid variable name; a
 // variable stored before that rule (lower case, a hyphen) can still be changed.
 // BASE_URL is the environment's website address: a value written here must be one
@@ -169,7 +189,7 @@ export function webAddressValue(key, value) {
 export async function upsertVariable(environmentId, key, rawValue, { secret = undefined, userId = null } = {}) {
   const existing = await getVariable(environmentId, key);
   if (!existing) refuseInvalidKey(key);
-  const value = webAddressValue(key, rawValue);
+  const value = browserSettingValue(key, webAddressValue(key, rawValue));
   const isSecret = nextSecrecy({ key, existing, asked: secret });
   await query(
     `INSERT INTO environment_variables (environment_id, key, value_plain, value_encrypted, is_secret, updated_at, updated_by)
@@ -196,6 +216,7 @@ export async function patchVariable(environmentId, key, { newKey = undefined, se
     if (await getVariable(environmentId, target)) throw fail(409, 'VARIABLE_EXISTS', `A variable named ${target} already exists on this environment.`);
   }
   const isSecret = nextSecrecy({ key: target, existing, asked: secret });
+  if (target !== key && existing.value != null) browserSettingValue(target, existing.value);
   if (target === key && isSecret === existing.is_secret) return existing;
   // Encrypt in the same statement that drops the readable copy.
   const encrypted = isSecret && !existing.is_secret ? encrypt(existing.value ?? '') : null;

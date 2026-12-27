@@ -16,6 +16,8 @@ import { DateTime } from '../../ui/format';
 import { ProjectMark, RunDot, RunStrip } from '../../ui/RunViz';
 import { RecordMenu } from '../RecordMenu';
 import { ProjectTitle } from '../ProjectRename';
+import { firstStuck } from '../../lib/stuckRun';
+import { useDesktopStatus } from '../../lib/desktop';
 
 export function ProjectLayout() {
   const { projectId = '' } = useParams();
@@ -24,6 +26,7 @@ export function ProjectLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const confirm = useConfirm();
+  const desktopStatus = useDesktopStatus();
   const project = projects.find(p => p.id === projectId);
   const [stats, setStats] = useState<ProjectStats | undefined>(() => peekProjectStats(projectId));
   const [starting, setStarting] = useState(false);
@@ -42,8 +45,10 @@ export function ProjectLayout() {
     return () => window.removeEventListener('qa:tests-changed', on);
   }, [projectId]);
 
-  // Steps that other tests start with run in those tests: they are no test of their own to run.
-  const ready = (stats?.sessions || []).filter(s => s.status === 'completed' && !s.shared_steps);
+  // Steps that other tests start with run in those tests, and a helper runs for the tests that use it: they are
+  // no test of their own to run (the batch counts the same way).
+  const recorded = (stats?.sessions || []).filter(s => s.status === 'completed' && !s.shared_steps);
+  const ready = recorded.filter(s => !s.is_helper), helpers = recorded.length - ready.length;
 
   // "Run all" is ONE batch: every recorded test of this project, as recorded (each test on its own
   // environment and at its own screen size), and the batch page shows them together.
@@ -54,9 +59,11 @@ export function ProjectLayout() {
     const noSteps = before ? before.noSteps : 0;
     const willRun = before ? before.canRun : ready.length;
     if (before && willRun === 0) { toast.error(before.reason || 'No test of this project can run yet.'); return; }
+    // Said in the question, not in its way: the batch starts and waits until the app is open.
+    const stuck = await firstStuck(ready, desktopStatus ? desktopStatus.worker : null);
     if (!(await confirm({
       title: willRun === 1 ? 'Run the test?' : `Run all ${willRun} tests?`,
-      message: `They run together as one batch, and you get one page with every result. Each test runs as it was recorded: on its own environment and at its own screen size.${noSteps ? ` ${noSteps === 1 ? '1 test has' : `${noSteps} tests have`} no steps yet and ${noSteps === 1 ? 'is' : 'are'} left out.` : ''}`,
+      message: <><p>{`They run together as one batch, and you get one page with every result. Each test runs as it was recorded: on its own environment and at its own screen size.${noSteps ? ` ${noSteps === 1 ? '1 test has' : `${noSteps} tests have`} no steps yet and ${noSteps === 1 ? 'is' : 'are'} left out.` : ''}${helpers ? ' A helper that these tests start with runs first, and is listed with them.' : ''}`}</p>{stuck && <p className="mt-2 text-warning-fg">“{stuck.test.title}” cannot run yet. {stuck.saying.detail} Started now, it waits until then.</p>}</>,
       confirmLabel: willRun === 1 ? 'Run test' : `Run ${willRun} tests`,
     }))) return;
     setStarting(true);

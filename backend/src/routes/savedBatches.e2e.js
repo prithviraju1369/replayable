@@ -6,7 +6,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'http';
 import { app } from '../app.js';
-import { query, closePool } from '../db/connection.js';
+import { retryDeadlock, query, closePool } from '../db/connection.js';
 import * as jobs from '../services/jobService.js';
 
 const server = http.createServer(app);
@@ -20,7 +20,7 @@ after(async () => {
   const { rows } = await query('SELECT id FROM users WHERE email = ANY($1)', [emails]);
   const ids = rows.map(r => r.id);
   const { rows: orgs } = await query('SELECT org_id FROM memberships WHERE user_id = ANY($1)', [ids]);
-  await query('DELETE FROM organizations WHERE id = ANY($1)', [orgs.map(o => o.org_id)]);
+  await retryDeadlock(() => query('DELETE FROM organizations WHERE id = ANY($1)', [orgs.map(o => o.org_id)]));
   await query('DELETE FROM users WHERE id = ANY($1)', [ids]);
   await closePool();
 });
