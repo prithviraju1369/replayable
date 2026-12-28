@@ -801,7 +801,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">Value to type</label>
                   <input
-                    value={fillValue} placeholder="Text to enter"
+                    value={fillValue} placeholder="Text to enter" aria-label="Value to type"
                     onChange={e => setFillValue(e.target.value)}
                     className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
                   />
@@ -814,7 +814,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <div>
               <label className="block text-xs font-medium text-muted mb-1">The page’s address, after the site’s name</label>
               <input
-                value={urlPattern} placeholder="/orders/*"
+                value={urlPattern} placeholder="/orders/*" aria-label="The page’s address, after the site’s name"
                 onChange={e => setUrlPattern(e.target.value)}
                 className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300"
               />
@@ -826,14 +826,14 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <div>
               <label className="block text-xs font-medium text-muted mb-1">Key</label>
               <Select
-                value={key}
+                value={key} aria-label="Key"
                 onChange={e => setKey(e.target.value)} className="w-full text-sm">
                 {COMMON_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
                 <option value="_custom">Custom…</option>
               </Select>
               {key === '_custom' && (
                 <input
-                  value={customKey} placeholder="e.g. F5, PageDown, Ctrl+K (Cmd+K on a Mac)"
+                  value={customKey} aria-label="Custom key" placeholder="e.g. F5, PageDown, Ctrl+K (Cmd+K on a Mac)"
                   onChange={e => setCustomKey(e.target.value)}
                   className="mt-2 w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
                 />
@@ -880,13 +880,13 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">From step</label>
-                  <Select value={blockFrom} onChange={e => { setBlockFrom(e.target.value); if (Number(blockTo) < Number(e.target.value)) setBlockTo(e.target.value); }} className="w-full text-sm">
+                  <Select value={blockFrom} aria-label="From step" onChange={e => { setBlockFrom(e.target.value); if (Number(blockTo) < Number(e.target.value)) setBlockTo(e.target.value); }} className="w-full text-sm">
                     {actions.map(a => <option key={a.id} value={String(a.sequence)}>{stepOption(a, timeZone)}</option>)}
                   </Select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">To step</label>
-                  <Select value={blockTo} onChange={e => setBlockTo(e.target.value)} className="w-full text-sm">
+                  <Select value={blockTo} aria-label="To step" onChange={e => setBlockTo(e.target.value)} className="w-full text-sm">
                     {actions.filter(a => a.sequence >= Number(blockFrom)).map(a => <option key={a.id} value={String(a.sequence)}>{stepOption(a, timeZone)}</option>)}
                   </Select>
                 </div>
@@ -899,12 +899,12 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">Subject contains <span className="font-normal">(optional)</span></label>
-                <input value={emailSubject} onChange={e => setEmailSubject(e.target.value)} placeholder="Your code"
+                <input value={emailSubject} aria-label="Subject contains (optional)" onChange={e => setEmailSubject(e.target.value)} placeholder="Your code"
                   className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">Remember from it</label>
-                <select value={emailKeep} onChange={e => setEmailKeep(e.target.value as 'code' | 'link' | 'none')} className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300">
+                <select value={emailKeep} aria-label="Remember from it" onChange={e => setEmailKeep(e.target.value as 'code' | 'link' | 'none')} className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300">
                   <option value="code">The code in it, for a later step to type</option>
                   <option value="link">The link in it, for a later step to open</option>
                   <option value="none">Nothing: only check that it arrives</option>
@@ -922,7 +922,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
           {actionType === 'db-query' && (
             <div>
               <label className="block text-xs font-medium text-muted mb-1">What to ask the database</label>
-              <textarea value={dbQuery} onChange={e => setDbQuery(e.target.value)} rows={3} spellCheck={false} placeholder={'select status from orders where number = {{ORDER_NUMBER}}'}
+              <textarea value={dbQuery} aria-label="What to ask the database" onChange={e => setDbQuery(e.target.value)} rows={3} spellCheck={false} placeholder={'select status from orders where number = {{ORDER_NUMBER}}'}
                 className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
               <p className="mt-1 text-xs text-muted">The test asks your application's own database and checks the answer: that the order a click placed is really there. A developer can write the question for you. What the answer should be is set on the step once it is added.</p>
               <details className="mt-1 text-xs text-subtle">
@@ -938,12 +938,12 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               <div className="grid grid-cols-[minmax(0,1fr)_11rem] gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1" title="The address of the request the page sends, or a part of it with * for what changes">When the page asks for</label>
-                  <input value={forcedPattern} placeholder="/api/orders*" onChange={e => { setForcedPattern(e.target.value); setForcedMethod(''); }}
+                  <input value={forcedPattern} aria-label="When the page asks for" placeholder="/api/orders*" onChange={e => { setForcedPattern(e.target.value); setForcedMethod(''); }}
                     className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1" title="The status code of the answer: 200 is fine, 404 not found, 500 a server error">The answer's number <span className="font-normal text-subtle">(200 means it worked, 500 is a server error)</span></label>
-                  <input value={forcedStatus} onChange={e => setForcedStatus(e.target.value)}
+                  <input value={forcedStatus} aria-label="The answer’s number" onChange={e => setForcedStatus(e.target.value)}
                     className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300" />
                 </div>
               </div>
@@ -972,7 +972,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">Address</label>
-                  <input value={apiUrl} placeholder="/api/orders or https://api.example.com/orders" onChange={e => setApiUrl(e.target.value)}
+                  <input value={apiUrl} aria-label="Address" placeholder="/api/orders or https://api.example.com/orders" onChange={e => setApiUrl(e.target.value)}
                     className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
                 </div>
               </div>
@@ -983,7 +983,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
           {actionType === 'history' && (
             <div>
               <label className="block text-xs font-medium text-muted mb-1">What to do</label>
-              <Select value={historyMove} onChange={e => setHistoryMove(e.target.value as 'reload' | 'back' | 'forward')} className="w-full text-sm">
+              <Select value={historyMove} aria-label="What to do" onChange={e => setHistoryMove(e.target.value as 'reload' | 'back' | 'forward')} className="w-full text-sm">
                 <option value="reload">Reload the page</option>
                 <option value="back">Go back to the page before</option>
                 <option value="forward">Go forward again</option>
@@ -995,7 +995,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
           {actionType === 'set-offline' && (
             <div>
               <label className="block text-xs font-medium text-muted mb-1">The browser's network</label>
-              <Select value={offline} onChange={e => setOffline(e.target.value as 'on' | 'off')} className="w-full text-sm">
+              <Select value={offline} aria-label="The browser’s network" onChange={e => setOffline(e.target.value as 'on' | 'off')} className="w-full text-sm">
                 <option value="on">Go offline</option>
                 <option value="off">Go back online</option>
               </Select>
@@ -1008,7 +1008,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">Direction</label>
                 <Select
-                  value={scrollDir}
+                  value={scrollDir} aria-label="Direction"
                   onChange={e => setScrollDir(e.target.value as 'down' | 'up')} className="w-full text-sm">
                   <option value="down">Down</option>
                   <option value="up">Up</option>
@@ -1017,7 +1017,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">How far (pixels)</label>
                 <input
-                  type="number" min="0" value={scrollAmount}
+                  type="number" min="0" value={scrollAmount} aria-label="How far, in pixels"
                   onChange={e => setScrollAmount(e.target.value)}
                   className="w-full px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-brand-300"
                 />

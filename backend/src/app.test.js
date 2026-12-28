@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAllowedOrigin, isWorkerTraffic } from './app.js';
+import { isAllowedOrigin, isWorkerTraffic, outsideSignInLimit } from './app.js';
 
 test('isAllowedOrigin: allows a request with no Origin header (non-browser clients, e.g. curl/CLI)', () => {
   assert.equal(isAllowedOrigin(undefined), true);
@@ -41,4 +41,10 @@ test('isWorkerTraffic: no bypass without a credential, with a user or org creden
   assert.equal(isWorkerTraffic(workerReq('POST', '/workersfoo', 'qa_worker_abc'), keys), false);
   // An unset RUNNER_KEY must not make the empty string a system key.
   assert.equal(isWorkerTraffic({ method: 'PUT', path: '/runs/r1/status', headers: { authorization: 'Bearer ' } }, [undefined, '']), false);
+});
+
+test('the tight limit of the sign-in routes: opening pages does not use it up, guessing does', () => {
+  assert.equal(outsideSignInLimit({ method: 'GET', path: '/me' }), true);
+  assert.equal(outsideSignInLimit({ method: 'GET', path: '/config' }), true);
+  for (const [method, path] of [['POST', '/login'], ['POST', '/register'], ['POST', '/google'], ['POST', '/me'], ['PATCH', '/me'], ['GET', '/invitations/abc'], ['GET', '/sso/start']]) assert.equal(outsideSignInLimit({ method, path }), false, `${method} ${path}`);
 });

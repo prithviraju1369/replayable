@@ -193,8 +193,12 @@ app.use('/api', limiter);
 app.use('/api', workerLimiter);
 // Sign-in surfaces get a much tighter limit per address than the product API: these are
 // the routes a password guess, an invitation-token guess or a hand-off code guess goes to.
+// GET /me ("who is signed in?") is no such route: every page load asks it, and the people of
+// one office share one address, so 40 page loads there in five minutes held everybody
+// up. Like every other read it counts against the API's limit.
+export const outsideSignInLimit = (req) => req.method === 'GET' && (req.path === '/config' || req.path === '/me');
 const authLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: Number(process.env.AUTH_RATE_LIMIT || 40), standardHeaders: true, legacyHeaders: false,
-  skip: (req) => req.method === 'GET' && req.path === '/config',
+  skip: outsideSignInLimit,
   message: { ok: false, error: 'Too many attempts. Wait a few minutes and try again.' } });
 app.use('/api/auth', authLimiter);
 app.use('/api/auth/sso', publicSsoRouter);       // single sign-on: start, the provider's callback, the session
