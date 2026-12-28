@@ -4,7 +4,7 @@
 // steps (session table, run results, cross-browser matrix, copy / split / merge, add step).
 // The recorder and both replay engines define the types; this file only names them.
 
-import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, addressOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal, keyWords } from './stepWords.js';
+import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, timesWords, savedValueWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, addressOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal, keyWords } from './stepWords.js';
 
 /** Short sentence-case name of a step type (the badge text). */
 export const STEP_LABELS = {
@@ -184,7 +184,7 @@ function typedValue(step) {
   if (MADE_UP.test(v)) return v;
   // A password that was recorded and is kept encrypted: said as that, not as a name in braces.
   // The name in braces is for the technical view only ("Type the saved password into “password”").
-  if (/^\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v)) return step.input_type === 'password' || /PASSWORD|PASSCODE|SECRET/i.test(v) ? 'the saved password' : v;
+  if (/^\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v)) return step.input_type === 'password' || /PASSWORD|PASSCODE|SECRET/i.test(v) ? savedValueWords(v) || 'the saved password' : v;
   if (step.input_type === 'password') return 'a password';
   return v ? quoted(short(v, 40)) : 'nothing';
 }
@@ -195,7 +195,7 @@ function networkSentence(step) {
   // With the page the step was recorded on, a message to another site reads as that: "to another site (name)".
   if (step.action_type === 'assert-network-not-called') return `Check it never happens that ${callWords(spec, step.url)}`;
   const rules = networkRuleWords(spec);
-  return `Check that ${callWords(spec, step.url)}${whichCall(spec)}${rules.length ? ` and ${rules[0]}${rules.length > 1 ? `, and ${rules.length - 1} more` : ''}` : ''}`;
+  return `Check that ${callWords(spec, step.url)}${whichCall(spec)}${timesWords(spec)}${rules.length ? ` and ${rules[0]}${rules.length > 1 ? `, and ${rules.length - 1} more` : ''}` : ''}`;
 }
 /** Which of several requests a check that came from code reads (", the 2nd time"); '' for any
  *  other, so a recorded check reads as it always did (it says it under "When and how often"). */

@@ -5,6 +5,7 @@
 //    innerText, which has line breaks where the DOM has block boundaries);
 //  - only VISIBLE matches count: a hidden copy of the text earlier in the DOM neither
 //    satisfies "visible" nor blocks a later visible one, and does not fail "not visible";
+//    text in a closed section (<details>) is hidden too, though browsers give it a size;
 //  - first an element whose own text nodes contain it; failing that, text split across
 //    inline children ("<b>Order</b> confirmed") through the rendered text of the tightest
 //    element that contains it.
@@ -21,6 +22,7 @@ export function findVisibleTextInPage(looked) {
   const isVisible = (el) => {
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') return false;
+    if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) return false;
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
@@ -29,6 +31,7 @@ export function findVisibleTextInPage(looked) {
   const walk = (node) => { for (const el of node.children) { if (SKIP[el.tagName]) continue; all.push(el); if (el.shadowRoot) walk(el.shadowRoot); walk(el); } };
   walk(document.body);
   for (const el of all) {
+    if (el.tagName === 'DETAILS' && !el.open) continue;   // its own words are in the closed part; its heading is an element
     let own = '';
     for (const n of el.childNodes) if (n.nodeType === 3) own += ' ' + n.textContent;
     const haystack = normalize(own) || (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type) ? normalize(el.value) : '');

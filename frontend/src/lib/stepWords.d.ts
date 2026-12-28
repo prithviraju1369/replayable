@@ -91,6 +91,8 @@ export function otherSiteOf(spec?: CallSpec | null, pageUrl?: string | null): st
 export function waitWords(value: unknown): string;
 /** How a remembered value is called where a person reads it ("cart count"). */
 export function rememberedLabel(spec?: { name?: string; label?: string } | null): string;
+/** How many times a request should be sent, after its sentence: " exactly 1 time"; '' when the check does not ask. */
+export function timesWords(spec: unknown): string;
 /** "{{PASSWORD}}" as "the saved password"; null for anything that is not one saved name alone. */
 export function savedValueWords(value: unknown): string | null;
 /** What a check says, after "Check that"; '' for a step that is no check. */
