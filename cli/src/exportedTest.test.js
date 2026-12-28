@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { testsInFile, chosenTests, stepsToRun, namesWithoutValue } from './exportedTest.js';
+import { testsInFile, chosenTests, stepsToRun, namesWithoutValue, jobOf } from './exportedTest.js';
 
 const ID = '3f1c2a9e-0000-4000-8000-00000000000';
 const bundle = { formatVersion: 1, standaloneSessions: [], projects: [{ name: 'Shop', sessions: [
@@ -49,6 +49,13 @@ test('what has no value is named before anything runs', () => {
   assert.deepEqual(namesWithoutValue(tests[1].actions, { PASSWORD: 'x' }), []);
   const kept = testsInFile([{ actionType: 'remember', locatorValues: ['#a'], value: '{"name":"ORDER","from":"text"}' }, { actionType: 'fill', locatorValues: ['#b'], value: '{{ORDER}}' }]);
   assert.deepEqual(namesWithoutValue(kept[0].actions), []);
+});
+
+test('a value a step remembers is used, also when the command line gives one of the same name', () => {
+  const [t] = testsInFile([{ actionType: 'remember', locatorValues: ['#a'], value: '{"name":"ORDER","from":"text"}' }, { actionType: 'fill', locatorValues: ['#b'], value: '{{ORDER}} {{HOST}}' }]);
+  const given = { ORDER: 'old', HOST: 'h' };
+  assert.deepEqual(jobOf(t, given).variables, { HOST: 'h' });
+  assert.deepEqual(given, { ORDER: 'old', HOST: 'h' }, 'what was given is not changed');
 });
 
 const there = fs.existsSync(new URL('../../backend/src/lib/includedTests.js', import.meta.url));

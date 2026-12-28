@@ -29,5 +29,6 @@ test('a stopped batch: what passed without a check is counted as the list under 
   assert.equal(stoppedBatchLine('Asha', 0, 3, 0), 'Stopped by Asha: no test had finished');
   assert.deepEqual([stoppedAfter(2, 4), stoppedAfter(0, 4), stoppedAfter(1, 1)], ['After 2 of 4 steps', 'Before its first step', 'After 1 of 1 step']);
   assert.equal(stopBatchConfirm(1, 3).message, '1 of 3 tests is finished and keeps its result. 2 tests are not finished. They will be stopped.');
+  assert.equal(stopBatchConfirm(3, 3).message, 'All 3 tests have finished in the meantime: nothing is left to stop.');
   assert.equal(stopBatchConfirm(0, 1, 'runs').message, '1 run is not finished. It will be stopped.');
 });

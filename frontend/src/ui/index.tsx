@@ -255,8 +255,8 @@ export function Table({ children, className }: { children: ReactNode; className?
     </div>
   );
 }
-export function THead({ children }: { children: ReactNode }) {
-  return <thead className="bg-raised/60 text-xs text-muted border-b border-line">{children}</thead>;
+export function THead({ children, className }: { children: ReactNode; className?: string }) {
+  return <thead className={cx('bg-raised/60 text-xs text-muted border-b border-line', className)}>{children}</thead>;
 }
 export function TH({ children, className, align = 'left' }: { children?: ReactNode; className?: string; align?: 'left' | 'right' | 'center' }) {
   return <th className={cx('px-3 py-2.5 font-medium', align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left', className)}>{children}</th>;

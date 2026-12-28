@@ -17,7 +17,7 @@ export function stopBatchConfirm(done: number, of: number, what: 'batch' | 'runs
   const left = Math.max(0, of - done), one = what === 'batch' ? 'test' : 'run';
   return {
     title: what === 'batch' ? 'Stop this batch?' : 'Stop all runs of this comparison?',
-    message: `${done ? `${done} of ${of} ${one}s ${done === 1 ? 'is finished and keeps its result' : 'are finished and keep their results'}. ` : ''}${left} ${left === 1 ? `${one} is not finished. It will be stopped` : `${one}s are not finished. They will be stopped`}.`,
+    message: !left ? `${of === 1 ? `The ${one} has` : `All ${of} ${one}s have`} finished in the meantime: nothing is left to stop.` : `${done ? `${done} of ${of} ${one}s ${done === 1 ? 'is finished and keeps its result' : 'are finished and keep their results'}. ` : ''}${left} ${left === 1 ? `${one} is not finished. It will be stopped` : `${one}s are not finished. They will be stopped`}.`,
     confirmLabel: what === 'batch' ? 'Stop batch' : 'Stop all runs', cancelLabel: 'Keep running', danger: true,
   } as const;
 }

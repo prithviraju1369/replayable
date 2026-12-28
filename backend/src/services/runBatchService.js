@@ -413,13 +413,15 @@ export async function runOneBatchedSession(batchId, run, session, environmentId,
     // HEADER_* / PROXY_URL out of the steps and refuses a variable nothing defines.
     // `variables` = the environment's own only: headers, proxy and browser settings never
     // come from a dataset row or a recorded secret.
-    const { environmentVariables: variables, stepVariables, actions: runActions, made } = await prepareRun({ environmentId, sessionId: session.id, actions, includedSessionIds, datasetRowId: datasetRowId || run.dataset_row_id || null });
+    const asked = { environmentId, sessionId: session.id, actions, includedSessionIds, datasetRowId: datasetRowId || run.dataset_row_id || null };
+    // A BrowserStack browser is in their data centre: a site on the person's own network is not there.
+    // Looked at first: a run that cannot go there takes no number of a counter.
+    if (grid && isPrivateAddress(firstAddress(substituteVariables(actions, (await prepareRun({ ...asked, checkOnly: true })).environmentVariables)))) throw new Error(GRID_PRIVATE_ADDRESS_MESSAGE);
+    const { environmentVariables: variables, stepVariables, actions: runActions, made } = await prepareRun(asked);
     // The run exists before its values do: what it made up is written on it now, before it is
     // sent out (its page says "Made new for this run").
     await runService.keepMade(run.id, made);
 
-    // A BrowserStack browser is in their data centre: a site on the person's own network is not there.
-    if (grid && isPrivateAddress(firstAddress(substituteVariables(actions, variables)))) throw new Error(GRID_PRIVATE_ADDRESS_MESSAGE);
     // Our cloud drives it, also for a pipeline's own batch (`onWorker`): the BrowserStack key never
     // reaches a computer (as for one test: routes/runs.js). Every plan with these browsers has the cloud.
     const gridJob = grid ? gridJobPayload(grid.target, { ...grid.creds, sessionName: `${grid.name || 'Test'} · ${gridLabel(grid.target)}`, buildName: grid.build || project?.name, projectName: project?.name }) : null;

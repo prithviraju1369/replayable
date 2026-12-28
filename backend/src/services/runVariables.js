@@ -10,7 +10,7 @@ import * as datasetService from './datasetService.js';
 import * as sessionSecrets from './sessionSecrets.js';
 import { scopeVariables } from './runService.js';
 import { layerSources, SOURCE, isSharedSecret } from '../lib/browserRunSecrets.js';
-import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep, stepsThatRun } from '../lib/variables.js';
+import { variablesWrittenWrong, rewriteBaseUrl, stepVariables, substituteVariables, unresolvedVariables, isTransportKey, withoutEnvironmentOnly, referencedNames, rememberedByStep, rememberedForSure, stepsThatRun } from '../lib/variables.js';
 import { generateValues, namesToMake, madeUpProblem, madeForReader, runTimezone, isGeneratedName } from '../lib/generatedValues.js';
 import { NAME_RULE, KINDS, SECRET_KINDS, makeValue, newRunId, namesInTemplate, fillTemplate, isReservedForRuns } from '../lib/placeholderFormat.js';
 import { cycleProblem, takeCounter } from './dynamicPlaceholderService.js';
@@ -117,10 +117,16 @@ async function ownNumbers(actions, sessionId) {
 }
 // `browserTimezone`: for a run in the person's own browser, the time zone that browser says it is in
 // (the recorder sends it with the request). The days the run makes up ({{TODAY}}) are that zone's.
-// A run that is prepared here is sent out (or refused): it takes the next number of each counter it
-// uses. Anything else that reads a run's values (resolveRunLayers alone) takes none.
-export async function prepareRun({ environmentId = null, sessionId, actions = [], datasetRowId = null, includedSessionIds = [], browserTimezone = null }) {
-  const { variables, environmentVariables, sources, recordedIn, generated, placeholderNames, secretNames, templateUses } = await resolveRunLayers({ environmentId, sessionId, actions, datasetRowId, includedSessionIds, browserTimezone, takeCounters: true });
+// A run that is prepared here is sent out: it takes the next number of each counter it uses, and only
+// once nothing refuses it (a refused run used up a number: found 2026-12-28). `checkOnly`: the caller has
+// refusals of its own to make first; it takes no number, and when the answer says `counters` the caller
+// prepares again without it. Anything else that reads a run's values (resolveRunLayers alone) takes none.
+export async function prepareRun({ checkOnly = false, ...args }) {
+  const checked = await prepare(args, false);
+  return checkOnly || !checked.counters ? checked : prepare(args, true);
+}
+async function prepare({ environmentId = null, sessionId, actions = [], datasetRowId = null, includedSessionIds = [], browserTimezone = null }, takeCounters) {
+  const { variables, environmentVariables, sources, recordedIn, generated, placeholderNames, secretNames, templateUses, counters } = await resolveRunLayers({ environmentId, sessionId, actions, datasetRowId, includedSessionIds, browserTimezone, takeCounters });
   let rewritten;
   try { rewritten = rewriteBaseUrl(actions, environmentVariables.BASE_URL); }
   catch (err) {
@@ -133,6 +139,7 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const secretCondition = secretConditionRefusal(rewritten.actions, sources);
   if (secretCondition) throw secretCondition;
   const forSteps = stepVariables(variables);
+  for (const name of rememberedForSure(rewritten.actions)) delete forSteps[name];
   // What a step that is turned off says is not looked at: the run leaves it out.
   const live = stepsThatRun(rewritten.actions);
   const found = await wronglyWritten(live, forSteps, sessionId);
@@ -158,7 +165,7 @@ export async function prepareRun({ environmentId = null, sessionId, actions = []
   const sent = scopeVariables(rewritten.actions, forSteps);
   const madeHere = Object.fromEntries(Object.entries(generated || {}).filter(([name]) => Object.prototype.hasOwnProperty.call(sent, name) && sent[name] === generated[name]));
   const made = hidePrivate(madeForReader(rewritten.actions, madeHere, sources, { also: placeholderNames }), { secretNames, templateUses, sources });
-  return { variables, environmentVariables, sources, recordedIn, made, stepVariables: forSteps, actions: rewritten.actions, baseUrl: { from: rewritten.from, to: rewritten.to, rewritten: rewritten.rewritten } };
+  return { variables, environmentVariables, sources, recordedIn, made, counters, stepVariables: forSteps, actions: rewritten.actions, baseUrl: { from: rewritten.from, to: rewritten.to, rewritten: rewritten.rewritten } };
 }
 
 // `datasetRowId` is the row of THIS run ("run once per row"); without it the session's own
@@ -279,7 +286,7 @@ export async function resolveRunLayers({ environmentId = null, sessionId, action
     const [other] = recorders;
     if (other) recordedIn[name] = other;
   }
-  return { variables, environmentVariables, sources, recordedIn, generated, placeholderNames: Object.keys(ws.values), secretNames: ws.secret, templateUses: ws.templateUses };
+  return { variables, environmentVariables, sources, recordedIn, generated, placeholderNames: Object.keys(ws.values), secretNames: ws.secret, templateUses: ws.templateUses, counters: ws.counters };
 }
 
 const PRIVATE_SOURCES = new Set([SOURCE.ENVIRONMENT_SECRET, SOURCE.DATASET_SECRET, SOURCE.RECORDED]);
@@ -387,5 +394,5 @@ export async function workspaceValues({ sessionId, actions = [], defined = {}, t
   };
   for (const t of templates) fill(t.name);
   if (problems.length) throw Object.assign(unresolved([...new Set(problems)].join(' ')), missing.length ? { variables: missing } : {});
-  return { values: { ...values, ...filled }, builtins, secret, templateUses };
+  return { values: { ...values, ...filled }, builtins, secret, templateUses, counters: [...rows.values()].some(r => r.kind === 'counter') };
 }

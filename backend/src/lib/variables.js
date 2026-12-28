@@ -253,6 +253,26 @@ export function unresolvedVariables(actions, variables = {}) {
   }
   return [...byName.entries()].map(([name, steps]) => ({ name, steps }));
 }
+// The names a step of this run remembers for certain, and that no step uses before it does: from
+// that step on the name is the remembered value, also when the environment, the dataset row or the
+// recording has one of the same name (its value would be put into the steps before the run starts,
+// so the remembered one was never used: found 2026-12-28). Not one that may not be remembered (in
+// a block, only if shown, a step whose failure is let pass): then the given value is what is left.
+export function rememberedForSure(actions) {
+  const used = new Set(), sure = new Set();
+  let depth = 0;
+  const ordered = (actions || []).map((action, i) => ({ action, n: Number(action?.sequence ?? i + 1) })).sort((a, b) => a.n - b.n);
+  for (const { action: a } of ordered) {
+    const type = a?.action_type ?? a?.actionType;
+    if (type === 'block-start') depth++;
+    if (type === 'block-end') depth--;
+    if (leftOut(a)) continue;
+    for (const name of referencedInStep(a)) used.add(name);
+    if (depth > 0 || a?.when_keys?.length || a?.only_if_shown || a?.onlyIfShown || a?.warn_only || a?.warnOnly) continue;
+    for (const name of rememberedByStep(a)) if (!used.has(name)) sure.add(name);
+  }
+  return [...sure];
+}
 // A variable written so that the run would type its letters, or look for them: {{USERNAME}), {{{{DAY}}}}
 // (selectorVariables.js writtenWrong). Every place of a step, but not what a page said (a dialog's
 // message) and not the label of a remembered value. → [{ step, text, name, doubled }]

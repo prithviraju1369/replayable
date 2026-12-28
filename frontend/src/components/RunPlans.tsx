@@ -205,7 +205,7 @@ export function RunPlans({ askedTag = '' }: { askedTag?: string }) {
 
   return (
     <section aria-label="Batch plans" data-testid="saved-batches" className="mb-8 border border-line rounded-md bg-card">
-      <div className="flex items-start justify-between gap-3 p-4">
+      <div className="flex max-sm:flex-col items-start justify-between gap-3 p-4">
         <div>
           <h2 className="text-sm font-semibold text-ink">Batch plans</h2>
           <p className="text-sm text-muted mt-1">A batch plan says which tests run together and how: the environment, the screen size and the browsers. Make it once, then run it here, on a schedule or from your pipeline. Open a plan to change how it runs.</p>

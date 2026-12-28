@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { listRunBatches, stopBatch } from '../lib/api';
+import { fetchRunBatch, listRunBatches, stopBatch } from '../lib/api';
 import type { RunBatchSummary } from '../lib/api';
 import { DateTime, Duration } from '../ui/format';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../ui/confirm';
 import { hadEnded, stopBatchConfirm } from '../lib/runWords';
+import { StopBatchCount, overOf } from '../components/StopBatchCount';
 import { jiraScopeLabel } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
 import { Button, StatusBadge, Page, PageHeader, Select, usePageTitle, Table, THead, TH, TR, TD, ListToolbar, Pager, usePaging } from '../ui';
@@ -18,6 +19,7 @@ const checksNothing = (b: RunBatchSummary) => b.status === 'completed' && (b.unc
 
 // Batches: the batch plans (the one way to run several tests, owner 2026-12-14: "if we can create plans
 // correctly there is no batch separately required") and, under them, the result of every run.
+const PHONE_LINE = 'max-sm:block max-sm:py-0.5!';
 export function Batches() {
   usePageTitle('Batches');
   const [batches, setBatches] = useState<RunBatchSummary[]>([]);
@@ -46,7 +48,7 @@ export function Batches() {
   // Stop from the list: the same question and the same words as on the batch's own page.
   async function stop(b: RunBatchSummary) {
     const of = b.run_count ?? 0, done = (b.passed_count ?? 0) + (b.failed_count ?? 0) + (b.unchecked_count ?? 0) + (b.known_issue_count ?? 0);
-    if (stopping || !(await confirm(stopBatchConfirm(done, of)))) return;
+    if (stopping || !(await confirm({ ...stopBatchConfirm(done, of), message: <StopBatchCount done={done} of={of} read={() => fetchRunBatch(b.id).then(d => overOf(d.runs))} /> }))) return;
     setStopping(b.id);
     try {
       const out = await stopBatch(b.id);
@@ -122,8 +124,9 @@ export function Batches() {
               <option value="oldest">Oldest first</option>
             </Select>
           </ListToolbar>
+          {/* On a phone each batch is a block of lines, so that Stop and View need no sideways scrolling. */}
           <Table>
-            <THead>
+            <THead className="max-sm:hidden">
               <tr>
                 <TH>What ran</TH>
                 <TH>Environment</TH>
@@ -136,13 +139,13 @@ export function Batches() {
             </THead>
             <tbody>
               {paging.rows.map(b => (
-                <TR key={b.id}>
-                  <TD>{b.saved_batch_id ? <Link to={`/batches/plans/${b.saved_batch_id}`} className="hover:underline" title="Open the batch plan">{matchLabel(b)}</Link> : matchLabel(b)}
+                <TR key={b.id} className="max-sm:block max-sm:py-2">
+                  <TD className={PHONE_LINE}>{b.saved_batch_id ? <Link to={`/batches/plans/${b.saved_batch_id}`} className="hover:underline" title="Open the batch plan">{matchLabel(b)}</Link> : matchLabel(b)}
                     {(!!b.browsers?.length || b.triggered_by === 'schedule') && <span className="block text-xs text-muted mt-0.5" data-testid="batch-row-how">{[b.browsers?.length ? engineNames(b.browsers) : '', b.triggered_by === 'schedule' ? 'started by a schedule' : ''].filter(Boolean).join(' · ')}</span>}
                   </TD>
-                  <TD className="text-muted">{b.environment_name}</TD>
-                  <TD className="text-muted">{projectLabel(b)}</TD>
-                  <TD className="max-w-xs">
+                  <TD className={`text-muted ${b.environment_name ? PHONE_LINE : 'max-sm:hidden'}`}>{b.environment_name}</TD>
+                  <TD className={`text-muted ${PHONE_LINE}`}>{projectLabel(b)}</TD>
+                  <TD className={`sm:max-w-xs ${PHONE_LINE}`}>
                     {/* A batch that started no run did not fail a test: it says why it did not run. */}
                     {b.stopped_at
                       ? <><StatusBadge status="skipped" label="Stopped" />{b.verdict_line && <span className="block text-xs text-muted mt-1 whitespace-normal" data-testid="batch-row-verdict">{b.verdict_line}</span>}</>
@@ -152,9 +155,9 @@ export function Batches() {
                       ? <span className="block text-xs font-medium text-warning-fg whitespace-normal" data-testid="batch-row-verdict" title="A test without a check passes whenever its steps can be done, even when the page is wrong.">{b.verdict_line}</span>
                       : <><StatusBadge status={b.status === 'completed' && (b.known_issue_count ?? 0) > 0 ? 'warned' : b.status} label={b.status === 'completed' && (b.known_issue_count ?? 0) > 0 ? 'Passed with a known issue' : undefined} />{b.verdict_line && <span className="block text-xs text-muted mt-1 whitespace-normal" data-testid="batch-row-verdict">{b.verdict_line}</span>}</>}
                   </TD>
-                  <TD className="text-muted whitespace-nowrap"><DateTime value={b.created_at} /></TD>
-                  <TD className="text-muted whitespace-nowrap">{b.took_ms != null && <span data-testid="batch-row-took"><Duration ms={b.took_ms} className="tabular-nums" /></span>}</TD>
-                  <TD align="right">{b.status === 'running' && !viewOnly && <Button size="sm" variant="ghost" className="mr-2" data-testid="stop-batch-row" disabled={stopping === b.id} onClick={() => stop(b)} aria-label={`Stop batch ${matchLabel(b)}`}>{stopping === b.id ? 'Stopping…' : 'Stop'}</Button>}<Link to={`/batches/${b.id}`} className="text-brand-600 hover:underline whitespace-nowrap" aria-label={`View batch ${matchLabel(b)}`}>View →</Link></TD>
+                  <TD className={`text-muted whitespace-nowrap ${PHONE_LINE}`}><DateTime value={b.created_at} /></TD>
+                  <TD className={`text-muted whitespace-nowrap ${b.took_ms != null ? PHONE_LINE : 'max-sm:hidden'}`}>{b.took_ms != null && <span data-testid="batch-row-took"><Duration ms={b.took_ms} className="tabular-nums" /></span>}</TD>
+                  <TD align="right" className={`max-sm:text-left! ${PHONE_LINE}`}>{b.status === 'running' && !viewOnly && <Button size="sm" variant="ghost" className="mr-2" data-testid="stop-batch-row" disabled={stopping === b.id} onClick={() => stop(b)} aria-label={`Stop batch ${matchLabel(b)}`}>{stopping === b.id ? 'Stopping…' : 'Stop'}</Button>}<Link to={`/batches/${b.id}`} className="text-brand-600 hover:underline whitespace-nowrap" aria-label={`View batch ${matchLabel(b)}`}>View →</Link></TD>
                 </TR>
               ))}
             </tbody>

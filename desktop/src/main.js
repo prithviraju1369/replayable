@@ -30,6 +30,7 @@ import { createNetRelay, chooseApiBase } from './netRelay.js';
 import { EngineInstalls } from './engineInstalls.js';
 import { sessionState, sessionMessage, decideFiring, couldNotReach, shouldNotify, quitWarning } from './scheduleGuard.js';
 import { PlatformApi } from './platformApi.js';
+import { schedulesOf, withSchedulesOf, belongsHere, waitingElsewhere, leftBehindMessage } from './workspaceSchedules.js';
 import { deriveDashboardUrl, applySession, rememberWorkerKey, signedOut, serverFor, onServer } from './account.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -265,6 +266,7 @@ async function fireSchedule(sessionId, schedule, { lastTry = true } = {}) {
     new Notification({ title: 'Replayable', body: outcome.state === 'skipped' ? `${title}${outcome.message}` : outcome.message }).show();
   }
   schedule.lastOutcome = outcome;
+  belongsHere(schedule, settings.orgId);
   saveSettings(settings); broadcast(); // lastRunAt / lastOutcome moved
   return { skipped: outcome.state === 'skipped' };
 }
@@ -281,9 +283,13 @@ function currentJob() {
   return job ? { runId: job.runId, title: runTitles.get(job.runId) || null } : null;
 }
 
+// The schedules of the workspace signed in to (workspaceSchedules.js): what is shown and what fires.
+function schedulesHere() { return schedulesOf(settings.schedules, settings.orgId); }
+function reloadSchedules() { scheduler?.reload(schedulesHere()); }
+
 // Schedules as the pages see them: each with when it fires next.
 function schedulesWithNext() {
-  return (settings.schedules || []).map((s) => {
+  return schedulesHere().map((s) => {
     const due = s?.enabled && scheduler ? scheduler.nextRun(s) : null;
     return { ...s, nextRunAt: due === null || due === undefined ? null : new Date(due || Date.now()).toISOString() };
   });
@@ -324,6 +330,7 @@ function status() {
     // Chromium, Firefox, WebKit: { id, label, installed, installing: { percent, total, forRun } | null, error }.
     browsers: engines.snapshot(worker?.download || null),
     schedules: schedulesWithNext(),
+    schedulesElsewhere: waitingElsewhere(settings.schedules, settings.orgId, settings.orgs),
     startAtLogin: startAtLoginStatus(),
     // No self-update in the open-source edition: a new version is installed by hand.
     update: { automatic: false, ready: null, available: null, downloadUrl: null },
@@ -535,6 +542,7 @@ async function logout() {
   if (preparing) pausedMeanwhile = true;
   await worker?.stop();
   settings = signedOut(settings); saveSettings(settings);
+  reloadSchedules();
   api = new PlatformApi(settings.apiUrl, null);
   workerKeyError = null;
   broadcast();
@@ -547,7 +555,11 @@ async function logout() {
 async function adoptSession(session, { pushToDashboard = true } = {}) {
   const wasRunning = worker?.state === 'running' || worker?.state === 'starting';
   await worker?.stop();
+  const from = { id: settings.orgId, name: settings.orgName };
   settings = applySession(settings, session); saveSettings(settings);
+  reloadSchedules();
+  const stops = leftBehindMessage(settings.schedules, from, { id: settings.orgId, name: settings.orgName });
+  if (stops) new Notification({ title: 'Replayable', body: stops }).show();
   api = new PlatformApi(settings.apiUrl, settings.token);
   workerKeyError = null;
   renewFailed = false;
@@ -658,8 +670,8 @@ function wireIpc() {
   handle('desktop:schedules', (schedules) => {
     // `nextRunAt` is computed for the page (status()), never stored; a time of day that is not one is dropped.
     const clean = (Array.isArray(schedules) ? schedules : []).filter(s => s && typeof s === 'object').map(({ nextRunAt, atTime, ...s }) => (parseTimeOfDay(atTime) ? { ...s, atTime: String(atTime).trim(), everyMinutes: 1440 } : s));
-    settings = { ...settings, schedules: clean }; saveSettings(settings);
-    scheduler.reload(settings.schedules); broadcast();
+    settings = { ...settings, schedules: withSchedulesOf(settings.schedules, settings.orgId, clean) }; saveSettings(settings);
+    reloadSchedules(); broadcast();
     return { ok: true };
   });
   handle('desktop:runNow', async (sessionId) => {
@@ -712,7 +724,8 @@ app.whenReady().then(async () => {
   worker = new WorkerProcess({ onChange: broadcast, onDownloadEnd: () => engines.refresh() });
   engines.refresh();
   scheduler = new Scheduler({ trigger: fireSchedule });
-  scheduler.reload(settings.schedules);
+  for (const s of settings.schedules || []) belongsHere(s, settings.orgId);
+  reloadSchedules();
   watchSession().catch(() => {});
   setInterval(() => watchSession().catch(() => {}), 15 * 60_000).unref?.();
   wireIpc();
@@ -737,7 +750,7 @@ app.on('window-all-closed', (e) => { e?.preventDefault?.(); }); // tray app: kee
 app.on('before-quit', (event) => {
   if (!app.isQuitting) {
     if (quitAsking) { event.preventDefault(); return; }
-    const warning = settings ? quitWarning(settings.schedules) : null;
+    const warning = settings ? quitWarning(schedulesHere()) : null;
     if (warning) {
       event.preventDefault();
       quitAsking = true;

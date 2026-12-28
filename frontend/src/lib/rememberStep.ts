@@ -77,6 +77,20 @@ export function suggestedName(from: { js?: string; keep?: string; words?: string
 export function nameProblem(name: string, taken: string[]): string | null {
   return !name ? 'Give the value a name.' : !/^[A-Z][A-Z0-9_]*$/.test(name) ? 'A name has capital letters, digits and _ only, and starts with a letter.' : isGeneratedName(name) ? 'That name is one a run fills in by itself.' : taken.includes(name) ? 'Another step of this test remembers a value under this name.' : null;
 }
+/**
+ * A name the environment or a recorded secret has too. A run gives the steps after this one the remembered value
+ * (backend lib/variables.js rememberedForSure), unless a step before it uses the name or it may not be remembered at all:
+ * then the given value is put in everywhere, and the name cannot be used. `at`: the place in the test (the step's number,
+ * or the step it goes after plus a half); `unsure`: the step is optional or lets its failure pass.
+ */
+export function nameAlsoGiven(name: string, given: string[], steps: { sequence: number; action_type: string | null }[], at: number, unsure = false): { problem?: string; note?: string } {
+  if (!name || !given.includes(name)) return {};
+  const before = steps.filter(s => Number(s.sequence) < at);
+  const used = new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`);
+  const depth = before.reduce((n, s) => n + (s.action_type === 'block-start' ? 1 : s.action_type === 'block-end' ? -1 : 0), 0);
+  if (unsure || depth > 0 || before.some(s => used.test(JSON.stringify(s)))) return { problem: 'The environment or a recorded secret already gives a value of this name, and later steps would get that one. Choose another name.' };
+  return { note: 'The environment or a recorded secret has a value of this name too. Steps after this one use the remembered value.' };
+}
 export function pageValueProblem(js: string): string | null {
   const v = js.trim();
   if (!v) return 'Write the name of the value, such as window.innerHeight.';

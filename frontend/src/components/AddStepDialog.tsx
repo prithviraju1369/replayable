@@ -25,7 +25,7 @@ import { KeepMoreFields, KeepSelect, type KeepMore } from './KeepSelect';
 import { OTHER_FRAME, sameFrame, sizeAgainst, sizeProblem, startSize } from '../lib/sizeRule';
 import { rememberedInTest } from '../lib/remembered';
 import { THING_RULES, WORKED_OUT, namesIn, type ThingRule, afterItsChecks } from '../lib/thingRules';
-import { KEEPS, KEEPS_WITH_PART, PAGE_VALUES, keepProblem, keptKind, sizesAmong, elementSpec, nameProblem, normalizeName, pageValueProblem, suggestedName } from '../lib/rememberStep';
+import { KEEPS, KEEPS_WITH_PART, PAGE_VALUES, keepProblem, keptKind, sizesAmong, elementSpec, nameAlsoGiven, nameProblem, normalizeName, pageValueProblem, suggestedName } from '../lib/rememberStep';
 
 // 'compare' is not in the dialog's own list: it is opened set to it, by "Compare it with another value".
 type ActionType = 'check' | 'remember' | 'browser' | 'element' | 'assert-browser' | 'page-value' | 'wait' | 'navigate' | 'wait-for-url' | 'click' | 'fill' | 'select' | 'hover' | 'press' | 'scroll' | 'history' | 'reopen' | 'set-offline' | 'api-call' | 'run-test' | 'force-response' | 'db-query' | 'email' | 'block' | 'compare';
@@ -51,6 +51,8 @@ interface Props {
   keepOf?: string | null;
   /** the default environment's variables that are not secret: an "only if" may look at them */
   environmentNames?: string[];
+  /** every name the default environment or a recorded secret of the test gives a value, secret ones too */
+  givenNames?: string[];
 }
 
 // The usability review of 2026-12-06 (B1, F16): the commonest thing a tester adds, a check of what the
@@ -118,7 +120,7 @@ export function stepOption(a: { sequence: number; action_type: string | null }, 
 // Playwright key names, the form the recorder stores for `press` steps.
 const COMMON_KEYS = ['Enter', 'Escape', 'Tab', 'Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
-export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, checkOf = null, keepOf = null, environmentNames = [], timeZone = null }: Props) {
+export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm, onClose, projectId = null, sessionId = null, lastRunId = null, compare = null, checkOf = null, keepOf = null, environmentNames = [], givenNames = [], timeZone = null }: Props) {
   const [afterSeq, setAfterSeq] = useState<string>(initialAfter != null ? String(checkOf || keepOf ? afterItsChecks(actions, initialAfter) : initialAfter) : 'end');
   const [actionType, setActionType] = useState<ActionType>(compare ? 'compare' : keepOf ? 'remember' : 'check');
   // "Check something on the page"
@@ -176,7 +178,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const worked = actionType === 'check' && checkKind === 'thing' && thingRule ? WORKED_OUT[thingRule] : undefined;
   const takenNames = rememberedInTest(actions as Parameters<typeof rememberedInTest>[0]).map(r => r.name);
   // (a name typed under "Remember a value" is no name for a check, which has no such box)
-  const keepName = (worked ? null : ownName) ?? suggestedName(keepFrom === 'page' && !worked ? { js: pageValue || otherValue } : { keep: worked ? thingRule : keep, words: thingBy === 'words' ? thingWords : '' }, takenNames);
+  const keepName = (worked ? null : ownName) ?? suggestedName(keepFrom === 'page' && !worked ? { js: pageValue || otherValue } : { keep: worked ? thingRule : keep, words: thingBy === 'words' ? thingWords : '' }, [...takenNames, ...givenNames]);
   const compareUses = namesUsed(compareLeft, compareTerms);
   // The remembered values a check uses: it goes after the steps that remember them.
   const checkUses = actionType !== 'check' ? [] : checkKind !== 'thing' ? namesIn(checkText) : thingRule === 'size' ? namesIn(String(sizeRule.value ?? '')) : thingRule === 'says' || thingRule === 'contains' || thingRule === 'number' || worked ? namesIn(thingValue) : thingRule === 'attribute' && !ATTRIBUTE_OPS_WITHOUT_VALUE.has(attrOp) ? namesIn(attrValue) : [];
@@ -228,6 +230,9 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   const resolvedAfter = shownAfter === 'end'
     ? (actions.length > 0 ? actions[actions.length - 1].sequence : null)
     : (shownAfter === 'start' ? null : Number(shownAfter));
+  // The name is one the environment has too: refused, or said, by where the step goes.
+  const alsoGiven = worked ? {} : nameAlsoGiven(keepName.replace(/_+$/, ''), givenNames, actions as Parameters<typeof nameAlsoGiven>[2], (resolvedAfter ?? 0) + 0.5);
+  const keepNameProblem = nameProblem(keepName, takenNames) || alsoGiven.problem || null;
   // What the test remembers: a check that uses one goes after the step that remembers it.
   const keptNames = remembered.map(r => r.name);
   const compareProblem = actionType === 'compare'
@@ -256,7 +261,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
   }
   // "Remember a value": the step it becomes, or what is still missing.
   function rememberStep(keep_ = keep, more = keepMore, partOf = keepPart): { action?: { actionType: string; locatorType?: string | null; locatorValues?: string[]; frameChain?: unknown[]; code?: Record<string, unknown>; value: string }; problem?: string } {
-    const js = (pageValue || otherValue).trim(), name = keepName.replace(/_+$/, ''), wrongName = nameProblem(name, takenNames);
+    const js = (pageValue || otherValue).trim(), name = keepName.replace(/_+$/, ''), wrongName = nameProblem(name, takenNames) || alsoGiven.problem || null;
     if (keepFrom === 'page' && !worked) {
       const problem = pageValueProblem(js) || wrongName;
       return problem ? { problem } : { action: { actionType: 'remember', value: JSON.stringify({ name, from: 'js', js }) } };
@@ -727,8 +732,8 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                 <label className="block text-xs font-medium text-muted mb-1">Name to remember it by</label>
                 <input value={keepName} aria-label="Name to remember it by" spellCheck={false} onChange={e => setOwnName(normalizeName(e.target.value))}
                   className="w-full px-3 py-2 border rounded-md text-sm font-mono outline-none focus:ring-2 focus:ring-brand-300" />
-                {keepName && nameProblem(keepName, takenNames) ? <p className="mt-1 text-xs text-danger-fg">{nameProblem(keepName, takenNames)}</p>
-                  : <p className="mt-1 text-xs text-subtle">To check it later, open the new step’s menu and choose “Compare it with another value”.</p>}
+                {keepName && keepNameProblem ? <p className="mt-1 text-xs text-danger-fg">{keepNameProblem}</p>
+                  : <p className="mt-1 text-xs text-subtle">{alsoGiven.note ? `${alsoGiven.note} ` : ''}To check it later, open the new step’s menu and choose “Compare it with another value”.</p>}
               </div>
               {checkMade && <p className="text-xs text-muted" data-testid="remember-reads">The step reads: <span className="text-ink">{plainStep({ action_type: 'remember', value: checkMade.value, locator_value_1: checkMade.locatorValues?.[0] ?? null } as any)}</span></p>}
             </div>

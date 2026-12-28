@@ -63,34 +63,42 @@ export async function forRun(orgId, sessionId, projectId = null, auth = null) {
   if (!s) throw bad(404, 'START_AFTER_NOT_FOUND', 'The test to start after is not in this workspace');
   const title = s.title || 'Untitled test';
   if (s.status === 'recording') throw bad(422, 'START_AFTER_RECORDING', `“${title}” is still being recorded, so a run cannot start after it yet`);
-  let prepared, includedSessionIds;
+  let prepared, includedSessionIds, asked;
   try {
     const run = await actionsForRun(s.id);
     if (!run.actions.length) throw bad(422, 'START_AFTER_EMPTY', `“${title}” has no steps, so a run cannot start after it`);
     includedSessionIds = run.includedSessionIds;
-    prepared = await prepareRun({ environmentId: s.environment_id || null, sessionId: s.id, actions: run.actions, includedSessionIds });
+    // A counter's number is taken when nothing refuses the start any more (below).
+    asked = { environmentId: s.environment_id || null, sessionId: s.id, actions: run.actions, includedSessionIds };
+    prepared = await prepareRun({ ...asked, checkOnly: true });
   } catch (err) {
     if (String(err.code || '').startsWith('START_AFTER_')) throw err;
     throw bad(422, 'START_AFTER_CANNOT_RUN', `“${title}” cannot run first: ${String(err.message || err).split('\n')[0]}`);
   }
-  const variables = scopeVariables(prepared.actions, prepared.stepVariables);
-  const privateNames = Object.keys(variables).filter(n => isPrivateSource(prepared.sources?.[n]));
-  // The values go to whoever asks. On a person's own computer (the desktop app runs the assistant with
-  // the person's sign-in) that is the rule of a run in their own browser (lib/browserRunSecrets.js): an
-  // environment's or dataset's secret only for an owner or admin, a recorded one also for the person who
-  // recorded it. The cloud's run (its own narrow credential, held by our runner) is a worker: not affected.
-  if (auth?.scope !== 'agent-run') {
-    const recordedBy = {};
-    const otherIds = [...new Set(Object.values(prepared.recordedIn || {}))].filter(Boolean);
-    if (otherIds.length) {
-      const { rows } = await query('SELECT id, created_by FROM sessions WHERE id = ANY($1)', [otherIds]);
-      const creatorOf = new Map(rows.map(c => [c.id, c.created_by]));
-      for (const [name, id] of Object.entries(prepared.recordedIn)) recordedBy[name] = creatorOf.get(id) ?? null;
+  const looked = async () => {
+    const variables = scopeVariables(prepared.actions, prepared.stepVariables);
+    const privateNames = Object.keys(variables).filter(n => isPrivateSource(prepared.sources?.[n]));
+    // The values go to whoever asks. On a person's own computer (the desktop app runs the assistant with
+    // the person's sign-in) that is the rule of a run in their own browser (lib/browserRunSecrets.js): an
+    // environment's or dataset's secret only for an owner or admin, a recorded one also for the person who
+    // recorded it. The cloud's run (its own narrow credential, held by our runner) is a worker: not affected.
+    if (auth?.scope !== 'agent-run') {
+      const recordedBy = {};
+      const otherIds = [...new Set(Object.values(prepared.recordedIn || {}))].filter(Boolean);
+      if (otherIds.length) {
+        const { rows } = await query('SELECT id, created_by FROM sessions WHERE id = ANY($1)', [otherIds]);
+        const creatorOf = new Map(rows.map(c => [c.id, c.created_by]));
+        for (const [name, id] of Object.entries(prepared.recordedIn)) recordedBy[name] = creatorOf.get(id) ?? null;
+      }
+      const reason = refusalReason({ sources: prepared.sources, names: namesCarried(Object.keys(variables), prepared.baseUrl), auth, createdBy: s.created_by, recordedBy });
+      if (reason) throw bad(403, 'START_AFTER_PRIVATE', reason === 'recorded'
+        ? `“${title}” uses private values typed while it was recorded, so on your own computer a run can start after it only for the person who recorded it, owners and admins. Ask one of them, or choose another start.`
+        : `“${title}” uses private values of an environment or dataset, so on your own computer a run can start after it only for owners and admins. Ask one of them, or choose another start.`);
     }
-    const reason = refusalReason({ sources: prepared.sources, names: namesCarried(Object.keys(variables), prepared.baseUrl), auth, createdBy: s.created_by, recordedBy });
-    if (reason) throw bad(403, 'START_AFTER_PRIVATE', reason === 'recorded'
-      ? `“${title}” uses private values typed while it was recorded, so on your own computer a run can start after it only for the person who recorded it, owners and admins. Ask one of them, or choose another start.`
-      : `“${title}” uses private values of an environment or dataset, so on your own computer a run can start after it only for owners and admins. Ask one of them, or choose another start.`);
-  }
-  return { sessionId: s.id, title, steps: prepared.actions, variables, privateNames };
+    return { variables, privateNames };
+  };
+  let found = await looked();
+  // Prepared again to take the numbers, and asked again: the environment may have changed since.
+  if (prepared.counters) { prepared = await prepareRun(asked); found = await looked(); }
+  return { sessionId: s.id, title, steps: prepared.actions, ...found };
 }

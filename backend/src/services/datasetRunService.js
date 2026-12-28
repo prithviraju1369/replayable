@@ -68,14 +68,17 @@ export async function runDataset({ sessionId, datasetId, rowIds = null, environm
   // Every row is resolved before anything is created: a row that leaves a variable without
   // a value refuses the whole request, naming the row, instead of starting some of the runs.
   const envId = chooseEnvironmentId(environmentId, session.default_environment_id);
-  const prepared = [];
+  // The numbers of a counter are taken after that, when every row is known to start.
+  const prepared = [], ask = (row) => ({ environmentId: envId, sessionId, actions, datasetRowId: row.id, includedSessionIds });
   for (const row of rows) {
-    try { prepared.push({ row, ...(await prepareRun({ environmentId: envId, sessionId, actions, datasetRowId: row.id, includedSessionIds })) }); }
+    try { prepared.push({ row, ...(await prepareRun({ ...ask(row), checkOnly: true })) }); }
     catch (err) {
       if (!err.status || err.status >= 500) throw err;
       throw refuse(err.status, { code: err.code, row: { id: row.id, identifier: row.identifier }, ...(err.variables ? { variables: err.variables } : {}), error: `Row "${row.identifier}": ${err.message}` });
     }
   }
+
+  for (const [i, item] of prepared.entries()) if (item.counters) prepared[i] = { row: item.row, ...(await prepareRun(ask(item.row))) };
 
   const project = await projectService.getProjectById(session.project_id);
   const figmaConfig = projectService.figmaConfigFor(project);

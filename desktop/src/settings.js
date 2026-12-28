@@ -23,7 +23,7 @@ export const DEFAULTS = {
   runNotices: true,        // a system notification when a test starts and ends on this computer
   closeNoticeShown: false, // the one-time "keeps running in the tray" notice was shown
   browsersReady: false,
-  schedules: [],           // [{ id, sessionId, title, everyMinutes, atTime?: 'HH:MM', createdAt, enabled, lastRunAt }]
+  schedules: [],           // [{ id, orgId (its workspace: workspaceSchedules.js), sessionId, title, everyMinutes, atTime?: 'HH:MM', createdAt, enabled, lastRunAt }]
 };
 
 let file = null;

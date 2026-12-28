@@ -8,6 +8,7 @@ import { StepBadge } from '../components/StepBadge';
 import { gridLabel, isBrowserStack, safeLink } from '../components/GridBadge';
 import { useAuth } from '../context/AuthContext';
 import { hadEnded, stopBatchConfirm, stoppedAfter } from '../lib/runWords';
+import { StopBatchCount } from '../components/StopBatchCount';
 import { Button, Callout, StatusBadge, usePageTitle, runLabel, shownRunStatus } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import type { Run, RunGrid } from '../types';
@@ -111,6 +112,8 @@ export function MatrixReport() {
     byRun.get(r.run_id)!.set(r.sequence, r);
   }
   const running = columns.filter(c => !isDone(c.run)).length;
+  const counts = useRef({ running: 0, of: 0 });   // what this page read last, for the question that is open over it
+  counts.current = { running, of: columns.length };
   const stoppedRuns = columns.filter(c => c.run.stopped_at).length;
   const stoppedBy = columns.find(c => c.run.stopped_at)?.run.stopped_by_name;
   const browsers = columns.every(c => !c.run.label && c.run.grid);
@@ -125,7 +128,7 @@ export function MatrixReport() {
   const anyShot = results.some(r => screenshotRef(r));
 
   async function stop() {
-    if (!matrixId || stopping || (running > 1 && !(await confirm(stopBatchConfirm(columns.length - running, columns.length, 'runs'))))) return;
+    if (!matrixId || stopping || (running > 1 && !(await confirm({ ...stopBatchConfirm(columns.length - running, columns.length, 'runs'), message: <StopBatchCount what="runs" done={columns.length - running} of={columns.length} read={async () => { const n = counts.current; return { done: n.of - n.running, of: n.of }; }} /> })))) return;
     setStopping(true);
     try {
       const out = await stopMatrix(matrixId);

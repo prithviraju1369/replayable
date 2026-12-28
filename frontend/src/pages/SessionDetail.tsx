@@ -36,7 +36,7 @@ import { LOCATOR_FIELDS, type LocatorField } from '../lib/selectorVariables';
 import { StepLocators } from '../components/StepLocators';
 import { wrongInStep } from '../lib/selectorVariables';
 import { AddStepDialog } from '../components/AddStepDialog';
-import { sizesAmong } from '../lib/rememberStep';
+import { nameAlsoGiven, sizesAmong } from '../lib/rememberStep';
 import { elementOfStep, keepsItsWords, othersOfTest } from '../lib/classAttributeRules';
 import { SessionLiveIndicator } from '../components/SessionLiveIndicator';
 import { SplitSessionDrawer } from '../components/SplitSessionDrawer';
@@ -1789,6 +1789,7 @@ export function SessionDetail() {
           checkOf={checkOf}
           keepOf={keepOf}
           environmentNames={sessionVariables.plainEnvironmentNames}
+          givenNames={[...sessionVariables.environmentNames, ...sessionVariables.recordedNames]}
         />
       )}
 
@@ -2024,7 +2025,7 @@ export function SessionDetail() {
                                 {!reorderMode && <a href="#design-checks-title" className="text-xs text-brand-600 hover:underline" onClick={e => { e.preventDefault(); document.getElementById(`design-check-${a.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{a.action_type === 'spacing-check' ? 'Its measurements: “Design checks” ↓' : 'What it compares, and with which parts: “Design checks” ↓'}</a>}
                               </span>
                             </span>
-                            {did && did.status !== 'skipped' && (
+                            {did && !a.turned_off && did.status !== 'skipped' && (
                               <span className={`shrink-0 inline-flex items-center gap-1 mt-0.5 text-xs ${failed ? 'text-danger-fg' : did.status === 'warned' ? 'text-warning-fg' : 'text-success-fg'}`} title="How this step did in the latest run">
                                 {failed ? <CircleX className="w-3.5 h-3.5" aria-hidden /> : <CircleCheck className="w-3.5 h-3.5" aria-hidden />}<span className="hidden sm:inline">{failed ? 'Failed' : did.status === 'warned' ? (a.action_type === 'visual-check' && designStepLabel(lastAnswerOf(a.id))) || 'Warned' : 'Passed'}</span>
                               </span>
@@ -2131,7 +2132,7 @@ export function SessionDetail() {
                                 </span>
                               )}
                             </span>
-                            {outcome && !failedLast && outcome.status !== 'skipped' && (
+                            {outcome && !a.turned_off && !failedLast && outcome.status !== 'skipped' && (
                               <span className={`shrink-0 inline-flex items-center gap-1 mt-0.5 text-xs ${outcome.status === 'warned' ? 'text-warning-fg' : 'text-success-fg'}`} title="How this step did in the latest run">
                                 <CircleCheck className="w-3.5 h-3.5" aria-hidden /><span className="hidden sm:inline">{outcome.status === 'warned' ? (a.action_type === 'visual-check' && designStepLabel(lastAnswerOf(a.id))) || 'Warned' : 'Passed'}</span>
                               </span>
@@ -2416,7 +2417,8 @@ export function SessionDetail() {
                               const taken = rememberedInTest(functionalActions).filter(r => r.sequence !== a.sequence).map(r => r.name);
                               return (
                                 <div className="px-4 pb-3 -mt-1">
-                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleSaveRemembered(a.id, v)} usedBy={usedBy} taken={taken} others={othersOfTest(actions, a.id)} frame={a.frame_chain} />
+                                  <RememberEditor key={a.value || ''} value={a.value} onSave={v => handleSaveRemembered(a.id, v)} usedBy={usedBy} taken={taken} others={othersOfTest(actions, a.id)} frame={a.frame_chain}
+                                    alsoGiven={n => nameAlsoGiven(n, [...sessionVariables.environmentNames, ...sessionVariables.recordedNames], functionalActions, a.sequence, !!(a.only_if_shown || a.warn_only))} />
                                 </div>
                               );
                             })()}

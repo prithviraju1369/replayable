@@ -17,6 +17,8 @@ test('dialogLookahead: only the dialog steps immediately after the step, in orde
   assert.deepEqual(dialogLookahead(actions, 0).map(d => [d.type, d.accepted, d.promptText]), [['confirm', false, null], ['prompt', true, 'Ada']]);
   assert.deepEqual(dialogLookahead(actions, 2), []);
   assert.equal(dialogLookahead(actions, 3).length, 1);
+  // Inside an "only if" right after the step that asks (a block starts with a `condition` step in a run).
+  assert.deepEqual(dialogLookahead([{ action_type: 'click' }, { action_type: 'condition' }, dlg({ type: 'confirm' }), { action_type: 'click' }], 0).map(d => d.type), ['confirm']);
   assert.throws(() => parseDialogSpec({ value: '{"type":"toast"}' }), /This dialog step does not say which kind of dialog it answers/);
 });
 

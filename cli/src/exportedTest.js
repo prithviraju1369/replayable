@@ -5,6 +5,7 @@
 // platform's own rules (mirror/ holds the two files, compared by a test).
 import { expandIncludedTests, parseRunTest } from './mirror/includedTests.js';
 import { unrollBlocks } from './mirror/stepBlocks.js';
+import { rememberedForSure } from './mirror/variables.js';
 
 const FIELDS = ['action_type', 'url', 'locator_type', 'locator_value_1', 'locator_value_2', 'locator_value_3', 'locator_value_4', 'locator_value_5', 'locator_value_6', 'locator_value_7',
   'input_type', 'value', 'visual_check_data', 'warn_only', 'extra_headers', 'frame_chain', 'click_point', 'only_if_shown', 'typed', 'code',
@@ -73,7 +74,10 @@ export async function stepsToRun(test, tests) {
  * so the page going wrong by itself fails a step here as it does on the platform.
  */
 export function jobOf(plan, variables = null, runId = `local-${Date.now()}`) {
-  return { runId, actions: plan.actions, figmaConfig: null, basicAuth: null, variables: variables || {}, ...(plan.failWhen ? { failWhen: plan.failWhen } : {}) };
+  // A name a step remembers is that step's from then on, also when the command line gives one (as on the platform).
+  const given = { ...(variables || {}) };
+  for (const name of rememberedForSure(plan.actions)) delete given[name];
+  return { runId, actions: plan.actions, figmaConfig: null, basicAuth: null, variables: given, ...(plan.failWhen ? { failWhen: plan.failWhen } : {}) };
 }
 
 /** The {{NAME}}s the steps use that neither the command line nor an earlier step gives a value to. */

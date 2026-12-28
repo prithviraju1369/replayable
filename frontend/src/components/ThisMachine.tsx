@@ -200,6 +200,9 @@ export function ThisMachine({ computers = [], onKeepLocal }: { computers?: { id:
             <button className={subtle} onClick={addSchedule}>Add</button>
           </div>
         )}
+        {s.schedulesElsewhere?.map(w => (
+          <p key={w.orgId} className="text-xs text-muted" data-testid="schedules-elsewhere">{w.count === 1 ? '1 scheduled run' : `${w.count} scheduled runs`} of {w.name ? <span className="text-ink">{w.name}</span> : 'another workspace'} {w.count === 1 ? 'waits' : 'wait'}: this computer runs the schedules of the workspace it is signed in to. Switch back to it to start {w.count === 1 ? 'it' : 'them'} again.</p>
+        ))}
         {s.schedules.length > 0 && (
           <div className="overflow-x-auto">
           <table className="w-full text-sm border border-line rounded">

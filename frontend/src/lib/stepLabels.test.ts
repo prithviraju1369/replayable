@@ -15,7 +15,16 @@ test('a step is said as what it does on the page, not how the element was found'
   assert.equal(plainStep(step('fill', { locator_value_1: '[data-testid="email"]', value: '{{USER_EMAIL}}' })), 'Type {{USER_EMAIL}} into “email”');
   assert.equal(plainStep(step('fill', { locator_value_1: '#search', value: 'linen shirt' })), 'Type “linen shirt” into “search”');
   assert.equal(plainStep(step('press', { locator_value_1: '#password', value: 'Enter' })), 'Press Enter');
-  assert.equal(plainStep(step('wait-for-url', { value: '/account' })), 'Wait for the page /account (automatic)');
+  assert.equal(plainStep(step('wait-for-url', { value: '/account', url: 'https://shop.example/account' })), 'Wait for the page /account (automatic)');
+  assert.equal(plainStep(step('wait-for-url', { value: '/account' })), 'Wait for the page /account', 'one a person added');
+  const opens = (url: string) => plainStep(step('navigate', { url }));
+  assert.equal(opens('https://shop.example/products?sort=price#top'), 'Go to shop.example/products?sort=price#top');
+  assert.equal(opens('https://shop.example/?page=2'), 'Go to shop.example/?page=2');
+  assert.equal(opens('https://shop.example/'), 'Go to shop.example');
+  assert.equal(opens('https://shop.example/#/cart/items'), 'Go to shop.example/#/cart/items');
+  // Only what is known to be harmless is shown with its value; of the rest the name, or nothing.
+  for (const [q, said] of [['?ticket=AB12&page=2', '?ticket=…&page=2'], ['?user=ana%40shop.example', '?user=…'], ['?token=abc', '?token=…'], ['?sort=aB3dE5fG7hJ9kL1mN3pQ5rS7', '?sort=…'], ['?eyJhbGciOi', '?…'],
+    ['#access_token=abc', '#…'], ['#/reset/9f8a7b', '#…'], ['?a=1&b=2&c=3&d=4&e=5&f=6&g=7&h=8&i=9&j=10&k=11&l=12&m=13&n=14&o=15&p=16', '?…']]) assert.equal(opens(`https://shop.example/in${q}`), `Go to shop.example/in${said}`);
   assert.equal(plainStep(step('select', { locator_value_1: '#size', value: 'Large' })), 'Choose “Large” in “size”');
   assert.equal(plainStep(step('check', { locator_value_1: "//input[@aria-label='Remember me']", value: 'false' })), 'Untick “Remember me”');
   assert.equal(plainStep(step('wait', { value: '1500' })), 'Wait 1.5 seconds');

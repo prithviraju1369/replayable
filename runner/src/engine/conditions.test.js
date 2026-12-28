@@ -16,7 +16,7 @@ const valueTools = await import('./valueCompare.js');
 const PAGE = (q) => `<!doctype html><title>Shop</title>
 ${q.get('banner') === '1' ? '<div id="banner">We use cookies <button id="accept">Accept</button></div>' : ''}
 <h1>Shop</h1><ul id="list"><li>Item 1</li><li>Item 2</li></ul>
-<button id="more">Load more</button><p id="count">2 items</p><input id="qty" value=""><p id="log"></p><button id="add">Add</button>
+${q.get('ask') ? `<button id="ask" onclick="document.getElementById('log').textContent=confirm('Sure?')?'said yes':'said no'">Ask</button>` : ''}<button id="more">Load more</button><p id="count">2 items</p><input id="qty" value=""><p id="log"></p><button id="add">Add</button>
 <script>
   const total = ${Number(q.get('total')) || 6};
   const list = document.getElementById('list');
@@ -176,4 +176,16 @@ test('a value condition that cannot be compared fails its step, and its block is
   const words = await run('/', [add, start({ kind: 'if', when: 'value', left: '{{PLAN}}', op: 'gt', value: '3' }), click('#more'), end(), says('Shop')]);
   assert.deepEqual(words.shape, ['1:passed', '2:passed', '3:failed', '4:skipped', '5:passed']);
   assert.deepEqual(words.failures, ['3: PLAN does not read as a number, so the steps of the block are not run']);
+});
+
+test('a question the page asks, answered by a dialog step inside an "only if" right after the click', async () => {
+  const dialog = (accepted) => step('dialog', { value: JSON.stringify({ type: 'confirm', accepted }) });
+  const block = (when, accepted) => [click('#ask'), start({ kind: 'if', when: 'text', text: when }), dialog(accepted), end()];
+  const yes = await run('/?ask=1', [...block('Shop', true), says('said yes')]);
+  assert.deepEqual(yes.failures, []);
+  const no = await run('/?ask=1', [...block('Shop', false), says('said no')]);
+  assert.deepEqual(no.failures, []);
+  // The condition does not hold: the dialog step is left out, and the test goes on.
+  const out = await run('/?ask=1', [...block('No such words', true), says('Shop')]);
+  assert.deepEqual(out.failures, []);
 });

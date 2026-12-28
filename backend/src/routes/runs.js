@@ -200,7 +200,10 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     let variables, runActions, stepVars, sources, recordedIn, made, baseUrl;
     // A run in the person's own browser: that browser is in the person's time zone, and says so in
     // the request (`timezone`, the recorder's own reading of it). The days the run makes up are its days.
-    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made, baseUrl } = await prepareRun({ environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, datasetRowId: browserRow?.id || null, browserTimezone: browserRun ? req.body?.timezone : null })); }
+    // Checked first; the numbers of a counter are taken when nothing refuses the run any more (below).
+    const asked = { environmentId, sessionId: req.params.sessionId, actions, includedSessionIds, datasetRowId: browserRow?.id || null, browserTimezone: browserRun ? req.body?.timezone : null };
+    let counters;
+    try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made, baseUrl, counters } = await prepareRun({ ...asked, checkOnly: true })); }
     catch (err) { return res.status(err.status || 500).json({ ok: false, code: err.code, ...(err.variables ? { variables: err.variables } : {}), error: err.message }); }
 
     // A BrowserStack browser is in their data centre: it cannot open an address on the
@@ -225,14 +228,8 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
     // private value (an environment's secret variable, a dataset's secret column, a recorded
     // secret) is not for everybody: lib/browserRunSecrets.js. Decided from exactly what
     // would be sent, and before any run exists.
-    const browserValues = browserRun ? runService.scopeVariables(runActions, stepVars) : null;
-    if (browserRun) {
-      // What the person's own browser cannot do, in one family of sentences (lib/codeImport/stepCode.js
-      // browserRefusal): a step it can never do, the test's "Fail a step when the page…", a step only a
-      // newer recorder does (the recorder says its version in the request: `recorder`, from 1.0.30),
-      // and a test from code that has not run anywhere yet (no selectors to find its elements by here).
-      const refused = browserRefusal(runActions, { recorder: recorderOf(req.body?.recorder), failWhen: session.fail_when });
-      if (refused) return res.status(409).json({ ok: false, code: refused.code, steps: refused.steps, ...(refused.needs ? { needs: refused.needs } : {}), error: refused.message });
+    let browserValues = browserRun ? runService.scopeVariables(runActions, stepVars) : null;
+    const privateReason = async () => {
       // A recorded value that comes from a test this one uses was recorded by THAT test's
       // creator: looked up here, so that making a test that uses another gives nobody the
       // other's recorded secrets.
@@ -243,8 +240,27 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
         const creatorOf = new Map(creators.map(c => [c.id, c.created_by]));
         for (const [name, id] of Object.entries(recordedIn)) recordedBy[name] = creatorOf.get(id) ?? null;
       }
-      const reason = refusalReason({ sources, names: namesCarried(Object.keys(browserValues), baseUrl), auth: req.auth, createdBy: session.created_by, recordedBy });
+      return refusalReason({ sources, names: namesCarried(Object.keys(browserValues), baseUrl), auth: req.auth, createdBy: session.created_by, recordedBy });
+    };
+    if (browserRun) {
+      // What the person's own browser cannot do, in one family of sentences (lib/codeImport/stepCode.js
+      // browserRefusal): a step it can never do, the test's "Fail a step when the page…", a step only a
+      // newer recorder does (the recorder says its version in the request: `recorder`, from 1.0.30),
+      // and a test from code that has not run anywhere yet (no selectors to find its elements by here).
+      const refused = browserRefusal(runActions, { recorder: recorderOf(req.body?.recorder), failWhen: session.fail_when });
+      if (refused) return res.status(409).json({ ok: false, code: refused.code, steps: refused.steps, ...(refused.needs ? { needs: refused.needs } : {}), error: refused.message });
+      const reason = await privateReason();
       if (reason) return res.status(403).json(browserRunRefusal(reason));
+    }
+    if (counters) {
+      try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made, baseUrl } = await prepareRun(asked)); }
+      catch (err) { return res.status(err.status || 500).json({ ok: false, code: err.code, ...(err.variables ? { variables: err.variables } : {}), error: err.message }); }
+      if (browserRun) {
+        // Asked again of the values that go out: the environment may have changed since they were looked at.
+        browserValues = runService.scopeVariables(runActions, stepVars);
+        const reason = await privateReason();
+        if (reason) return res.status(403).json(browserRunRefusal(reason));
+      }
     }
     const column = (t, i) => (t ? { grid: { ...columnOf(t), matrixIndex: rerun ? rerun.index : i, ...(rerun ? { matrixAttempt: rerun.attempt } : {}) }, matrixId } : {});
     const run = await runService.createRun(req.params.sessionId, req.body.triggeredBy, environmentId, null, device.id, browserRun ? 'browser' : null,

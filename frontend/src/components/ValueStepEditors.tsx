@@ -76,7 +76,7 @@ const normalizeName = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-
 // `usedBy`: the numbers of the later steps that use this name, so renaming it is not a
 // silent break. `taken`: the names other steps of this test remember.
 const MANY = new Set(['count', 'texts', 'textsAny', 'lowest', 'highest', 'total']);
-export function RememberEditor({ value, onSave, usedBy = [], taken = [], others, frame }: { /** the frame this step's own element is in */ frame?: unknown[] | null; /** the other elements of the test: a gap is measured to one of them */ others?: OtherElements; value: string | null; onSave: (value: string) => void; usedBy?: number[]; taken?: string[] }) {
+export function RememberEditor({ value, onSave, usedBy = [], taken = [], others, frame, alsoGiven }: { /** the name is one the environment or a recorded secret has too */ alsoGiven?: (name: string) => { problem?: string; note?: string }; /** the frame this step's own element is in */ frame?: unknown[] | null; /** the other elements of the test: a gap is measured to one of them */ others?: OtherElements; value: string | null; onSave: (value: string) => void; usedBy?: number[]; taken?: string[] }) {
   const parsed = parse<RememberSpec>(value);
   const [name, setName] = useState(parsed.name || '');
   // A step that came from code reads the text an element holds, or a field's raw value:
@@ -93,7 +93,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
     && waitSeconds === (parsed.timeoutMs != null ? String(parsed.timeoutMs / 1000) : '');
   let patternProblem: string | null = null;
   if (pattern.trim()) { try { const m = pattern.trim().match(/^\/(.+)\/([a-z]*)$/s); new RegExp(m ? m[1] : pattern.trim(), m ? m[2].replace(/[^dimsuy]/g, '') : ''); } catch { patternProblem = 'This pattern is not valid.'; } }
-  const nameProblem = !name ? 'Give it a name.' : !NAME.test(name) ? 'Capital letters, digits and _ only, starting with a letter.' : isGeneratedName(name) ? 'That name is one a run fills in by itself.' : taken.includes(name) ? 'Another step of this test remembers a value under this name.' : null;
+  const nameProblem = !name ? 'Give it a name.' : !NAME.test(name) ? 'Capital letters, digits and _ only, starting with a letter.' : isGeneratedName(name) ? 'That name is one a run fills in by itself.' : taken.includes(name) ? 'Another step of this test remembers a value under this name.' : alsoGiven?.(name).problem ?? null;
   // A step from code may take a part of anything: kept while it still keeps the same.
   const takesPart = page || KEEPS_WITH_PART.has(from) || (from === fromNow && !!parsed.pattern);
   const unsaid = page ? null : keepProblem(from, more, frame);
@@ -123,7 +123,7 @@ export function RememberEditor({ value, onSave, usedBy = [], taken = [], others,
         <label htmlFor="remember-name" className="text-muted">Name</label>
         <div className="min-w-0">
           <Input id="remember-name" value={name} onChange={e => setName(normalizeName(e.target.value))} spellCheck={false} aria-label="Name of the remembered value" className="!w-56 max-w-full text-xs font-mono" />
-          {nameProblem ? <div className="text-danger-fg mt-0.5">{nameProblem}</div> : <div className="text-subtle mt-0.5">Later steps use it as <span className="font-mono text-ink">{`{{${name}}}`}</span>.</div>}
+          {nameProblem ? <div className="text-danger-fg mt-0.5">{nameProblem}</div> : <div className="text-subtle mt-0.5">Later steps use it as <span className="font-mono text-ink">{`{{${name}}}`}</span>. {alsoGiven?.(name).note}</div>}
         </div>
         <label htmlFor="remember-from" className="text-muted self-start pt-1.5">{page ? 'Which value' : 'What to remember'}</label>
         {page ? (

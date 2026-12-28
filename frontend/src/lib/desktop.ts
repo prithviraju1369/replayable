@@ -65,6 +65,8 @@ export interface DesktopStatus {
   /** Chromium, Firefox and WebKit on this computer. Missing in desktop app versions before 1.1.7, which have Chromium only. */
   browsers?: DesktopBrowser[];
   schedules: DesktopSchedule[];
+  /** Schedules of the person's other workspaces, which wait until this computer is signed in there again. Missing in desktop app versions before 1.1.62, which show every schedule in every workspace. */
+  schedulesElsewhere?: { orgId: string; name: string | null; count: number }[];
   /** "Start Replayable when I sign in to this computer"; `supported` is false in a development run and on Linux. Missing in older desktop app versions. */
   startAtLogin?: { supported: boolean; enabled: boolean };
   /** `ready`: downloaded, installs on quit (Mac). `available`: a newer version to download by hand from `downloadUrl` (Windows). Missing in older desktop app versions. */

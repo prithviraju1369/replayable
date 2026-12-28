@@ -248,6 +248,13 @@ test('a run with a time, a day rule, a name, a template, a counter and one of a 
   assert.match((await jobOf(second.data.run.id)).payload.variables.NOTE, /^00043\//);
   const listed = (await api('/dynamic-placeholders', { token: owner.token })).data.placeholders;
   assert.equal(listed.find(p => p.name === 'BOOKING_NO').example, '00045');
+  // A run that is refused takes no number: before it is prepared, and after (a browser run that would carry a secret or cannot do a step).
+  const { rows: [{ n: runsBefore }] } = await query('SELECT count(*)::int AS n FROM runs WHERE session_id = $1', [testId]);
+  const refused = await api(`/sessions/${testId}/run`, { method: 'POST', token: owner.token, body: { matrixId: '00000000-0000-4000-8000-000000000000', matrixIndex: 0, targets: [{ browser: 'chrome' }] } });
+  assert.ok(refused.status >= 400, refused.text);
+  assert.equal((await query('SELECT count(*)::int AS n FROM runs WHERE session_id = $1', [testId])).rows[0].n, runsBefore);
+  assert.equal((await api('/dynamic-placeholders', { token: owner.token })).data.placeholders.find(x => x.name === 'BOOKING_NO').example, '00045');
+
   // A new start starts it again; a change of padding alone does not.
   assert.equal((await api(`/dynamic-placeholders/${counter.id}`, { method: 'PUT', token: owner.token, body: { config: { start: 41, step: 2, padding: 3 } } })).data.placeholder.example, '045');
   assert.equal((await api(`/dynamic-placeholders/${counter.id}`, { method: 'PUT', token: owner.token, body: { config: { start: 900, step: 2, padding: 3 } } })).data.placeholder.example, '900');

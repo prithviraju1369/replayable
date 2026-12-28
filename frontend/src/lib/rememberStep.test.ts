@@ -73,3 +73,14 @@ test('a comparison reads by the names as they are written', () => {
   assert.equal(elementRuleWords({ kind: 'text', op: 'numEquals', value: '{{LOWEST}}' }), 'is the same number as LOWEST');
   assert.equal(rememberSentence(elementSpec('N', 'text', '', '“Total”', { pattern: NUMBER_PART })), 'N: the first number in “Total”');
 });
+
+test('a name the environment has too: said, or refused where the given value would be used after all', async () => {
+  const { nameAlsoGiven } = await import('./rememberStep.ts');
+  const step = (sequence: number, action_type: string, value: string | null = null) => ({ sequence, action_type, value });
+  assert.deepEqual(nameAlsoGiven('ORDER', ['HOST'], [], 2), {});
+  assert.match(nameAlsoGiven('ORDER', ['ORDER'], [step(1, 'fill', '{{HOST}}'), step(3, 'fill', '{{ORDER}}')], 2).note || '', /use the remembered value/);
+  assert.match(nameAlsoGiven('ORDER', ['ORDER'], [step(1, 'fill', 'x {{ ORDER }}')], 2).problem || '', /Choose another name/);
+  assert.match(nameAlsoGiven('ORDER', ['ORDER'], [step(1, 'block-start')], 2).problem || '', /Choose another name/);
+  assert.deepEqual(nameAlsoGiven('ORDER', ['ORDER'], [step(1, 'block-start'), step(2, 'block-end')], 3).problem, undefined);
+  assert.match(nameAlsoGiven('ORDER', ['ORDER'], [], 2, true).problem || '', /Choose another name/);
+});

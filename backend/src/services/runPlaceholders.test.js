@@ -113,7 +113,9 @@ test('a template is filled after everything else: the run\'s variables, the plac
   const run = await prepareRun({ environmentId: 'e1', sessionId: 's1', actions });
   // The template's names are asked for in a second round (SHOP is the environment's; SUFFIX's own
   // name was asked already).
-  assert.deepEqual(asked.map((a) => a.names), [['REFERENCE', 'RANDOM_NUMBER_1_TO_9'], ['ORDER_NO', 'FULL_NAME', 'TODAY', 'SUFFIX']]);
+  // Twice: looked at first, and again when nothing refuses the run and the number is taken.
+  assert.deepEqual(asked.slice(0, 2).map((a) => a.names), [['REFERENCE', 'RANDOM_NUMBER_1_TO_9'], ['ORDER_NO', 'FULL_NAME', 'TODAY', 'SUFFIX']]);
+  assert.equal(asked.length, 4);
   const v = run.stepVariables;
   assert.match(v.REFERENCE, /^Order 000120 for [\p{L}' -]+ [\p{L}' -]+ on \d{4}-\d{2}-\d{2}, from Main Street, room [1-9]$/u);
   // The template and the step get the same built-in value: one per run.
@@ -173,4 +175,30 @@ test('templates that grow each other past the limit refuse the run instead of fi
     { name: 'CC', kind: 'template', config: { text: many('DD') } }, { name: 'DD', kind: 'template', config: { text: 'x'.repeat(900) } }];
   stub({ placeholders: ps });
   await assert.rejects(prepareRun({ sessionId: 's1', actions: [{ sequence: 1, action_type: 'fill', value: '{{AA}}' }] }), /longer than 10000 characters/);
+});
+
+test('a run that is refused, or only checked, takes no number of a counter', async () => {
+  stub({ placeholders: [ORDER_NO] });
+  let taken = 0;
+  deps.takeCounter = async () => { taken++; return '120'; };
+  const fill = (n, value) => ({ sequence: n, action_type: 'fill', value });
+  await assert.rejects(prepareRun({ sessionId: 's1', actions: [fill(1, '{{ORDER_NO}}'), fill(2, '{{NOBODY}}')] }), (err) => err.code === 'VARIABLES_UNRESOLVED');
+  assert.equal(taken, 0);
+  const checked = await prepareRun({ sessionId: 's1', actions: [fill(1, '{{ORDER_NO}}')], checkOnly: true });
+  assert.equal(checked.counters, true);
+  assert.equal(taken, 0);
+  await prepareRun({ sessionId: 's1', actions: [fill(1, '{{ORDER_NO}}')] });
+  assert.equal(taken, 1);
+  assert.equal((await prepareRun({ sessionId: 's1', actions: [fill(1, 'x')] })).counters, false);
+});
+
+test('a name a step remembers is that step\'s from then on, also when the environment has one', async () => {
+  const env = { variables: { ORDER: 'from the environment', HOST: 'h' }, undecryptable: [] };
+  const remember = (more = {}) => ({ sequence: 2, action_type: 'remember', value: JSON.stringify({ name: 'ORDER', from: 'text' }), ...more });
+  const use = (n) => ({ sequence: n, action_type: 'fill', value: '{{ORDER}} {{HOST}}' });
+  const given = async (actions) => { stub({ env }); return (await prepareRun({ environmentId: 'e1', sessionId: 's1', actions })).stepVariables; };
+  assert.deepEqual(await given([remember(), use(3)]), { HOST: 'h' }, 'left for the run to fill in');
+  // Used before it is remembered, or not remembered for certain: the environment's value is needed.
+  for (const actions of [[use(1), remember(), use(3)], [remember({ only_if_shown: true }), use(3)], [remember({ warn_only: true }), use(3)], [remember({ turned_off: true }), use(3)],
+    [{ sequence: 1, action_type: 'block-start', value: '{"kind":"repeat","times":2}' }, remember(), { sequence: 3, action_type: 'block-end' }, use(4)]]) assert.equal((await given(actions)).ORDER, 'from the environment');
 });

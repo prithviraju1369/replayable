@@ -20,6 +20,7 @@ import { gridLabel } from '../components/GridBadge';
 import { batchScreen, runScreen, EACH_AS_RECORDED } from '../lib/screenWords';
 import { DEVICE_LABEL, engineName } from '../lib/browserNames';
 import { toastError } from '../lib/planToast';
+import { StopBatchCount, overOf } from '../components/StopBatchCount';
 
 /** What became of a failed run in a batch that asked for Jira bugs: its bug, the bug of the same failure, or why none. */
 function BugOf({ mark, stopped, siteUrl }: { mark: string | null | undefined; stopped: boolean; siteUrl?: string }) {
@@ -80,7 +81,7 @@ export function BatchReport() {
 
   // Stop: what has finished keeps its result, what is going ends, what waits never starts.
   async function stop(done: number) {
-    if (!batchId || stopping || !(await confirm(stopBatchConfirm(done, runs.length)))) return;
+    if (!batchId || stopping || !(await confirm({ ...stopBatchConfirm(done, runs.length), message: <StopBatchCount done={done} of={runs.length} read={() => fetchRunBatch(batchId).then(d => overOf(d.runs))} /> }))) return;
     setStopping(true);
     try {
       const out = await stopBatch(batchId);
@@ -301,8 +302,9 @@ export function BatchReport() {
       <h2 className={alone.length ? 'text-sm font-semibold text-ink' : 'hidden'} data-testid="batch-tests-heading">{grouped ? `Tests on their own (${aloneTests})` : `Tests in this batch (${aloneTests})`}</h2>
       {alone.length > 0 && (grouped || inBrowsers > 1) && <p className="text-xs text-muted mt-0.5">{grouped ? 'Not in a group: each ran by itself in a fresh browser' : 'Each ran by itself in a fresh browser'}{inBrowsers > 1 ? `, once in each of the ${inBrowsers} browsers (${alone.length} runs).` : '.'}</p>}
       <div className={alone.length ? 'overflow-x-auto mt-2' : 'hidden'}>
+      {/* On a phone each test is a block of lines: side by side its name was squashed and "Open the run" cut off. */}
       <table className="w-full text-sm mb-8 border-collapse">
-        <thead>
+        <thead className="max-sm:hidden">
           <tr className="text-left text-muted border-b">
             <th className="py-2">Test</th>
             <th className="py-2 pr-6">Project</th>
@@ -313,12 +315,12 @@ export function BatchReport() {
         </thead>
         <tbody>
           {alone.map(r => (
-            <tr key={r.id} className="border-b">
-              <td className="py-2"><Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>{r.label && <span className="text-xs text-muted"> · {r.label}</span>}{r.grid && <span className="text-xs text-muted"> · {gridLabel(r.grid)}</span>}{batchScreen(runs, batch.device_profile) === EACH_AS_RECORDED && runScreen(r) && <span className="block text-xs text-muted" data-testid="batch-run-screen">{runScreen(r)}</span>}</td>
-              <td className="py-2 pr-6 text-subtle whitespace-nowrap">{r.project_name}</td>
-              {anyStory && <td className="py-2 text-subtle">{r.stories && r.stories.length > 0 ? r.stories.join(', ') : 'None'}</td>}
-              <td className="py-2">{outcome(r)}</td>
-              <td className="py-2"><Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">Open the run →</Link></td>
+            <tr key={r.id} className="border-b max-sm:block max-sm:py-2">
+              <td className="py-2 max-sm:block max-sm:py-0.5"><Link to={`/tests/${r.session_id}`} className="text-brand-600 hover:underline">{r.session_title}</Link>{r.label && <span className="text-xs text-muted"> · {r.label}</span>}{r.grid && <span className="text-xs text-muted"> · {gridLabel(r.grid)}</span>}{batchScreen(runs, batch.device_profile) === EACH_AS_RECORDED && runScreen(r) && <span className="block text-xs text-muted" data-testid="batch-run-screen">{runScreen(r)}</span>}</td>
+              <td className="py-2 pr-6 text-subtle whitespace-nowrap max-sm:block max-sm:py-0.5 max-sm:text-xs">{r.project_name}</td>
+              {anyStory && <td className={`py-2 text-subtle max-sm:py-0.5 max-sm:text-xs ${r.stories?.length ? 'max-sm:block' : 'max-sm:hidden'}`}>{r.stories && r.stories.length > 0 ? r.stories.join(', ') : 'None'}</td>}
+              <td className="py-2 max-sm:block max-sm:py-0.5">{outcome(r)}</td>
+              <td className="py-2 whitespace-nowrap max-sm:block max-sm:py-0.5"><Link to={`/runs/${r.id}/results`} className="text-brand-600 hover:underline">Open the run →</Link></td>
             </tr>
           ))}
         </tbody>
@@ -390,7 +392,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                   const helpers = (r.left_out || []).filter(x => x.helper);
                   const steps = (r.left_out || []).filter(x => !x.helper);
                   return (
-                    <li key={r.id} className="flex items-start gap-3 px-3 py-2.5 text-sm" data-testid="batch-group-run">
+                    <li key={r.id} className="flex max-sm:flex-wrap items-start gap-3 max-sm:gap-y-1 px-3 py-2.5 text-sm" data-testid="batch-group-run">
                       <span className="grid place-items-center w-6 h-6 shrink-0 rounded-full bg-raised border border-line text-xs font-medium text-muted" aria-hidden>{i + 1}</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -405,7 +407,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                         <div className="mt-0.5">{outcome(r, false)}</div>
                         {r.status === 'skipped' && r.failure_reason && <span className="block text-xs text-warning-fg">{r.failure_reason}</span>}
                       </div>
-                      {(r.status !== 'skipped' || (r.stopped_at && r.started_at)) && <Link to={`/runs/${r.id}/results`} className="shrink-0 whitespace-nowrap text-brand-600 hover:underline">Open the run →</Link>}
+                      {(r.status !== 'skipped' || (r.stopped_at && r.started_at)) && <Link to={`/runs/${r.id}/results`} className="shrink-0 whitespace-nowrap max-sm:w-full max-sm:pl-9 text-brand-600 hover:underline">Open the run →</Link>}
                     </li>
                   );
                 })}

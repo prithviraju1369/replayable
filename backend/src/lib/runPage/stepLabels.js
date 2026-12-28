@@ -4,7 +4,7 @@
 // steps (session table, run results, cross-browser matrix, copy / split / merge, add step).
 // The recorder and both replay engines define the types; this file only names them.
 
-import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal, keyWords } from './stepWords.js';
+import { spacingSentence as wordsSpacingSentence, stepSentence, capturedName, callRulesWords, elementHasSentence, accessibilitySentence, targetName, pageSentence, rememberSentence, listSentence, healthSentence, downloadSentence, apiSentence, describeStep as wordsOf, addressOf, looksSentence, emailSentence, compareSentence, callWords, callRuleWords, designSentence, codeWords, codeShown, ordinal, keyWords } from './stepWords.js';
 
 /** Short sentence-case name of a step type (the badge text). */
 export const STEP_LABELS = {
@@ -113,7 +113,7 @@ export function describeStep(step) {
       if (type === 'prompt' && d.accepted !== false) return d.promptText ? `Answer prompt dialog with "${d.promptText}"` : 'Accept prompt dialog';
       return `${d.accepted === false ? 'Dismiss' : 'Accept'} ${type} dialog`;
     }
-    case 'wait-for-url': return `Wait for the page ${value || step.url || ''} (automatic)`.replace('  ', ' ');
+    case 'wait-for-url': return `Wait for the page ${value || step.url || ''}${step.url ? ' (automatic)' : ''}`.replace('  ', ' ');
     case 'assert-element-has': { const spec = parse(value); return spec ? elementHasSentence(spec) : null; }
     case 'assert-accessible': { const s = accessibilitySentence(parse(value) || {}).replace(/^of /, ''); return s.charAt(0).toUpperCase() + s.slice(1); }
     case 'assert-page': { const spec = parse(value); if (!spec) return null; const s = pageSentence(spec); return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -237,9 +237,9 @@ export function plainStep(step, options) {
   // Nothing but a locator as code wrote it is still more than "something on the page".
   const the = name ? quoted(name) : codeShown(step);
   switch (type) {
-    case 'navigate': return `${value === 'reload' ? 'Reload' : 'Go to'} ${pageOf(/^https?:/.test(value) ? value : step.url) || 'a page'}`;
+    case 'navigate': return `${value === 'reload' ? 'Reload' : 'Go to'} ${addressOf(/^https?:/.test(value) ? value : step.url) || 'a page'}`;
     case 'history': return wordsOf(step).verb;
-    case 'wait-for-url': return `Wait for the page ${value === '/' ? 'the start page' : value || pageOf(step.url) || ''} (automatic)`.replace('  ', ' ').replace('the page the start page', 'the start page');
+    case 'wait-for-url': return `Wait for the page ${value === '/' ? 'the start page' : value || pageOf(step.url) || ''}${step.url ? ' (automatic)' : ''}`.replace('  ', ' ').replace('the page the start page', 'the start page');
     // The words on what was clicked, when the recording kept them (a button's own label),
     // say more than a name read from its selectors.
     // A click recorded since 2026-12-07 keeps the words on the button and the item it sits in
