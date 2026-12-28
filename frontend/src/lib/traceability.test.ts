@@ -67,6 +67,16 @@ test('what was typed into a field that keeps a secret is never in a bug, and wha
   const shown = { ...failed, value: 'Paid' }; assert.match(bugText({ ...base, results: [shown], failed: shown, sentence: () => 'Check that “Paid” is shown', expected: () => '“Paid” is visible', happened: () => 'It reads “Unpaid”' }).text, /Expected\n“Paid” is visible\n\nWhat happened\nIt reads “Unpaid”/);
 });
 
+test('a bug of a test with data names the column and the field, never what the column holds', () => {
+  const R = (sequence: number, o: object) => ({ id: String(sequence), sequence, status: 'passed', action_type: 'fill', input_type: 'text', page_url: null, ...o }) as any;
+  const failed = R(3, { status: 'failed', action_type: 'assert-text-visible', value: '{{EXPECTED}}', error_message: 'The text “LEAK” was not on the page (waited 10 s)' });
+  const words: Record<string, string> = { '1': 'Type {{USERNAME}} into “Username”', '2': 'Type “LEAK{{X}}” into “Note”', '3': 'Check that the page says “{{EXPECTED}}”' };
+  const { title, text } = bugText({ test: 'Sign in', testCase: null, stories: [], results: [R(1, { value: '{{USERNAME}}' }), R(2, { value: 'LEAK{{X}}' }), failed], failed, sentence: r => words[r.id], expected: () => 'E', happened: () => 'The text “LEAK” was not on the page (waited 10 s)', environment: null, browser: 'Chrome', device: null, row: 'NEW-CUSTOMER', runUrl: 'u' });
+  assert.equal(title, 'Sign in: Check that the page says “{{EXPECTED}}”');
+  assert.match(text, /1\. Type \{\{USERNAME\}\} into “Username”/); assert.match(text, /2\. Type “…” into “Note”/); assert.match(text, /Data row: NEW-CUSTOMER/);
+  assert.ok(!/LEAK/.test(title + text), text);
+});
+
 test('a test says "Last run passed", "Last run failed" or "Not run yet", and never "Ready" or "Never run"', () => {
   assert.deepEqual([OUTCOME.passed.label, OUTCOME.failed.label, OUTCOME.notRun.label], ['Last run passed', 'Last run failed', 'Not run yet']);
   assert.equal(OUTCOME.knownFault.label, 'Passed with a known issue');

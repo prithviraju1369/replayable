@@ -53,6 +53,7 @@ test('the own browser refuses in one family of sentences: a step it can never do
   for (const [a, says] of [
     [{ action_type: 'browser', value: '{"do":"setStorage","key":"k","value":"1"}' }, 'sets something in the browser'],
     [{ action_type: 'assert-browser', value: '{"what":"cookie","name":"sid"}' }, 'checks a cookie, a stored value or the tabs'],
+    [{ action_type: 'assert-browser', value: '{"what":"js","name":"dataLayer[*].event"}' }, 'checks a JavaScript value of the page'],
     [{ action_type: 'assert-any', value: '{"checks":[]}' }, 'is a check where this one or the one before is enough'],
     [{ action_type: 'hover', input_type: 'style-only' }, 'points at something that only the page’s style shows'],
     [{ action_type: 'assert-page', value: '{"what":"address","part":"path","op":"equals","value":"/a"}' }, 'checks one part of the page’s address'],

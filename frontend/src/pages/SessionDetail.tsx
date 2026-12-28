@@ -652,6 +652,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
 function AddVisualCheckDialog({ sessionId, projectId, onAdded, onCancel }: { sessionId: string; projectId?: string; onAdded: () => void; onCancel: () => void }) {
   const [figmaUrl, setFigmaUrl] = useState('');
   const [selector, setSelector] = useState('');
+  const dialogRef = useDialog<HTMLDivElement>(onCancel);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -674,7 +675,7 @@ function AddVisualCheckDialog({ sessionId, projectId, onAdded, onCancel }: { ses
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onCancel}>
-      <div className="bg-card rounded-xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add design check (Figma)" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-lg outline-none" onClick={e => e.stopPropagation()}>
         <div className="px-6 py-4 border-b bg-brand-50 rounded-t-xl">
           <h3 className="text-lg font-semibold text-brand-700 flex items-center gap-2">
             <Eye className="w-5 h-5 text-brand-700" /> Add design check (Figma)
@@ -716,6 +717,7 @@ function AddSpacingCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: st
   const [expectedH, setExpectedH] = useState('');
   const [expectedV, setExpectedV] = useState('');
   const [tolerance, setTolerance] = useState('4');
+  const dialogRef = useDialog<HTMLDivElement>(onCancel);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -743,7 +745,7 @@ function AddSpacingCheckDialog({ sessionId, onAdded, onCancel }: { sessionId: st
 
   return (
     <div className="fixed inset-0 qa-backdrop z-50 flex items-center justify-center p-4" onClick={onCancel}>
-      <div className="bg-card rounded-xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add spacing check" tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-lg outline-none" onClick={e => e.stopPropagation()}>
         <div className="px-6 py-4 border-b bg-brand-50 rounded-t-xl">
           <h3 className="text-lg font-semibold text-brand-700 flex items-center gap-2">
             <Ruler className="w-5 h-5 text-brand-700" /> Add spacing check
@@ -1025,12 +1027,12 @@ function HeaderEditor({ headers, onSave }: { headers: Record<string, string>; on
           <input
             value={k} onChange={e => update(i, 0, e.target.value)}
             placeholder="Header name (e.g. Authorization)"
-            className="flex-1 px-2 py-1 text-xs font-mono border border-brand-200 rounded outline-none focus:ring-1 focus:ring-brand-300 bg-card"
+            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-brand-200 rounded outline-none focus:ring-1 focus:ring-brand-300 bg-card"
           />
           <input
             value={v} onChange={e => update(i, 1, e.target.value)}
             placeholder="Value"
-            className="flex-1 px-2 py-1 text-xs font-mono border border-brand-200 rounded outline-none focus:ring-1 focus:ring-brand-300 bg-card"
+            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-brand-200 rounded outline-none focus:ring-1 focus:ring-brand-300 bg-card"
           />
           <button onClick={() => remove(i)} className="p-0.5 text-subtle hover:text-danger-fg">
             <X className="w-3.5 h-3.5" />

@@ -230,6 +230,7 @@ const PAGE_PART = { address: 'address', title: 'title', text: 'text' };
 const CODE_IN_VALUE = ['assert-element-has', 'assert-list', 'assert-network-not-called', 'force-response', 'download'];
 function neverSays(action) {
   const type = action?.action_type ?? action?.actionType;
+  if (type === 'assert-browser' && parsed(action?.value)?.what === 'js') return 'checks a JavaScript value of the page';
   if (NEVER_SAYS[type]) return NEVER_SAYS[type];
   if (type === 'remember' && parsed(action?.value)?.from === 'js') return 'remembers a JavaScript value of the page';
   if (type === 'remember' && !action?.code) return 'saves a kind of value';

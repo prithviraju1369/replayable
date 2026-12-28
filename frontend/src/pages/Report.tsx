@@ -102,7 +102,7 @@ export function ReportPage() {
         <div className="bg-card border rounded-lg p-5">
           <h3 className="font-semibold text-ink mb-4">Step results</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <PieChart><Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} dataKey="value" label={({ name, value }) => `${name}: ${value}`}>
+            <PieChart margin={{ left: 40, right: 40 }}><Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} dataKey="value" label={({ name, value }) => `${name}: ${value}`}>
               {pieData.map((d, i) => <Cell key={i} fill={COLORS[d.name]} />)}
             </Pie></PieChart>
           </ResponsiveContainer>

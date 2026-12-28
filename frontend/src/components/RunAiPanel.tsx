@@ -37,7 +37,7 @@ function SettingsPointer({ canManage, action }: { canManage: boolean; action: st
 // going. AI runs on the workspace's own Claude, OpenAI or Gemini key: without one it says who can add it.
 // "Summarize with AI" and the chat about a run.
 export function RunAiPanel({ runId, finished, status }: { runId: string; finished: boolean; status: string }) {
-  const { canManage } = useAuth();
+  const { canManage, viewOnly } = useAuth(); // a viewer reads what is there; the server refuses the rest
   const [data, setData] = useState<RunAiOverview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -113,21 +113,21 @@ export function RunAiPanel({ runId, finished, status }: { runId: string; finishe
           </div>
           {ready && lead && <p className={`mt-0.5 text-sm text-muted ${expanded ? '' : 'line-clamp-1'}`}>{lead}</p>}
           {pending && <div className="mt-0.5 text-sm text-muted flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Writing the summary…</div>}
-          {!summary && <p className="mt-0.5 text-sm text-muted">{outcome === 'failed' ? 'Get a short explanation of why this run failed and what to do.' : 'Get a short note of what this run checked.'}</p>}
+          {!summary && <p className="mt-0.5 text-sm text-muted">{viewOnly ? 'No summary was written for this run.' : outcome === 'failed' ? 'Get a short explanation of why this run failed and what to do.' : 'Get a short note of what this run checked.'}</p>}
           {summary && (summary.status === 'failed' || summary.status === 'skipped') && (
             <p className="mt-0.5 text-sm text-muted">{reasonText(summary.reason)}{fixedInSettings(summary.reason) ? <> <SettingsPointer canManage={canManage} action="Change this" /></> : null}</p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1 shrink-0 no-print pl-10 sm:pl-0">
-          {!summary && <Button size="sm" onClick={() => summarize()} disabled={busy}>{busy ? 'Starting…' : 'Summarize with AI'}</Button>}
-          {summary && (summary.status === 'failed' || summary.status === 'skipped') && available && <Button size="sm" variant="secondary" onClick={() => summarize()} disabled={busy}>Try again</Button>}
-          {ready && (
+          {!summary && !viewOnly && <Button size="sm" onClick={() => summarize()} disabled={busy}>{busy ? 'Starting…' : 'Summarize with AI'}</Button>}
+          {summary && (summary.status === 'failed' || summary.status === 'skipped') && available && !viewOnly && <Button size="sm" variant="secondary" onClick={() => summarize()} disabled={busy}>Try again</Button>}
+          {ready && !viewOnly && (
             <>
               <button onClick={() => feedback(1)} aria-label="This summary was useful" title="Useful" className={`p-1.5 rounded hover:bg-raised ${summary?.feedback === 1 ? 'text-success-fg' : 'text-subtle'}`}><ThumbsUp className="w-3.5 h-3.5" /></button>
               <button onClick={() => feedback(-1)} aria-label="This summary was wrong or not useful" title="Wrong or not useful" className={`p-1.5 rounded hover:bg-raised ${summary?.feedback === -1 ? 'text-danger-fg' : 'text-subtle'}`}><ThumbsDown className="w-3.5 h-3.5" /></button>
             </>
           )}
-          {available && (
+          {available && (!viewOnly || messages.length > 0) && (
             <Button size="sm" variant={showChat ? 'secondary' : 'ghost'} onClick={() => setChatOpen(o => !o || messages.length > 0)} aria-expanded={showChat}><MessageSquare className="w-3.5 h-3.5" /> Ask about this run</Button>
           )}
           {ready && (
@@ -157,7 +157,7 @@ export function RunAiPanel({ runId, finished, status }: { runId: string; finishe
             <p className="text-xs text-subtle">Written by AI from what this run recorded. Check it against the steps before acting on it.</p>
             {/* The way out of a wrong explanation: the model is asked again for THIS run,
                 nothing is reused, and the new analysis replaces this one. */}
-            {available && (
+            {available && !viewOnly && (
               <button onClick={() => summarize(true)} disabled={busy} title="Asks the model again for this run. Nothing is reused, and the new analysis replaces this one." className="no-print inline-flex items-center gap-1 text-xs text-brand-600 hover:underline disabled:opacity-50">
                 <RefreshCw className="w-3 h-3" /> {busy ? 'Starting…' : summary?.feedback === -1 ? 'Not right? Write a new analysis' : 'Write a new analysis'}
               </button>
@@ -189,10 +189,10 @@ export function RunAiPanel({ runId, finished, status }: { runId: string; finishe
             </div>
           )}
           {messages.length === 0 && asking && <div className="text-sm text-muted flex items-center gap-2 mb-3"><Loader2 className="w-4 h-4 animate-spin" /> Looking at the run…</div>}
-          <form onSubmit={e => { e.preventDefault(); ask(question); }} className="flex gap-2">
+          {!viewOnly && <form onSubmit={e => { e.preventDefault(); ask(question); }} className="flex gap-2">
             <input value={question} onChange={e => setQuestion(e.target.value)} maxLength={1000} aria-label="Question about this run" placeholder="Ask in your own words, or name a step or an address: what did step 4 send to /api/login?" className="flex-1 min-w-0 h-9 px-3 rounded-md border border-line-strong bg-card text-sm text-ink placeholder:text-subtle focus:outline-none focus:border-brand-500 focus:ring-[3px] focus:ring-brand-glow" />
             <Button type="submit" size="sm" className="h-9" disabled={asking || !question.trim()}><Send className="w-3.5 h-3.5" /> Ask</Button>
-          </form>
+          </form>}
           {error && <div className="text-xs text-danger-fg mt-2">{error}</div>}
         </div>
       )}

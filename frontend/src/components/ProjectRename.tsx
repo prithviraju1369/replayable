@@ -58,7 +58,7 @@ export function RenameProjectForm({ project, onDone, autoFocus, compact }: { pro
   return (
     <form onSubmit={save} aria-label="Rename project" className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Input value={name} onChange={e => setName(e.target.value)} aria-label="Project name" maxLength={160} autoFocus={autoFocus} className={compact ? 'h-8 max-w-xs' : 'max-w-sm'}
+        <Input value={name} onChange={e => setName(e.target.value)} aria-label="Project name" maxLength={120} autoFocus={autoFocus} className={compact ? 'h-8 max-w-xs' : 'max-w-sm'}
           onKeyDown={e => { if (e.key === 'Escape') { setName(project.name); onDone?.(); } }} />
         <Button type="submit" size="sm" variant="secondary" disabled={saving || !!why}>{saving ? 'Saving…' : 'Save name'}</Button>
         {onDone && <Button type="button" size="sm" variant="ghost" onClick={() => { setName(project.name); onDone(); }}>Cancel</Button>}

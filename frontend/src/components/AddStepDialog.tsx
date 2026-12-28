@@ -910,7 +910,7 @@ export function AddStepDialog({ actions, afterSequence: initialAfter, onConfirm,
                   <option value="none">Nothing: only check that it arrives</option>
                 </select>
               </div>
-              <p className="text-xs text-muted">The test reads a mailbox of yours for the email your application sent: a sign-up code, a password link. Set the mailbox up once under Environments (“A mailbox for tests”). Everything can be changed on the step afterwards.</p>
+              <p className="text-xs text-muted">The test reads a mailbox of yours for the email your application sent: a sign-up code, a password link. Set the mailbox up once under Environments → an environment → “Advanced” → “Mailbox for email steps”. Everything can be changed on the step afterwards.</p>
               {/* The written names are for the person who sets it up: small print behind a fold (review 2026-12-07, F16). */}
               <details className="text-xs text-subtle">
                 <summary className="cursor-pointer select-none w-fit hover:text-ink">Technical names</summary>

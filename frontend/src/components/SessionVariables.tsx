@@ -164,7 +164,7 @@ function MakeVariableForm({ value, secretHint, vars, onDone, onCancel }: {
   }
 
   return (
-    <form onSubmit={submit} className="mt-2 p-3 rounded-md border border-line bg-raised space-y-2 w-72">
+    <form onSubmit={submit} className="mt-2 p-3 rounded-md border border-line bg-raised space-y-2 w-72 break-normal">
       <div className="text-xs font-semibold text-ink">Make this a variable</div>
       <p className="text-xs text-muted">The value moves to an environment and the step keeps <span className="font-mono">{'{{NAME}}'}</span>.</p>
       <Select value={envId} onChange={e => setEnvId(e.target.value)} aria-label="Environment" className="w-full">
@@ -337,7 +337,7 @@ export function StepValueCell({ value, onSave, vars, secretHint = false, remembe
         )}
       </div>
       {panel === 'use' && (
-        <div className="mt-2 p-2 rounded-md border border-line bg-raised w-80 max-w-full space-y-2.5" data-testid="use-variable-panel">
+        <div className="mt-2 p-2 rounded-md border border-line bg-raised w-80 max-w-full space-y-2.5 break-normal" data-testid="use-variable-panel">
           <p className="text-xs text-muted">Click a name to put it where the cursor is.</p>
           {remembered.length > 0 && (
             <div>

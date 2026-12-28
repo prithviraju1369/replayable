@@ -134,7 +134,7 @@ export function AgentSettingsSection() {
         <h3 className="text-sm font-medium text-ink flex flex-wrap items-center gap-2">
           Automatic summaries of runs
         </h3>
-        <p className="text-xs text-muted">Anyone in the workspace can press "Summarize with AI" on a finished run. A summary can also be written by itself when a run ends (why it failed and what to do, or what a passing run covered), and the run page has a chat about the run.</p>
+        <p className="text-xs text-muted">Anyone but a viewer can press "Summarize with AI" on a finished run. A summary can also be written by itself when a run ends (why it failed and what to do, or what a passing run covered), and the run page has a chat about the run.</p>
         <div className="flex flex-wrap gap-2 items-center">
           <label className="text-sm text-muted" htmlFor="ai-analysis-default">Summarize by default</label>
           <select id="ai-analysis-default" className={`${input} w-auto`} value={aiAnalysis} disabled={saving} onChange={e => { const v = e.target.value as 'off' | 'failures' | 'all'; setAiAnalysis(v); save({ aiAnalysis: v }); }}>

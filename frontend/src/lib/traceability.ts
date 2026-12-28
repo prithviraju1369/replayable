@@ -99,6 +99,10 @@ export const NO_ENVIRONMENT = 'None (the addresses as recorded)';
 // unless it is a secret: typed into a password field, a saved value ({{NAME}}), or into a field whose name
 // says it keeps one. The bug Replayable writes by itself (backend lib/bugWords.js) still says none of it.
 const quoted = /“[^”]*”/;
+// {{NAME}} alone says which column or saved value it is, never what it holds: it stays, so the reader of the bug
+// can look the value up in the data row.
+const ONLY_NAMES = /^(?:\{\{\s*[\w.:+-]+\s*\}\}\s*)+$/;
+const blank = (words: string) => words.replace(/“([^”]*)”/g, (q, inside) => (ONLY_NAMES.test(inside) ? q : '“…”'));
 const KEEPS_SECRET = /pass(?:word|wd|code|phrase)|pwd|secret|token|api[-_ ]?key|otp|\bpin\b|cvv|cvc|card|iban|ssn|security (?:code|answer)/i;
 /** Whether what this step typed or chose is a secret, so a bug text does not say it. */
 export function typedSecret(r: Pick<RunResult, 'action_type' | 'value' | 'input_type'>, words: string): boolean {
@@ -108,13 +112,14 @@ export function typedSecret(r: Pick<RunResult, 'action_type' | 'value' | 'input_
 // says only "the saved password" stays as it is (its one quoted part is the field's name).
 function withoutTyped(r: RunResult, words: string): string {
   const typed = String(r.value ?? '');
+  if (ONLY_NAMES.test(typed) && words.includes(typed)) return words;
   if (typed && words.includes(`“${typed}”`)) return words.replace(`“${typed}”`, '“…”');
   return /^Type (?:the|a) saved /.test(words) ? words : words.replace(quoted, '“…”');
 }
 function said(r: RunResult, words: string): string {
   if (isClosed(r.action_type)) return closedWords(r.action_type);
   if (r.action_type === 'fill' || r.action_type === 'select') return shareable(typedSecret(r, words) ? withoutTyped(r, words) : words, 300);
-  return shareable(r.action_type === 'element' || /\{\{/.test(String(r.value ?? '')) ? words.replace(/“[^”]*”/g, '“…”') : words, 300);
+  return shareable(r.action_type === 'element' || /\{\{/.test(String(r.value ?? '')) ? blank(words) : words, 300);
 }
 /** A bug's title and text, made of what the run shows. The person sees and edits it before it goes anywhere. */
 export function bugText(b: BugInput): { title: string; text: string } {

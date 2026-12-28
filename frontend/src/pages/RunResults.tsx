@@ -568,7 +568,7 @@ export function RunResults() {
             <div className="grid gap-5 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] items-start">
               <aside className="lg:sticky lg:-top-4 rounded-xl border border-line bg-card shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-line">
-                  <span className="text-sm font-semibold text-ink pl-1">{shown.length === results.length ? `${results.length} steps` : `${shown.length} of ${results.length}`}</span>
+                  <span className="text-sm font-semibold text-ink pl-1">{shown.length === results.length ? `${results.length} ${results.length === 1 ? 'step' : 'steps'}` : `${shown.length} of ${results.length}`}</span>
                   <Segmented<StepFilter>
                     value={filter}
                     onChange={setFilter}

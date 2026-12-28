@@ -75,7 +75,7 @@ export function Projects() {
     <form onSubmit={handleCreate} className="p-3 rounded-xl border border-brand-200 bg-brand-50/40 mb-4 qa-fade-up space-y-2" aria-label="New project">
       <p className="text-xs text-muted">A project holds the tests of one website or app. Name it after the site, for example “Web shop”.</p>
       <div className="flex flex-col md:flex-row md:items-center gap-2">
-        <Input value={name} onChange={e => setName(e.target.value)} placeholder="Project name, for example Web shop" aria-label="Project name" className="md:max-w-xs" autoFocus maxLength={160} />
+        <Input value={name} onChange={e => setName(e.target.value)} placeholder="Project name, for example Web shop" aria-label="Project name" className="md:max-w-xs" autoFocus maxLength={120} />
         <Input value={description} onChange={e => setDescription(e.target.value)} placeholder="What it covers (optional)" aria-label="Description" className="md:flex-1" />
         <div className="flex gap-2">
           <Button type="submit" disabled={saving || !tidyName(name)} aria-describedby="new-project-why">{saving ? 'Creating…' : 'Create project'}</Button>
