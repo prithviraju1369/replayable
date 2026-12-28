@@ -86,6 +86,7 @@ export function MatrixReport() {
   const [stopping, setStopping] = useState(false);
   const [refresh, setRefresh] = useState(0);   // restarts the polling after "Run again"
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const counts = useRef({ running: 0, of: 0 });   // what this page read last, for the question that is open over it
 
   useEffect(() => {
     if (!matrixId) return;
@@ -112,7 +113,6 @@ export function MatrixReport() {
     byRun.get(r.run_id)!.set(r.sequence, r);
   }
   const running = columns.filter(c => !isDone(c.run)).length;
-  const counts = useRef({ running: 0, of: 0 });   // what this page read last, for the question that is open over it
   counts.current = { running, of: columns.length };
   const stoppedRuns = columns.filter(c => c.run.stopped_at).length;
   const stoppedBy = columns.find(c => c.run.stopped_at)?.run.stopped_by_name;
