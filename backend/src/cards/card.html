@@ -34,7 +34,8 @@ p { margin: 0; }
 .problem img { display: block; width: 100%; height: auto; }
 .problem .gone { padding: 12px 14px; background: transparent; border-top: 1px solid var(--bad-line); }
 ul { list-style: none; margin: 0; padding: 0; }
-#told { padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 20px; color: var(--bad-fg); background: var(--bad-bg); }
+main.busy { cursor: progress; } main.busy #list, main.busy #facts { opacity: .5; }
+#told { overflow-wrap: anywhere; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 20px; color: var(--bad-fg); background: var(--bad-bg); }
 li + li { border-top: 1px solid var(--line); }
 li > * { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 li button, li label { cursor: pointer; } li > div { min-height: 44px; }
@@ -49,7 +50,7 @@ li input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(-
 #choices select { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: Canvas; color: CanvasText; font: inherit; font-size: 15px; }
 footer { display: flex; flex-wrap: wrap; gap: 10px; }
 footer button { min-height: 44px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; background: transparent; color: var(--ink); border: 1px solid var(--line); }
-footer .main { background: var(--brand); border-color: var(--brand); color: #fff; }
+footer .main { order: -1;  background: var(--brand); border-color: var(--brand); color: #fff; }
 button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; } .problem button:focus-visible { outline-offset: -3px; }
 /* The picture alone, when the assistant gives the card the whole window. */
 :root[data-mode="fullscreen"] main > :not(.problem), :root[data-mode="fullscreen"] .problem > div { display: none; }
@@ -86,9 +87,15 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
 // every app that supports it. Everything shown is written as text, never as HTML.
 (function () {
   var $ = function (id) { return document.getElementById(id); }, root = document.documentElement;
-  var waiting = {}, last = 0, card = null, modes = [], timer = 0, until = 0, missed = 0, before = [], busy = false;
+  var waiting = {}, last = 0, card = null, modes = [], timer = 0, until = 0, missed = 0, before = [], busy = false, picks = {};
   function send(m) { m.jsonrpc = '2.0'; window.parent.postMessage(m, '*'); }
-  function ask(method, params) { return new Promise(function (ok, no) { var id = ++last; waiting[id] = [ok, no]; send({ id: id, method: method, params: params }); }); }
+  // `limit`: after so many seconds without an answer it counts as none (an app may never answer, and a press would hang).
+  function ask(method, params, limit) {
+    return new Promise(function (ok, no) {
+      var id = ++last; waiting[id] = [ok, no]; send({ id: id, method: method, params: params });
+      if (limit) setTimeout(function () { if (waiting[id]) { delete waiting[id]; no({ late: true }); } }, limit * 1000);
+    });
+  }
   function text(id, value) { $(id).textContent = value || ''; $(id).hidden = !value; }
 
   function mode(m) {
@@ -123,7 +130,7 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     var strip = $('strip'); strip.textContent = ''; strip.hidden = !card.strip; strip.className = 'strip' + (card.strip && card.strip.length > 40 ? ' many' : '');
     strip.setAttribute('aria-label', card.count || '');
     (card.strip || '').split('').forEach(function (s) { var bar = document.createElement('i'); bar.className = s; strip.appendChild(bar); });
-    text('say', card.say); text('told', '');
+    text('say', card.say); text('told', card.note || card.told);
     var p = card.problem; $('problem').hidden = !p;
     if (p) {
       text('what', p.what); text('why', p.why); $('gone').hidden = true; $('show').hidden = !p.picture;
@@ -135,10 +142,17 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     follow();
   }
 
+  // What came of a press, beside the button: at the top of a long list nobody saw it. It stays while the card is read
+  // again, until the next press.
+  function tell(words) { if (words || card.note) { card.note = words; text('told', words || card.told); } }
+  function working(on) { busy = on; document.querySelector('main').classList.toggle('busy', on); $('list').setAttribute('aria-busy', String(on)); }
+
   function buttons() {
-    var none = card.choose && !chosen(), main = $('open'), other = $('again');
-    main.textContent = card.choose ? card.runSays || 'Run this test' : 'Open in Replayable'; main.hidden = !!none;
-    other.textContent = card.choose ? (none || chosen().steps ? 'Show its steps' : 'Open in Replayable') : card.againSays || 'Run again'; other.hidden = card.choose ? !!none : !card.again;
+    // `none`: the search finds nothing. A list of nothing at all still leads to Replayable.
+    var choose = card.choose && (card.rows || []).length, none = choose && !chosen(), main = $('open'), other = $('again');
+    main.textContent = choose ? card.runSays || 'Run this test' : 'Open in Replayable'; main.hidden = !!none;
+    other.textContent = choose ? (none || chosen().steps ? 'Show its steps' : 'Open in Replayable') : card.againSays || 'Run again'; other.hidden = choose ? !!none : !card.again;
+    main.className = card.told && card.again ? '' : 'main'; other.className = card.told && card.again ? 'main' : '';
   }
 
   function el(tag, cls, words) { var e = document.createElement(tag); if (cls) e.className = cls; if (words) e.textContent = words; return e; }
@@ -158,21 +172,27 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     });
   }
   // What can be chosen before a run. `card.picked` keeps it, by the words of the option: it goes along from a list to
-  // the steps of one of its tests, and stays on the way back.
+  // the steps of one of its tests, and stays on the way back. An option of `envs` is for those environments only.
+  function pickOf(c, options) { return options.filter(function (o) { return o.text === card.picked[c.label]; })[0] || options[0] || { text: '', with: {} }; }
+  function environment() { var c = (card.choices || []).filter(function (c) { return c.label === 'Environment'; })[0]; return (c && pickOf(c, c.options).env) || null; }
+  function offered(c) { var env = environment(); return c.options.filter(function (o) { return (!o.envs || o.envs.indexOf(env) >= 0) && !(o.notEnvs && o.notEnvs.indexOf(env) >= 0); }); }
   function choices() {
     var box = $('choices'), all = card.choices || []; card.picked = card.picked || {}; box.textContent = ''; box.hidden = !all.length;
-    all.forEach(function (c) {
-      var label = el('label', '', c.label), pick = el('select');
-      c.options.forEach(function (o) { var option = el('option', '', o.text); option.value = o.text; pick.appendChild(option); });
-      if (card.picked[c.label] && c.options.some(function (o) { return o.text === card.picked[c.label]; })) pick.value = card.picked[c.label]; else delete card.picked[c.label];
-      pick.addEventListener('change', function () { card.picked[c.label] = pick.value; text('told', ''); });
+    all.forEach(function (c, at) {
+      var label = el('label', '', c.label), pick = el('select'), options = offered(c);
+      options.forEach(function (o) { var option = el('option', '', o.text); option.value = o.text; pick.appendChild(option); });
+      pick.value = pickOf(c, options).text; if (pick.value !== card.picked[c.label]) delete card.picked[c.label];
+      pick.addEventListener('change', function () {
+        card.picked[c.label] = pick.value; if (c.label === 'Data') picks.Data = pick.value; tell('');
+        if (c.label === 'Environment') { choices(); $('choices').querySelectorAll('select')[at].focus(); }
+      });
       label.appendChild(pick); box.appendChild(label);
     });
   }
   function withChoices(call) {
     if (!call || !call.name) return call;
     var args = Object.assign({}, call.arguments);
-    (card.choices || []).forEach(function (c) { c.options.forEach(function (o) { if (o.text === card.picked[c.label]) Object.assign(args, o.with); }); });
+    (card.choices || []).forEach(function (c) { Object.assign(args, pickOf(c, offered(c)).with); });
     return { name: call.name, arguments: args };
   }
 
@@ -187,14 +207,16 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     find.hidden = !(choose || card.find) || every.length <= few; if (find.hidden) word = '';
     find.placeholder = card.find || 'Find a test'; find.setAttribute('aria-label', find.placeholder);
     var rows = word ? every.filter(function (row) { return (row.title + ' ' + (row.meta || '')).toLowerCase().indexOf(word) >= 0; }) : card.all ? every : every.slice(0, few);
+    // The one that is chosen is never out of sight: another one would run in its place.
+    if (choose && !word && chosen() && rows.indexOf(chosen()) < 0) rows = rows.concat([chosen()]);
     if (choose && rows.indexOf(chosen()) < 0) card.chosen = rows.length ? every.indexOf(rows[0]) : -1;
-    $('more').hidden = !!word || every.length <= few; $('more').textContent = card.all ? 'Show fewer' : few ? 'Show all ' + every.length : 'Show all ' + every.length + ' steps';
-    text('rest', word && !rows.length ? 'Nothing in this list is called that.' : card.more);
+    $('more').hidden = !!word || every.length <= few; $('more').textContent = card.all ? 'Show fewer' : few ? 'Show all ' + every.length : (card.more ? 'Show the first ' : 'Show all ') + every.length + ' steps';
+    text('rest', word && !rows.length ? 'Nothing in this list is called that.' : few || card.all || !every.length ? card.more : '');
     $('more').setAttribute('aria-expanded', String(!!card.all));
     var now = JSON.stringify([rows, card.url]); ul.hidden = !rows.length; if (now === drawn) return; drawn = now; ul.textContent = '';
     rows.forEach(function (row) {
       var li = document.createElement('li'), line = document.createElement(choose ? 'label' : row.call || row.url ? 'button' : 'div');
-      if (choose) { var at = every.indexOf(row), radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'test'; radio.checked = at === (card.chosen || 0); radio.addEventListener('change', function () { card.chosen = at; }); line.appendChild(radio); }
+      if (choose) { var at = every.indexOf(row), radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'test'; radio.checked = at === (card.chosen || 0); radio.addEventListener('change', function () { card.chosen = at; tell(''); buttons(); }); line.appendChild(radio); }
       else if (row.call || row.url) { line.type = 'button'; line.addEventListener('click', function () { if (row.call) go(row.call); else open(row.url); }); }
       fill(line, row, row.title || when(row.at) || 'Not started yet', [row.meta, row.title ? when(row.at) : ''].filter(Boolean).join(' · '));
       li.appendChild(line); ul.appendChild(li);
@@ -204,38 +226,39 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
   // One thing of the list, in this same card, with a way back.
   function go(call) {
     if (busy) return; if (!call || !call.name) return open(card.url);
-    var from = card; busy = true; clearTimeout(timer);
-    ask('tools/call', call).then(function (r) {
-      busy = false;
-      if (!cardOf(r)) { text('told', refusal(r) || 'It could not be read.'); return follow(); }
-      before.push(from); $('find').value = ''; until = 0; missed = 0; cardOf(r).picked = Object.assign({}, from.picked); show(r);
-    }, function () { busy = false; text('told', 'It could not be read. Open it in Replayable.'); follow(); });
+    var from = card; tell(''); working(true); clearTimeout(timer);
+    ask('tools/call', call, 45).then(function (r) {
+      working(false);
+      if (!cardOf(r)) { tell(refusal(r) || 'It could not be read.'); return follow(); }
+      from.word = $('find').value; before.push(from); $('find').value = ''; until = 0; missed = 0; cardOf(r).picked = Object.assign({}, from.picked); show(r);
+    }, function (e) { working(false); tell(e && e.late ? 'No answer came. Press again, or open it in Replayable.' : 'It could not be read. Open it in Replayable.'); follow(); });
   }
-  function open(url) { ask('ui/open-link', { url: url }).catch(function () {}); }
+  function open(url) {
+    var no = function () { tell('This app did not open the page. Its address: ' + url); };
+    tell(''); ask('ui/open-link', { url: url }).then(function (r) { if (r && r.isError) no(); }, no);
+  }
   // A press on "Run again" or "Run this test" starts it from here, and the card goes on with what was started. (As
   // a message in the chat, Claude takes it for the app's words and asks back.) Not sent twice, and never sent
   // again by itself: the app may have asked the person, who said no.
   function start(call, button) {
     if (busy) return; if (!call || !call.name) return open(card.url);
-    busy = true; $('open').disabled = $('again').disabled = true; var was = button.textContent; button.textContent = 'Starting…';
-    var end = function () { busy = false; $('open').disabled = $('again').disabled = false; button.textContent = was; };
-    ask('tools/call', call).then(function (r) {
+    // Data that has to be chosen and is not, in the environment that did not have it: the server would only refuse again.
+    var at = -1; if (!card.choose) (card.choices || []).forEach(function (c, i) { if (c.must && !Object.keys(pickOf(c, offered(c)).with).length && environment() === card.asked) at = i; });
+    if (at >= 0) { tell('Choose something under ' + card.choices[at].label + ' first.'); $('choices').querySelectorAll('select')[at].focus(); return; }
+    tell(''); working(true); $('open').disabled = $('again').disabled = true; var was = button.textContent; button.textContent = 'Starting…';
+    var end = function () { working(false); $('open').disabled = $('again').disabled = false; button.textContent = was; };
+    ask('tools/call', call, 120).then(function (r) {
       end();
-      if (!cardOf(r)) return notStarted(r);
-      if (card.choose || (card.choices || []).length) before.push(card);
+      if (!cardOf(r)) return tell(refusal(r) || (r && !r.isError ? 'It was started. Open it in Replayable to see how it goes.' : 'It is not known whether it started. Look in Replayable before you press again.'));
+      // Not started before its data is chosen: the card asks for it, with what was chosen for the test before.
+      if (cardOf(r).told) cardOf(r).picked = Object.assign({}, picks, cardOf(r).picked);
+      if (!card.told && (card.choose || (card.choices || []).length)) { card.word = $('find').value; before.push(card); }
+      $('find').value = '';
       until = 0; missed = 0; show(r);
+      if (r.isError) return;
       var words = (r.content || []).filter(function (c) { return c.type === 'text'; });
       ask('ui/update-model-context', { content: [{ type: 'text', text: 'Started from the card by the person. The answer of ' + call.name + ':' }].concat(words) }).catch(function () {});
-    }, function () { end(); text('told', 'It was not started. You can ask for it in the chat.'); });
-  }
-  // Said beside the button, not at the top: in a long list nobody saw it there and pressed again. A test whose values
-  // come from an environment is refused without one: what to do, in place of the names of its variables.
-  function notStarted(r) {
-    var code = ''; try { code = JSON.parse(r.content[0].text).code; } catch (e) { /* said below */ }
-    var all = card.choices || [], at = -1; all.forEach(function (c, i) { if (c.label === 'Environment') at = i; });
-    var choose = code === 'VARIABLES_UNRESOLVED' && at >= 0 && (!card.picked.Environment || card.picked.Environment === all[at].options[0].text);
-    text('told', choose ? 'Not started: this test takes values from an environment. Choose one under Environment and press again.' : refusal(r) || 'It was not started.');
-    if (choose) $('choices').querySelectorAll('select')[at].focus();
+    }, function (e) { end(); tell(e && e.late ? 'No answer came yet. It may have started: look in Replayable before you press again.' : 'It was not started. You can ask for it in the chat.'); });
   }
   function refusal(result) { try { var why = JSON.parse(result.content[0].text).error; return typeof why === 'string' ? why : ''; } catch (e) { return ''; } }
 
@@ -249,19 +272,19 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
       if (document.hidden) return follow();
       var at = card;
       // An answer that comes after the person went on to another thing is not shown over it.
-      ask('tools/call', at.live).then(function (r) {
+      ask('tools/call', at.live, 45).then(function (r) {
         if (card !== at || busy) return;
-        if (cardOf(r)) { missed = 0; cardOf(r).all = at.all; cardOf(r).picked = at.picked; show(r); } else { missed++; follow(); }
+        if (cardOf(r)) { missed = 0; cardOf(r).all = at.all; cardOf(r).picked = at.picked; cardOf(r).note = at.note; show(r); } else { missed++; follow(); }
       }, function () { if (card === at && !busy) { missed++; follow(); } });
     }, 3000);
   }
 
   $('picture').addEventListener('error', function () { $('show').hidden = true; $('gone').hidden = false; });
-  $('open').addEventListener('click', function () { if (card.choose) start(withChoices(chosen().run), this); else open(card.url); });
+  $('open').addEventListener('click', function () { if (card.choose && (card.rows || []).length) start(withChoices(chosen().run), this); else open(card.url); });
   $('again').addEventListener('click', function () { if (!card.choose) start(withChoices(card.again), this); else if (chosen().steps) go(chosen().steps); else open(chosen().url || card.url); });
   $('more').addEventListener('click', function () { card.all = !card.all; list(); });
   $('find').addEventListener('input', function () { list(); buttons(); });
-  $('back').addEventListener('click', function () { if (busy) return; until = 0; missed = 0; show({ _meta: { 'replayable/card': before.pop() } }); });
+  $('back').addEventListener('click', function () { if (busy) return; var to = before.pop(); to.note = ''; to.picked = Object.assign({}, to.picked, card.picked); $('find').value = to.word || ''; until = 0; missed = 0; show({ _meta: { 'replayable/card': to } }); });
   $('show').addEventListener('click', function () {
     if (root.dataset.mode === 'fullscreen') { $('problem').classList.toggle('fit'); middle(); return; }
     var link = function () { open(card.url); };

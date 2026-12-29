@@ -49,8 +49,9 @@ export async function othersCanEdit(orgId) {
  *     row: the one chosen, or the one suggested (null = no data: it runs once, as written), sites: [origin],
  *     clean: the site this browser can forget before the run (lib/cleanStart.js), or null,
  *     version: a mark of its steps (lib/stepsVersion.js), othersEdit: whether somebody or something else can change them }
+ * `everyRow`: also the rows of the other environments, each with the ones it is for (`environmentIds`, null = all).
  * `listed`: a row of the test's own data; the others are of datasets that fit its steps. */
-export async function browserOptions({ sessionId, environmentId = null, row = null, auth = null, orgId = null }) {
+export async function browserOptions({ sessionId, environmentId = null, row = null, auth = null, orgId = null, everyRow = false }) {
   const { rows: [test] } = await query('SELECT default_environment_id FROM sessions WHERE id = $1', [sessionId]);
   if (!test) return null;
   const { rows: environments } = await query('SELECT id, name FROM environments WHERE org_id = COALESCE($1, default_org_id()) ORDER BY lower(name)', [orgId]);
@@ -58,10 +59,10 @@ export async function browserOptions({ sessionId, environmentId = null, row = nu
   const env = environmentId === NO_ENVIRONMENT ? null : known(chooseEnvironmentId(known(environmentId), test.default_environment_id));
 
   const { offered, inUse } = await offeredFor(sessionId);
-  const here = (e) => !e.environmentIds || (env && e.environmentIds.includes(env));
+  const here = (e) => everyRow || !e.environmentIds || (env && e.environmentIds.includes(env));
   const rows = [];
   for (const [entries, listed] of [[(await listFor(sessionId)) || [], true], [offered, false]]) {
-    for (const e of entries.filter(here)) for (const r of await entryRows(e)) if (rows.length < MAX_ROWS) rows.push({ id: r.id, identifier: r.identifier, dataset: e.datasetName, datasetId: e.datasetId, listed });
+    for (const e of entries.filter(here)) for (const r of await entryRows(e)) if (rows.length < MAX_ROWS) rows.push({ id: r.id, identifier: r.identifier, dataset: e.datasetName, datasetId: e.datasetId, listed, ...(everyRow ? { environmentIds: e.environmentIds || null } : {}) });
   }
   // The test's own data, when a step that runs uses it, as a run in the cloud would. Never one only offered.
   const suggested = rows.find(r => r.listed && inUse.includes(r.datasetId))?.id || null;

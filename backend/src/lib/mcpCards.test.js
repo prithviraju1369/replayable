@@ -21,7 +21,7 @@ test('a failed run: the step, why, and a link of its own to the picture', () => 
   const link = new URL(c.problem.picture);
   assert.equal(link.origin + link.pathname, `${app}/api/screenshots/${ID}/step-002.png`); assert.equal(link.searchParams.get('direct'), '1');
   const left = Number(link.searchParams.get('until')) - now / 1000; assert.ok(left >= 3600 && left <= 7200, String(left));
-  assert.equal(c.url, `${app}/runs/${ID}/results`); assert.deepEqual(c.again, { name: 'run_test', arguments: { sessionId: TEST } });
+  assert.equal(c.url, `${app}/runs/${ID}/results`); assert.deepEqual(c.again, { name: 'run_test', arguments: { sessionId: TEST, environmentId: 'none' } });
   assert.equal(runCard({ ...run, environment_id: ID }, steps, { dashboardUrl: app, secret }).again.arguments.environmentId, ID, 'on the same environment');
   // Given no link (a caller that may not see pictures, a picture not kept), the card has none.
   assert.equal(runCard(run, steps.map(({ screenshot_link, ...r }) => r), { dashboardUrl: app, secret }).problem.picture, null);
@@ -157,10 +157,10 @@ test('the tests and the runs of a project named by the person: no look at the pr
 test('before a run: where, on which screen and with which data; what is chosen is what the run is asked with', () => {
   const s = [{ id: TEST, title: 'Pay', status: 'completed', action_count: 1 }], environments = [{ id: ID, name: 'Staging' }];
   const [env, screen] = testsCard(s, null, { dashboardUrl: app, environments }).choices;
-  assert.deepEqual([env.label, env.options, screen.label, screen.options[0], screen.options.find((o) => o.text === 'iPhone 15').with], ['Environment', [{ text: 'The test’s own', with: {} }, { text: 'Staging', with: { environmentId: ID } }], 'Screen', { text: 'As recorded', with: {} }, { device: 'iphone-15' }]);
+  assert.deepEqual([env.label, env.options, screen.label, screen.options[0], screen.options.find((o) => o.text === 'iPhone 15').with], ['Environment', [{ text: 'The test’s own', with: {}, env: null }, { text: 'Staging', with: { environmentId: ID }, env: ID }], 'Screen', { text: 'As recorded', with: {} }, { device: 'iphone-15' }]);
   const session = { id: TEST, title: 'Pay', status: 'completed', default_environment_name: 'Staging' }, actions = [{ sequence: 1, action_type: 'click' }];
   const row = (id, identifier, listed) => ({ id, identifier, dataset: 'Users', listed }), data = (rows) => stepsCard({ session, actions }, { dashboardUrl: app, options: { environments, rows } }).choices[2];
-  assert.deepEqual(data([row(ID, 'ada', true), row(TEST, 'bob', false)]).options, [{ text: 'Its data (1 row)', with: {} }, { text: 'As written, once', with: { datasets: [] } }, { text: 'Users: ada', with: { rows: [ID] } }, { text: 'Users: bob', with: { rows: [TEST] } }]);
+  assert.deepEqual(data([row(ID, 'ada', true), row(TEST, 'bob', false)]).options, [{ text: 'Its data (all rows)', with: {} }, { text: 'As written, once', with: { datasets: [] } }, { text: 'Users: ada', with: { rows: [ID] } }, { text: 'Users: bob', with: { rows: [TEST] } }]);
   assert.equal(data([row(ID, 'ada', false)]).options[0].text, 'As written'); assert.equal(data([]), undefined);
   assert.deepEqual(stepsCard({ session: { ...session, status: 'recording' }, actions }, { dashboardUrl: app }).choices, []);
 });
@@ -173,10 +173,28 @@ test('the environment nobody chose: none, the test’s own, or its own where it 
   assert.deepEqual([steps(null), steps(ID)], ['None', 'The test’s own (Staging)']);
 });
 
+test('a test that needs data: not started, and the card asks for it', async () => {
+  const seen = [], ROW = '7b1f3c52-0000-4000-8000-000000000001', refusal = { ok: false, code: 'VARIABLES_UNRESOLVED', variables: [{ name: 'USERNAME', steps: [2] }, { name: 'PASSWORD', steps: [2] }], error: 'These variables have no value for this run.' };
+  let rows = [{ id: ROW, identifier: 'ada', dataset: 'uat', listed: false }, { id: ID, identifier: 'bob', dataset: 'uat', listed: false }];
+  const call = async ({ method, path }) => { seen.push(path); return method === 'POST' ? { status: 422, data: refusal } : { status: 200, data: path.includes('browser-options') ? { ok: true, environments: [{ id: ID, name: 'Staging' }], rows } : { ok: true, session: { id: TEST, title: 'Pay', status: 'completed', default_environment_id: null }, actions: [] } }; };
+  const ask = async (cards = true, more = {}) => (await handleMessage(rpc('tools/call', { name: 'run_test', arguments: { sessionId: TEST, environmentId: ID, device: 'iphone-15', ...more } }), { call, dashboardUrl: app, cards })).result;
+  const r = await ask(), c = r._meta[CARD_META], said = JSON.parse(r.content[0].text);
+  assert.equal(r.isError, true); assert.equal(said.code, 'VARIABLES_UNRESOLVED'); assert.deepEqual(said.rows[0], { id: ROW, name: 'uat: ada' });
+  assert.equal(c.told, 'This test needs values for USERNAME, PASSWORD. Choose its data and press Run this test.');
+  assert.deepEqual(c.choices.map((x) => x.label), ['Data', 'Environment', 'Screen']); assert.deepEqual(c.choices[0].options, [{ text: 'Choose…', with: {} }, { text: 'uat: ada', with: { rows: [ROW] } }, { text: 'uat: bob', with: { rows: [ID] } }]);
+  assert.deepEqual([c.again.arguments, c.picked], [{ sessionId: TEST }, { Environment: 'Staging', Screen: 'iPhone 15' }]);
+  assert.equal((await ask(true, { rows: [ROW] }))._meta[CARD_META].told, 'The data chosen has no value for USERNAME, PASSWORD. Choose other data and press Run this test.');
+  rows = rows.slice(0, 1); assert.deepEqual((await ask())._meta[CARD_META].choices[0].options.map((o) => o.text), ['Choose…', 'uat: ada'], 'a single row that merely stood there was never sent');
+  rows = []; const none = (await ask())._meta[CARD_META]; assert.match(none.told, /no dataset has them\. Choose an environment that has them/); assert.ok(!none.choices.some((x) => x.label === 'Data'));
+  seen.length = 0; const plain = await ask(false); assert.equal(plain._meta, undefined); assert.deepEqual(Object.keys(JSON.parse(plain.content[0].text)), ['refused', 'status', 'code', 'error']); assert.equal(seen.length, 1);
+});
+
 test('run again: as it was, and not where this cannot be asked for', () => {
   const again = (m) => runCard({ ...run, ...m }, steps, { dashboardUrl: app, secret }).again;
   const a = again({ device_profile: 'iphone-15', dataset_row_id: ID }).arguments; assert.deepEqual([a.device, a.rows], ['iphone-15', [ID]]);
-  assert.equal(again({ device_profile: 'desktop' }).arguments.device, undefined);
+  assert.equal(again({ device_profile: 'desktop' }).arguments.device, 'desktop', 'named then, so named again'); assert.equal(again({ device_profile: 'desktop', viewport: { width: 390, height: 844 } }).arguments.device, undefined, 'the size it was recorded at');
+  assert.equal(again({ environment_id: null }).arguments.environmentId, 'none', 'the test may have an environment of its own since');
+  assert.equal(again({ environment_id: null, environment_was: 'Staging' }), null, 'deleted since'); assert.equal(again({ label: 'ada', dataset_row_id: null }), null);
   assert.equal(again({ grid: { provider: 'local', engine: 'firefox' } }), null); assert.ok(again({ grid: { provider: 'local', engine: 'chromium' } }));
   const b = (m) => batchCard({ batch: { ...batch, ...m }, runs: [one(1, 'completed')] }, { dashboardUrl: app }).again;
   for (const m of [{ triggered_by: 'rerun' }, { tag: null, jira_scope: { kind: 'sprint' } }]) assert.deepEqual(b(m).arguments, { rerunOf: batch.id });
@@ -251,4 +269,23 @@ test('everybody has cards; an address with ?cards=0 has the plain tools', async 
   assert.ok(toolList().some((t) => t._meta)); assert.ok(!toolList(undefined, { cards: false }).some((t) => t._meta));
   assert.deepEqual([cardsFor({ query: {} }), cardsFor({}), cardsFor({ query: { cards: '1' } }), cardsFor({ query: { cards: '0' } })], [true, true, true, false]);
   assert.equal((await handleMessage(rpc('resources/list'), { cards: false })).error.code, -32601);
+});
+
+test('a batch that is not simply its plan or its tag is run again by itself', () => {
+  const again = (m) => batchCard({ batch: { id: ID, status: 'completed', environment_name: 'Staging', saved_batch_id: TEST, saved_batch_name: 'Nightly', ...m }, runs: [{ id: ID, status: 'completed', session_title: 'Pay' }] }, { dashboardUrl: app }).again?.arguments;
+  assert.deepEqual(again({}), { savedBatch: TEST, environmentName: 'Staging' });
+  assert.deepEqual(again({ one_group: true }), { rerunOf: ID }, 'one group, not the whole plan'); assert.deepEqual(again({ environment_name: 'As recorded' }), { rerunOf: ID }, 'the plan may have an environment');
+});
+
+test('somebody who may only look is offered no run', async () => {
+  const call = async ({ path }) => ({ status: 200, data: path.startsWith('/projects/') ? { ok: true, project: { id: ID, name: 'Web shop' } } : { ok: true, sessions: [{ id: TEST, title: 'Pay', status: 'completed', action_count: 1 }], environments: [{ id: ID, name: 'Staging' }] } });
+  const card = async (looks) => (await handleMessage(rpc('tools/call', { name: 'list_tests', arguments: { projectId: ID } }), { call, dashboardUrl: app, cards: true, looks })).result._meta[CARD_META];
+  const c = await card(true); assert.deepEqual([c.choose, c.choices, c.again, c.rows[0].run, c.rows[0].call], [false, [], null, undefined, { name: 'get_test', arguments: { sessionId: TEST } }]);
+  assert.equal((await card(false)).choose, true);
+});
+
+test('a run that was started and could not be read just now is still a run that was started', async () => {
+  const call = async ({ method }) => { if (method === 'POST') return { status: 201, data: { ok: true, run: { id: ID, session_id: TEST, status: 'queued' } } }; throw new Error('timeout'); };
+  const r = (await handleMessage(rpc('tools/call', { name: 'run_test', arguments: { sessionId: TEST, environmentId: 'none' } }), { call, dashboardUrl: app, cards: true })).result;
+  assert.deepEqual([r.isError, r._meta[CARD_META].badge, r._meta[CARD_META].live.arguments], [false, 'Queued', { runId: ID }]);
 });

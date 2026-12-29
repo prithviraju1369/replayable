@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAllowedOrigin, isWorkerTraffic, outsideSignInLimit } from './app.js';
+import { isAllowedOrigin, isAppTraffic, isWorkerTraffic, outsideSignInLimit } from './app.js';
 
 test('isAllowedOrigin: allows a request with no Origin header (non-browser clients, e.g. curl/CLI)', () => {
   assert.equal(isAllowedOrigin(undefined), true);
@@ -47,4 +47,11 @@ test('the tight limit of the sign-in routes: opening pages does not use it up, g
   assert.equal(outsideSignInLimit({ method: 'GET', path: '/me' }), true);
   assert.equal(outsideSignInLimit({ method: 'GET', path: '/config' }), true);
   for (const [method, path] of [['POST', '/login'], ['POST', '/register'], ['POST', '/google'], ['POST', '/me'], ['PATCH', '/me'], ['GET', '/invitations/abc'], ['GET', '/sso/start']]) assert.equal(outsideSignInLimit({ method, path }), false, `${method} ${path}`);
+});
+
+test('isAppTraffic: an assistant app is counted by its connection, on the routes of its tools only', () => {
+  const app = (method, path, token = 'qa_mcp_abc') => isAppTraffic(workerReq(method, path, token));
+  assert.deepEqual([app('POST', '/mcp'), app('GET', '/runs/r1'), app('GET', '/runs/batch/b1'), app('POST', '/sessions/s1/run'), app('POST', '/runs/batch')], [true, true, true, true, true]);
+  assert.deepEqual([app('POST', '/auth/login'), app('GET', '/auth/handoff/K7PQ-3M2X'), app('POST', '/oauth/token'), app('POST', '/projects'), app('GET', '/public/report/x')], [false, false, false, false, false]);
+  assert.deepEqual([app('POST', '/mcp', null), app('POST', '/mcp', 'eyJhbGciOi.user.jwt'), app('POST', '/mcp', 'qa_org_abc')], [false, false, false]);
 });

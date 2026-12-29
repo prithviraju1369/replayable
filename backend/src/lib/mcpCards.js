@@ -93,7 +93,7 @@ const BADGE = { success: ['Passed', 'passed'], danger: ['Failed', 'failed'], inf
 // log: its network log; ai: its written summary (routes/mcp.js aiSummaryOf); open: every step shown from the start.
 export function runCard(run, results, { dashboardUrl, now = Date.now(), secret, log = null, ai = null, open = false } = {}) {
   const stopped = run.stopped_at ? { by: run.stopped_by_name || null } : null;
-  const v = runVerdict({ status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks, knownFault: run.known_fault ?? null, stopped, waitingFor: run.waiting_for_computer ?? null });
+  const v = runVerdict({ status: run.status, results, expectedSteps: run.expected_steps ?? null, failureReason: run.failure_reason ?? null, noChecks: !!run.no_checks || ranButCheckedNothing(run), knownFault: run.known_fault ?? null, stopped, waitingFor: run.waiting_for_computer ?? null });
   const over = OVER.includes(run.status);
   const [badge, tone] = run.status === 'queued' ? ['Queued', 'running'] : stopped ? ['Stopped', ''] : run.status === 'skipped' ? ['Did not run', '']
     : BADGE[v.tone] || [v.title.length <= 28 ? v.title : 'Passed with warnings', 'warned'];
@@ -108,6 +108,8 @@ export function runCard(run, results, { dashboardUrl, now = Date.now(), secret, 
   const title = run.session_title || 'Test';
   const requests = badge === 'Failed' && log ? networkProblems(log, { results }).problems.filter((p) => p.to === 'site') : [];
   // "Run again" is the same test where and as it was: not offered in a browser this card cannot ask for.
+  // Nor where its environment or its row of data was deleted: it would run with other values, and nobody would know.
+  const gone = (run.environment_was && !run.environment_id) || (run.label && !run.dataset_row_id);
   const elsewhere = run.grid?.provider === 'browserstack' || (run.grid?.engine && run.grid.engine !== 'chromium');
   return {
     title, badge, tone,
@@ -125,13 +127,15 @@ export function runCard(run, results, { dashboardUrl, now = Date.now(), secret, 
       requests.length ? { title: 'Requests that failed', rows: requests.slice(0, 5).map(requestRow), note: requests.length > 5 ? `${requests.length - 5} more in Replayable` : null } : null,
     ].filter(Boolean),
     // Every step in words, shown on a press.
+    more: results.length > MOST ? `${results.length - MOST} more steps in Replayable` : null,
     rows: results.slice(0, MOST).map((r) => { const [says, tone] = STEP[isLeftOut(r) || isNotShown(r) ? 'left' : r.status] || STEP.left;
       return { title: stepWords(r), badge: says, tone, meta: r.status === 'failed' || r.status === 'warned' ? clip(r.error_message, 200) : null }; }), first: open ? null : 0,
     // What the card reads again until the run is over.
-    live: over ? null : readRun(run.id),
-    // What "Run again" calls: the same test, on the same environment.
-    again: over && !elsewhere && UUID.test(run.session_id) ? { name: 'run_test', arguments: { sessionId: run.session_id, ...(run.environment_id ? { environmentId: run.environment_id } : {}),
-      ...(run.device_profile && run.device_profile !== 'desktop' ? { device: run.device_profile } : {}), ...(run.dataset_row_id ? { rows: [run.dataset_row_id] } : {}) } } : null,
+    live: over ? null : open ? { name: 'get_run_results', arguments: { runId: run.id } } : readRun(run.id),
+    // What "Run again" calls: the same test, where and as it was; also where it had no environment (the test may have one
+    // of its own since), and at the size it was recorded at (`viewport`) or that of the device named.
+    again: over && !elsewhere && !gone && UUID.test(run.session_id) ? { name: 'run_test', arguments: { sessionId: run.session_id, environmentId: run.environment_id || 'none',
+      ...(run.device_profile && !run.viewport ? { device: run.device_profile } : {}), ...(run.dataset_row_id ? { rows: [run.dataset_row_id] } : {}) } } : null,
     url: `${dashboardUrl}/runs/${run.id}/results`,
   };
 }
@@ -163,10 +167,11 @@ export function batchCard({ batch, runs = [] }, { dashboardUrl }) {
   const done = runs.filter((r) => OVER.includes(r.status)).length;
   const [badge, tone] = batchBadge(batch, v.tone, runs.length);
   // Started again by what it was started with; where that would start other tests than these (a Jira sprint, a batch
-  // of only the ones that failed: it keeps the tag of the batch it came from), by the batch itself. Not when its plan is gone.
-  const named = batch.triggered_by === 'rerun' ? null : batch.saved_batch_id ? { savedBatch: batch.saved_batch_id } : batch.saved_batch_name || batch.jira_scope ? null
+  // of only the ones that failed: it keeps the tag of the batch it came from; one group of a plan; a plan that has an
+  // environment and ran without), by the batch itself. Not when its plan is gone.
+  const named = batch.triggered_by === 'rerun' || batch.one_group || (batch.saved_batch_id && batch.environment_name === 'As recorded') ? null : batch.saved_batch_id ? { savedBatch: batch.saved_batch_id } : batch.saved_batch_name || batch.jira_scope ? null
     : batch.tag ? { tag: batch.tag } : batch.story ? { story: batch.story } : batch.all_tests ? { all: true } : null;
-  const same = named && { ...named, ...(batch.environment_name === 'As recorded' ? (named.savedBatch ? {} : { asRecorded: true }) : { environmentName: batch.environment_name }),
+  const same = named && { ...named, ...(batch.environment_name === 'As recorded' ? { asRecorded: true } : { environmentName: batch.environment_name }),
     ...(!named.savedBatch && batch.project_ids?.length ? { projectIds: batch.project_ids } : {}),
     // `desktop` is also what a batch "as recorded" says: left out, each test keeps the size it was recorded at.
     ...(batch.device_profile && batch.device_profile !== 'desktop' ? { device: batch.device_profile } : {}) };
@@ -191,15 +196,18 @@ function whereToRun(environments, tests) {
   const has = tests.filter((t) => t.default_environment_id !== null), own = tests.length === 1 && environments?.find((e) => e.id === tests[0].default_environment_id)?.name;
   const unasked = !has.length ? 'None' : own ? `The test’s own (${own})` : has.length < tests.length ? 'The test’s own, if it has one' : 'The test’s own';
   return [
-    environments?.length ? { label: 'Environment', options: [{ text: unasked, with: {} }, ...environments.slice(0, MOST).map((e) => ({ text: e.name, with: { environmentId: e.id } }))] } : null,
+    environments?.length ? { label: 'Environment', options: [{ text: unasked, with: {}, env: tests.length === 1 ? tests[0].default_environment_id ?? null : null }, ...environments.slice(0, MOST).map((e) => ({ text: e.name, with: { environmentId: e.id }, env: e.id }))] } : null,
     { label: 'Screen', options: [{ text: 'As recorded', with: {} }, ...DEVICE_PROFILES.map((d) => ({ text: d.label, with: { device: d.id } }))] },
   ].filter(Boolean);
 }
+// Rows of data as options. Some datasets are for certain environments only (`environmentIds`): offered in those.
+const only = (r) => (r.environmentIds ? { envs: r.environmentIds } : {});
+const rowOptions = (rows) => rows.slice(0, MOST).map((r) => ({ text: `${r.dataset}: ${r.identifier}`, with: { rows: [r.id] }, ...only(r) }));
 function dataToRun(rows) {
   if (!rows?.length) return [];
-  const own = rows.filter((r) => r.listed).length;
-  return [{ label: 'Data', options: [{ text: own ? `Its data (${own} ${own === 1 ? 'row' : 'rows'})` : 'As written', with: {} }, ...(own ? [{ text: 'As written, once', with: { datasets: [] } }] : []),
-    ...rows.slice(0, MOST).map((r) => ({ text: `${r.dataset}: ${r.identifier}`, with: { rows: [r.id] } }))] }];
+  const own = rows.filter((r) => r.listed), envs = own.every((r) => r.environmentIds) ? [...new Set(own.flatMap((r) => r.environmentIds))] : null;
+  return [{ label: 'Data', options: [
+    ...(own.length ? [{ text: 'Its data (all rows)', with: {}, ...(envs ? { envs } : {}) }, { text: 'As written, once', with: { datasets: [] } }] : [{ text: 'As written', with: {} }]), ...rowOptions(rows)] }];
 }
 
 /** The projects of the workspace: GET /projects → { projects }. A press on one opens its tests in the card. */
@@ -236,6 +244,27 @@ export function stepsCard({ session, actions = [] }, { dashboardUrl, options = n
     rows: actions.slice(0, MOST).map((a) => ({ title: stepWords(a), badge: a.turned_off ? 'Turned off' : null, tone: '',
       meta: [a.warn_only ? 'Only warns when it fails' : null, a.only_if_shown ? 'Only if it is shown' : null].filter(Boolean).join(' · ') || null })), first: 20,
     more: n > MOST ? `${n - MOST} more in Replayable` : null, live: null, again: can ? { name: 'run_test', arguments: { sessionId: session.id } } : null, againSays: 'Run this test', choices: can ? [...whereToRun(options?.environments, [session]), ...dataToRun(options?.rows)] : [], url: `${dashboardUrl}/sessions/${session.id}`,
+  };
+}
+
+/** A test that was not started because nothing gives it the values its steps name (422 VARIABLES_UNRESOLVED): what it
+ * needs, and the data to choose from. `args`: what the run was asked with. */
+export function needsDataCard(session, { dashboardUrl, options, names = [], args = {} }) {
+  const rows = options?.rows || [], { environmentId, device, rows: given, datasets: _d, ...rest } = args;
+  const needs = names.length ? `needs ${names.length === 1 ? 'a value' : 'values'} for ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : 'needs data';
+  // Always "Choose…" first, also for a single row: one that merely stands there was not sent, and the run never started.
+  const data = { label: 'Data', must: true, options: [{ text: 'Choose…', with: {} }, ...rowOptions(rows)] };
+  const asked = environmentId && environmentId !== 'none' ? environmentId : environmentId ? null : session.default_environment_id ?? null, here = rows.filter((r) => !r.environmentIds || r.environmentIds.includes(asked));
+  const it = names.length === 1 ? 'it' : 'them', places = !!options?.environments?.length, can = rows.length > 0 || places;
+  const environment = options?.environments?.find((e) => e.id === environmentId)?.name, screen = DEVICE_PROFILES.find((d) => d.id === device)?.label;
+  return {
+    title: session.title || 'Test', meta: 'Not started yet', badge: null, tone: null, count: null, strip: null, problem: null, say: null, choose: false, rows: [], first: 0, more: null, live: null,
+    // One of the rows was given and has not all of them (another dataset may).
+    told: here.length && given?.length ? `The data chosen has no value for ${names.slice(0, 4).join(', ') || 'a step'}. Choose other data and press Run this test.` : here.length ? `This test ${needs}. Choose its data and press Run this test.`
+      : places ? `This test ${needs}, and no dataset has ${it}. Choose an environment that has ${it} and press Run this test, or add ${it} in Replayable.` : `This test ${needs}. Add ${it} to an environment or a dataset in Replayable.`,
+    asked,
+    choices: can ? [...(rows.length ? [data] : []), ...whereToRun(options?.environments, [session])] : [], picked: { ...(environment ? { Environment: environment } : {}), ...(screen ? { Screen: screen } : {}) },
+    again: can ? { name: 'run_test', arguments: rest } : null, againSays: 'Run this test', url: `${dashboardUrl}/sessions/${session.id}`,
   };
 }
 
@@ -330,4 +359,9 @@ export function batchesCard({ batches = [], next = null }, { dashboardUrl }) {
     }), first: ROWS,
     more: next ? `The newest ${batches.length} are listed. Open Replayable for the others.` : null, live: null, again: null, url: `${dashboardUrl}/batches`,
   };
+}
+
+/** The same card for somebody who may only look (a viewer): what starts a run is left out; a test to choose opens its steps. */
+export function onlyLooking(card) {
+  return { ...card, again: null, choices: [], told: null, choose: false, rows: card.choose ? (card.rows || []).map(({ run: _r, steps, ...row }) => ({ ...row, call: steps || null })) : card.rows };
 }

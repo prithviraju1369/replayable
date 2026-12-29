@@ -6,6 +6,7 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import rateLimit from 'express-rate-limit';
+import { createHash } from 'node:crypto';
 import projectRoutes from './routes/projects.js';
 import splitMergeRoutes from './routes/splitMerge.js';
 import sessionRoutes from './routes/sessions.js';
@@ -24,7 +25,7 @@ import copyStepsRoutes from './routes/copySteps.js';
 import figmaProxyRoutes from './routes/figmaProxy.js';
 import exportImportRoutes from './routes/exportImport.js';
 import codeImportRoutes from './routes/codeImport.js';
-import { requireAuth, requireVerifiedEmail } from './middleware/auth.js';
+import { OAUTH_ACCESS_PREFIX, requireAuth, requireVerifiedEmail } from './middleware/auth.js';
 import { requireAccess } from './middleware/access.js';
 import { emailConfig } from './services/emailService.js';
 import { keyScope } from './middleware/keyScope.js';
@@ -197,9 +198,19 @@ export function isFrameTraffic(req, systemKeys = [process.env.RUNNER_KEY]) {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   return !!token && systemKeys.some(k => !!k && token === k);
 }
-const limiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: Number(process.env.API_RATE_LIMIT || 1000), standardHeaders: true, legacyHeaders: false, skip: (req) => isWorkerTraffic(req) || isFrameTraffic(req) });
+// An assistant app (Claude, ChatGPT) calls from its maker's few addresses, for everybody who uses it: one shared
+// limit there, and a handful of people whose card follows a running test would hold up all the others. Counted by
+// connection instead, with a high ceiling for the address. Decided before sign-in, so narrow: the bearer has the
+// shape of such a connection's token, and the route is one the tools use (nothing public, nothing of sign-in).
+const APP_ROUTE = { POST: /^\/(mcp|runs\/batch|sessions\/[^/]+\/run)\/?$/, GET: /^\/(projects|sessions|runs|environments|devices|saved-batches|traceability|orgs\/current\/entitlements)(\/|$)/ };
+const bearerOf = (req) => (/^Bearer (.+)$/.exec(req.headers?.authorization || '')?.[1] || '').trim();
+export const isAppTraffic = (req) => bearerOf(req).startsWith(OAUTH_ACCESS_PREFIX) && !!APP_ROUTE[req.method]?.test(req.path || '');
+const limiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: Number(process.env.API_RATE_LIMIT || 1000), standardHeaders: true, legacyHeaders: false, skip: (req) => isWorkerTraffic(req) || isFrameTraffic(req) || isAppTraffic(req) });
 const workerLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: 60000, standardHeaders: true, legacyHeaders: false, skip: (req) => !isWorkerTraffic(req) });
+const appLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: Number(process.env.APP_RATE_LIMIT || 3000), standardHeaders: true, legacyHeaders: false, skip: (req) => !isAppTraffic(req), keyGenerator: (req) => createHash('sha256').update(bearerOf(req)).digest('hex') });
+const appAddressLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: 60000, standardHeaders: false, legacyHeaders: false, skip: (req) => !isAppTraffic(req) });
 app.use('/api', limiter);
+app.use('/api', appAddressLimiter, appLimiter);
 app.use('/api', workerLimiter);
 // Sign-in surfaces get a much tighter limit per address than the product API: these are
 // the routes a password guess, an invitation-token guess or a hand-off code guess goes to.

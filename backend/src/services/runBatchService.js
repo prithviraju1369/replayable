@@ -470,7 +470,7 @@ export async function maybeCompleteBatch(batchId) {
 
 export async function getRunBatch(id) {
   const { rows: [batch] } = await query(
-    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason, b.saved_batch_id, b.saved_batch_name,
+    `SELECT b.id, b.tag, b.story, b.jira_scope, b.environment_name, b.status, b.triggered_by, b.created_at, b.completed_at, b.project_ids, b.device_profile, b.github_repo, b.github_sha, b.github_ref, b.github_run_url, b.ai_analysis, b.failure_reason, b.saved_batch_id, b.saved_batch_name, b.one_group,
             b.stopped_at, (SELECT COALESCE(NULLIF(x.name, ''), x.email) FROM users x WHERE x.id = b.stopped_by) AS stopped_by_name,
             (b.tag IS NULL AND b.story IS NULL AND b.jira_scope IS NULL AND b.saved_batch_name IS NULL) AS all_tests,
             b.jira_bugs, b.jira_bugs_stopped, u.name AS jira_bugs_by_name

@@ -13,7 +13,7 @@
 import express from 'express';
 import { MCP_OPERATIONS, OPERATIONS, STEP_STATUSES, operationByTool } from '../lib/apiReference.js';
 import { CATEGORY_LABEL } from '../lib/runAi.js';
-import { CARD_META, batchCard, batchesCard, cardMetaOfTool, cardResources, networkCard, plansCard, projectsCard, readCard, runCard, runsCard, stepsCard, storiesCard, testsCard, usageCard } from '../lib/mcpCards.js';
+import { CARD_META, batchCard, batchesCard, cardMetaOfTool, cardResources, needsDataCard, networkCard, onlyLooking, plansCard, projectsCard, readCard, runCard, runsCard, stepsCard, storiesCard, testsCard, usageCard } from '../lib/mcpCards.js';
 
 // Replayable's cards (lib/mcpCards.js): every assistant is told of them; one that cannot show them shows the text answer.
 // An address with `?cards=0` has the plain tools and no cards.
@@ -40,8 +40,9 @@ const project = { name: 'project', in: 'query', schema: { type: 'string' }, desc
 const WITH_CARD = {
   listProjects: { summary: 'Show the projects of the workspace' }, listTests: { summary: 'Show the tests of a project', extra: [project], oneOf: ['projectId'] }, listBatches: { summary: 'Show the past batches' }, listBatchPlans: { summary: 'Show the batch plans' },
   listRuns: { summary: 'Show the past runs of a test or a project', extra: [project, matrixId] }, runBatch: { extra: [rerunOf] },
+  runTest: { change: { environmentId: { schema: { type: 'string', anyOf: [{ format: 'uuid' }, { const: 'none' }] }, description: 'The environment whose variables the run uses, or `none` for a run without one. Default: the test\'s own default environment.' } } },
 };
-const cardOp = (op) => { const w = WITH_CARD[op.id]; return !w ? op : { ...op, ...(w.summary ? { summary: w.summary } : {}), ...(w.extra ? { params: [...op.params.map((p) => (w.oneOf?.includes(p.name) ? { ...p, required: false } : p)), ...w.extra], oneOf: [...(w.oneOf || op.oneOf), ...w.extra.map((p) => p.name)] } : {}) }; };
+const cardOp = (op) => { const w = WITH_CARD[op.id]; return !w ? op : { ...op, ...(w.summary ? { summary: w.summary } : {}), ...(w.change ? { params: op.params.map((p) => (w.change[p.name] ? { ...p, ...w.change[p.name] } : p)) } : {}), ...(w.extra ? { params: [...op.params.map((p) => (w.oneOf?.includes(p.name) ? { ...p, required: false } : p)), ...w.extra], oneOf: [...(w.oneOf || op.oneOf), ...w.extra.map((p) => p.name)] } : {}) }; };
 const FIND_TESTS = {
   id: 'findTests', tool: 'find_tests', method: 'GET', path: '/projects', summary: 'Find recorded tests by name', description: '',
   params: [{ name: 'name', in: 'query', required: true, schema: { type: 'string' }, description: 'Words of the test\'s name, in any order.' }],
@@ -76,7 +77,7 @@ const environmentsOf = (ctx) => read(ctx, '/environments').then((d) => d?.enviro
 // What the tools with a card of a plain read show: (data, arguments, { dashboardUrl, call }) → the card.
 const READ_CARDS = {
   getBatch: (d, _a, ctx) => batchCard(d, ctx),
-  getTest: async (d, a, ctx) => stepsCard(d, { ...ctx, options: await read(ctx, `/sessions/${a.sessionId}/browser-options`) }),
+  getTest: async (d, a, ctx) => stepsCard(d, { ...ctx, options: await read(ctx, `/sessions/${a.sessionId}/browser-options?everyRow=1`) }),
   listProjects: (d, _a, ctx) => projectsCard(d, ctx),
   listTests: async (d, a, ctx) => { const [p, environments] = await Promise.all([read(ctx, `/projects/${a.projectId}`), environmentsOf(ctx)]); return testsCard(d.sessions, p?.project, { ...ctx, environments }); },
   listRuns: (d, a, ctx) => runsCard(d.runs, { ...ctx, ...a }),
@@ -211,6 +212,7 @@ export function buildRequest(op, args = {}) {
     } else if (typeof v !== 'string') throw new Error(`"${p.name}" must be a string`);
     else if (v.length > 300) throw new Error(`"${p.name}" is too long`);
     if (p.schema.enum && !p.schema.enum.includes(v)) throw new Error(`"${p.name}" must be one of: ${p.schema.enum.join(', ')}`);
+    if (p.schema.anyOf && v !== 'none' && !/^[0-9a-f-]{36}$/i.test(v)) throw new Error(`"${p.name}" must be an id (uuid) or none`);
     if (p.schema.format === 'uuid' && !/^[0-9a-f-]{36}$/i.test(v)) throw new Error(`"${p.name}" must be an id (uuid)`);
     if (p.in === 'path') path = path.replace(`{${p.name}}`, encodeURIComponent(v));
     else if (p.in === 'query') query.set(p.name, v);
@@ -227,7 +229,13 @@ export function buildRequest(op, args = {}) {
 
 // One JSON-RPC message → its answer, or null for a notification. `call(request)` performs
 // the HTTP request and resolves to { status, data }.
-export async function handleMessage(msg, { call, dashboardUrl = null, cards = CARDS_FOR_EVERYBODY } = {}) {
+// `looks`: the person may only look (a viewer): their cards offer no run, which would only be refused.
+export async function handleMessage(msg, { looks = false, ...ctx } = {}) {
+  const out = await answerTo(msg, ctx), card = looks && out?.result?._meta?.[CARD_META];
+  if (card) out.result._meta = { ...out.result._meta, [CARD_META]: onlyLooking(card) };
+  return out;
+}
+async function answerTo(msg, { call, dashboardUrl = null, cards = CARDS_FOR_EVERYBODY } = {}) {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(msg?.id, -32600, 'Invalid Request');
   const { id, method, params } = msg;
   if (id === undefined) return null;                       // notifications (notifications/initialized, …)
@@ -256,6 +264,13 @@ export async function handleMessage(msg, { call, dashboardUrl = null, cards = CA
         const { status, data } = await call(request);
         // A refusal of the API (not allowed, nothing to run on, not found) is an answer
         // the assistant should read and act on, not a protocol failure.
+        if (cards && op.id === 'runTest' && data?.code === 'VARIABLES_UNRESOLVED') {
+          const ctx = { call }, [of, options] = await Promise.all([read(ctx, `/sessions/${args.sessionId}`), read(ctx, `/sessions/${args.sessionId}/browser-options?everyRow=1`)]);
+          const rows = (options?.rows || []).slice(0, 50).map((r) => ({ id: r.id, name: `${r.dataset}: ${r.identifier}` }));
+          const answer = text({ refused: true, status, code: data.code, error: data?.error || `HTTP ${status}`, ...(rows.length ? { rows, note: 'Each of these data rows can be given to run_test in `rows`. The person can choose one in the card.' } : {}) }, true);
+          if (of?.session) answer.result._meta = { [CARD_META]: needsDataCard(of.session, { dashboardUrl, options, names: (data.variables || []).map((v) => v.name), args }) };
+          return answer;
+        }
         if (status >= 400 || data?.ok === false) return text({ refused: true, status, code: data?.code, error: data?.error || `HTTP ${status}` }, true);
         if (op.id === 'findTests') return text(await findTests(data.projects || [], args.name, { call, dashboardUrl }));
         const out = op.compact ? op.compact(data, { dashboardUrl }, args) : data;
@@ -265,11 +280,13 @@ export async function handleMessage(msg, { call, dashboardUrl = null, cards = CA
           if (cards && op.id === 'runTest') {
             const several = data.runs?.length > 1 && data.matrixId;
             const card = await call({ method: 'GET', path: several ? `/runs/matrix/${data.matrixId}` : `/runs/${data.run.id}`, body: null })
-              .then(({ data: d }) => (several ? runsCard(d.runs, { dashboardUrl, matrixId: data.matrixId }) : runCard(d.run, [], { dashboardUrl }))).catch(() => null);
+              .then(({ data: d }) => (several ? runsCard(d.runs, { dashboardUrl, matrixId: data.matrixId }) : runCard(d.run, [], { dashboardUrl })))
+              // It IS started, also when it could not be read just now: said so, the card reads it again by itself.
+              .catch(() => (several ? runsCard(data.runs.map((r) => ({ status: 'queued', ...r })), { dashboardUrl, matrixId: data.matrixId }) : runCard({ status: 'queued', ...data.run }, [], { dashboardUrl })));
             if (card) answer.result._meta = { [CARD_META]: card };
           }
           if (cards && op.id === 'runBatch') {
-            const card = await call({ method: 'GET', path: `/runs/batch/${data.batchId}`, body: null }).then(({ data: d }) => batchCard(d, { dashboardUrl })).catch(() => null);
+            const card = await call({ method: 'GET', path: `/runs/batch/${data.batchId}`, body: null }).then(({ data: d }) => batchCard(d, { dashboardUrl })).catch(() => batchCard({ batch: { id: data.batchId, status: 'running', environment_name: data.environmentName || null }, runs: [] }, { dashboardUrl }));
             if (card) answer.result._meta = { [CARD_META]: card };
           }
           return answer;
@@ -321,7 +338,7 @@ export function createMcpRouter({ port = process.env.BACKEND_PORT || 5000, fetch
       });
       return { status: r.status, data: await r.json().catch(() => null) };
     };
-    const ctx = { call, dashboardUrl: dashboardUrl(), cards: cardsFor(req) };
+    const ctx = { call, dashboardUrl: dashboardUrl(), cards: cardsFor(req), looks: req.auth?.personRole === 'viewer' || req.auth?.role === 'viewer' };
     const input = req.body;
     if (Array.isArray(input)) {
       if (input.length === 0 || input.length > 20) return res.status(400).json(rpcError(null, -32600, 'Invalid Request'));
