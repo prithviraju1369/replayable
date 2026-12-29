@@ -393,6 +393,14 @@ async function pipelineWorkerOf(req, id) {
 router.post('/runs/batch', async (req, res) => {
   try {
     const { tag, environmentName, triggeredBy, projectIds, story, github, aiAnalysis } = req.body;
+    // `rerunOf`: the tests of that batch again, each as it ran there (environment, screen, browser, row of data).
+    // Here and not at /rerun-failed: an assistant may start batches and nothing else (middleware/keyScope.js).
+    if (req.body.rerunOf != null) {
+      if (tag || story || req.body.all || req.body.savedBatch != null || req.body.jiraSprint != null || req.body.jiraVersion != null) return res.status(400).json({ ok: false, code: 'MATCH_AMBIGUOUS', error: 'rerunOf names its own tests: give it alone.' });
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(req.body.rerunOf))) return res.status(400).json({ ok: false, error: 'rerunOf must be the id of a batch' });
+      const again = await runBatchService.rerunFailed(req.body.rerunOf, req.orgId, { whole: true, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body) });
+      return res.status(201).json({ ok: true, ...again, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
+    }
     const device = requireDeviceProfile(req.body.device || DEFAULT_DEVICE);
     // `onWorker`: every run of the batch on that one computer, and nowhere else (no other computer,
     // never the cloud): a pipeline's own machine (`qa-runner run-batch --here`). Only a pipeline
@@ -448,7 +456,7 @@ router.post('/runs/batch', async (req, res) => {
     const status = err.status || (err.code === 'TAG_REQUIRED' || err.code === 'ENVIRONMENT_NAME_REQUIRED' || err.code === 'MATCH_AMBIGUOUS' ? 400 : 500);
     // Of Jira's errors only our own sentence and code are said (routes/jira.js publicError).
     if (/^JIRA_[A-Z_]+$/.test(err.code || '') && Number.isInteger(err.status)) return res.status(err.status).json({ ok: false, code: err.code, error: err.message });
-    res.status(status).json({ ok: false, error: err.message, ...(['DEVICE_ENGINE', 'TOO_MANY_RUNS', 'TOO_MANY_ROWS', 'EMPTY_BATCH', 'ROW_GONE', 'ENVIRONMENT_GONE', 'GRID_NOT_CONFIGURED'].includes(err.code) ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
+    res.status(status).json({ ok: false, error: err.message, ...(['DEVICE_ENGINE', 'TOO_MANY_RUNS', 'TOO_MANY_ROWS', 'EMPTY_BATCH', 'ROW_GONE', 'ENVIRONMENT_GONE', 'GRID_NOT_CONFIGURED', 'BATCH_RUNNING', 'SAVED_BATCH_GONE', 'NOTHING_FAILED', 'NOTHING_TO_RUN'].includes(err.code) ? { code: err.code } : {}), ...(err.code === 'CAP_REACHED' ? { code: err.code, cap: err.cap, limit: err.limit, used: err.used, ...(err.summary ? { summary: err.summary } : {}) } : {}) });
   }
 });
 

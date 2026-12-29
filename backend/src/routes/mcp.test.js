@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleMessage, buildRequest, toolList, PROTOCOL_VERSIONS } from './mcp.js';
+import { handleMessage as answer, buildRequest, toolList, PROTOCOL_VERSIONS } from './mcp.js';
 import { MCP_OPERATIONS, OPERATIONS, operationByTool } from '../lib/apiReference.js';
 import { buildOpenApi } from '../lib/openapi.js';
 import { keyMayCall } from '../middleware/keyScope.js';
 
 const ID = '5473ca7d-ada7-4f2f-a656-751e13c6e31b';
 const rpc = (method, params, id = 1) => ({ jsonrpc: '2.0', id, method, params });
+
+// The plain tools here; with cards: lib/mcpCards.test.js.
+const handleMessage = (msg, ctx = {}) => answer(msg, { cards: false, ...ctx });
 
 test('published operations: unique names, only reads and starting runs, examples present', () => {
   assert.equal(new Set(MCP_OPERATIONS.map((o) => o.tool)).size, MCP_OPERATIONS.length);

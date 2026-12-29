@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replayable</title>
+<style>
+/* System fonts and the assistant's own text and background colours; Replayable's colours only as accents
+   (tokens of shared/design). Light and dark. */
+:root { color-scheme: light; --ink: var(--color-text-primary, #0d0d0d); --muted: var(--color-text-secondary, #5f5f69); --line: var(--color-border-primary, #d4d4d8); --rest: #d4d4d8;
+  --brand: #5b47f2; --ok: #10b981; --ok-fg: #047857; --ok-bg: #ecfdf5; --bad: #e11d48; --bad-fg: #be123c; --bad-bg: #fff1f2; --bad-line: #fecdd3;
+  --warn: #f59e0b; --warn-fg: #92400e; --warn-bg: #fffbeb; --info: #0ea5e9; --info-fg: #0369a1; --info-bg: #f0f9ff; --plain-bg: #f4f4f5; }
+:root[data-theme="dark"] { color-scheme: dark; --ink: var(--color-text-primary, #f4f4f5); --muted: var(--color-text-secondary, #b0b0b8); --line: var(--color-border-primary, #4a4a4f); --rest: #4a4a4f;
+  --brand: #6b59ff; --ok-fg: #34d399; --ok-bg: #052e22; --bad: #f43f5e; --bad-fg: #fda4af; --bad-bg: #33060f; --bad-line: #881337;
+  --warn-fg: #fcd34d; --warn-bg: #2e1f05; --info-fg: #7dd3fc; --info-bg: #04233a; --plain-bg: #2c2c2f; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: transparent; color: var(--ink); font: 15px/22px ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif; }
+main { padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
+p { margin: 0; }
+.small { font-size: 14px; line-height: 20px; color: var(--muted); }
+.badge { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--muted); background: var(--plain-bg); }
+.failed { color: var(--bad-fg); background: var(--bad-bg); } .passed { color: var(--ok-fg); background: var(--ok-bg); }
+.warned { color: var(--warn-fg); background: var(--warn-bg); } .running { color: var(--info-fg); background: var(--info-bg); }
+.strip { display: flex; align-items: center; gap: 3px; height: 20px; margin-bottom: 6px; } .strip.many { gap: 1px; }
+.strip i { flex: 1 1 0; height: 12px; border-radius: 3px; background: var(--rest); }
+.strip .p { background: var(--ok); } .strip .w { background: var(--warn); } .strip .f { background: var(--bad); height: 20px; }
+.problem { border: 1px solid var(--bad-line); border-radius: 12px; overflow: hidden; }
+.problem > div { padding: 12px 14px; background: var(--bad-bg); } .problem b { font-weight: 600; display: block; }
+.problem .why { font-size: 14px; line-height: 20px; color: var(--bad-fg); }
+.problem button { display: block; width: 100%; padding: 0; border: 0; border-top: 1px solid var(--bad-line); background: var(--plain-bg); cursor: zoom-in; }
+.problem img { display: block; width: 100%; height: auto; }
+.problem .gone { padding: 12px 14px; background: transparent; border-top: 1px solid var(--bad-line); }
+ul { list-style: none; margin: 0; padding: 0; }
+li + li { border-top: 1px solid var(--line); }
+li > * { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+li button, li label { cursor: pointer; } li > div { min-height: 44px; }
+#back, #more { align-self: flex-start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+#find { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; }
+li .name { flex: 1 1 auto; min-width: 0; } li b { display: block; font-weight: 500; } li > div b { font-weight: 400; } li button:hover b { text-decoration: underline; }
+li input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--brand); }
+#facts h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; } #facts, .fact { display: flex; flex-direction: column; gap: 14px; } .fact { gap: 2px; }
+.fact li > div { min-height: 0; padding: 8px 0; }
+.part { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: var(--rest); overflow: hidden; } .part i { display: block; height: 100%; min-width: 3px; background: var(--brand); } .part.full i { background: var(--bad); }
+#choices { display: flex; flex-wrap: wrap; gap: 10px 14px; } #choices label { flex: 1 1 160px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+#choices select { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: Canvas; color: CanvasText; font: inherit; font-size: 15px; }
+footer { display: flex; flex-wrap: wrap; gap: 10px; }
+footer button { min-height: 44px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; background: transparent; color: var(--ink); border: 1px solid var(--line); }
+footer .main { background: var(--brand); border-color: var(--brand); color: #fff; }
+button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; } .problem button:focus-visible { outline-offset: -3px; }
+/* The picture alone, when the assistant gives the card the whole window. */
+:root[data-mode="fullscreen"] main > :not(.problem), :root[data-mode="fullscreen"] .problem > div { display: none; }
+:root[data-mode="fullscreen"] main { padding: 0; }
+/* At a size that can be read, also in a narrow side panel: it scrolls, and a press fits it to the width and back. */
+:root[data-mode="fullscreen"] .problem { border: 0; border-radius: 0; overflow: auto; }
+:root[data-mode="fullscreen"] .problem button { border: 0; width: max(100%, 1280px); cursor: zoom-out; }
+:root[data-mode="fullscreen"] .problem.fit button { width: 100%; cursor: zoom-in; }
+</style>
+</head>
+<body>
+<main>
+  <p id="wait" class="small" role="status">Reading…</p>
+  <button id="back" type="button" hidden>Back</button>
+  <header id="head" hidden><div><h2 id="title"></h2><p id="meta" class="small"></p></div><span id="badge" class="badge"></span></header>
+  <section id="steps" hidden><div id="strip" class="strip" role="img"></div><p id="count" class="small"></p></section>
+  <p id="say" hidden></p>
+  <section id="problem" class="problem" hidden>
+    <div><b id="what"></b><span id="why" class="why"></span></div>
+    <button id="show" type="button" hidden><img id="picture" alt=""></button>
+    <p id="gone" class="small gone" hidden>The link to this screenshot has ended. Open the run in Replayable to see it.</p>
+  </section>
+  <div id="facts" hidden></div>
+  <input id="find" type="search" hidden>
+  <ul id="list" hidden></ul>
+  <button id="more" type="button" hidden></button>
+  <p id="rest" class="small" role="status" hidden></p>
+  <div id="choices" hidden></div>
+  <footer id="actions" hidden><button id="open" type="button" class="main">Open in Replayable</button><button id="again" type="button">Run again</button></footer>
+</main>
+<script>
+// Talks to the assistant app by the MCP Apps standard (JSON-RPC over postMessage), so the same card works in
+// every app that supports it. Everything shown is written as text, never as HTML.
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, root = document.documentElement;
+  var waiting = {}, last = 0, card = null, modes = [], timer = 0, until = 0, missed = 0, before = [], busy = false;
+  function send(m) { m.jsonrpc = '2.0'; window.parent.postMessage(m, '*'); }
+  function ask(method, params) { return new Promise(function (ok, no) { var id = ++last; waiting[id] = [ok, no]; send({ id: id, method: method, params: params }); }); }
+  function text(id, value) { $(id).textContent = value || ''; $(id).hidden = !value; }
+
+  function mode(m) {
+    if (root.dataset.mode === m) return;
+    root.dataset.mode = m; $('problem').classList.remove('fit'); middle();
+  }
+  // What a page shows is mostly in its middle.
+  function middle() { var p = $('problem'); p.scrollLeft = (p.scrollWidth - p.clientWidth) / 2; }
+
+  function context(c) {
+    if (!c) return;
+    if (c.theme) root.dataset.theme = c.theme;
+    if (c.displayMode) mode(c.displayMode);
+    if (c.availableDisplayModes) modes = c.availableDisplayModes;
+    var vars = (c.styles && c.styles.variables) || {};
+    Object.keys(vars).forEach(function (k) { if (/^--[\w-]+$/.test(k) && vars[k]) root.style.setProperty(k, vars[k]); });
+  }
+
+  function cardOf(result) { return result && result._meta && result._meta['replayable/card']; }
+  function show(result) {
+    card = cardOf(result);
+    $('wait').hidden = !!card;
+    ['head', 'steps', 'problem', 'actions', 'facts', 'choices'].forEach(function (id) { $(id).hidden = !card; });
+    $('back').hidden = !card || !before.length;
+    if (!card) {
+      // A refusal (no cloud minutes left, nothing to run on) says why in its text.
+      $('wait').textContent = refusal(result) || 'There is nothing to show here.'; return;
+    }
+    text('title', card.title); text('meta', card.meta);
+    text('badge', card.badge); $('badge').className = 'badge ' + (card.tone || '');
+    $('steps').hidden = !card.count; text('count', card.count);
+    var strip = $('strip'); strip.textContent = ''; strip.hidden = !card.strip; strip.className = 'strip' + (card.strip && card.strip.length > 40 ? ' many' : '');
+    strip.setAttribute('aria-label', card.count || '');
+    (card.strip || '').split('').forEach(function (s) { var bar = document.createElement('i'); bar.className = s; strip.appendChild(bar); });
+    text('say', card.say);
+    var p = card.problem; $('problem').hidden = !p;
+    if (p) {
+      text('what', p.what); text('why', p.why); $('gone').hidden = true; $('show').hidden = !p.picture;
+      if (p.picture) { $('picture').alt = p.alt; $('picture').src = p.picture; $('show').setAttribute('aria-label', p.alt + '. Show it larger'); }
+    }
+    facts(); choices(); list();
+    buttons();
+    if (!until) until = Date.now() + 20 * 60000;
+    follow();
+  }
+
+  function buttons() {
+    var none = card.choose && !chosen(), main = $('open'), other = $('again');
+    main.textContent = card.choose ? card.runSays || 'Run this test' : 'Open in Replayable'; main.hidden = !!none;
+    other.textContent = card.choose ? (none || chosen().steps ? 'Show its steps' : 'Open in Replayable') : card.againSays || 'Run again'; other.hidden = card.choose ? !!none : !card.again;
+  }
+
+  function el(tag, cls, words) { var e = document.createElement(tag); if (cls) e.className = cls; if (words) e.textContent = words; return e; }
+  // A title, a line under it, a bar of how much is used, and a badge.
+  function fill(line, row, title, meta) {
+    var name = el('span', 'name'), under = el('span', 'small', meta); under.hidden = !meta; name.appendChild(el('b', '', title)); name.appendChild(under);
+    if (row.part != null) { var part = el('span', 'part' + (row.part >= 1 ? ' full' : '')), bar = el('i'); bar.style.width = (row.part * 100) + '%'; part.appendChild(bar); name.appendChild(part); }
+    line.appendChild(name); if (row.badge) line.appendChild(el('span', 'badge ' + (row.tone || ''), row.badge));
+  }
+  // What else is known of a failed run: its AI summary, the requests that failed.
+  function facts() {
+    var box = $('facts'), all = card.facts || []; box.textContent = ''; box.hidden = !all.length;
+    all.forEach(function (f) {
+      var part = el('section', 'fact'), ul = el('ul'); part.appendChild(el('h3', '', f.title)); part.appendChild(ul);
+      f.rows.forEach(function (row) { var li = el('li'), line = el('div'); fill(line, row, row.title, row.meta); li.appendChild(line); ul.appendChild(li); });
+      if (f.note) part.appendChild(el('p', 'small', f.note)); box.appendChild(part);
+    });
+  }
+  // What can be chosen before a run. `card.picked` keeps it, by the words of the option: it goes along from a list to
+  // the steps of one of its tests, and stays on the way back.
+  function choices() {
+    var box = $('choices'), all = card.choices || []; card.picked = card.picked || {}; box.textContent = ''; box.hidden = !all.length;
+    all.forEach(function (c) {
+      var label = el('label', '', c.label), pick = el('select');
+      c.options.forEach(function (o) { var option = el('option', '', o.text); option.value = o.text; pick.appendChild(option); });
+      if (card.picked[c.label] && c.options.some(function (o) { return o.text === card.picked[c.label]; })) pick.value = card.picked[c.label]; else delete card.picked[c.label];
+      pick.addEventListener('change', function () { card.picked[c.label] = pick.value; });
+      label.appendChild(pick); box.appendChild(label);
+    });
+  }
+  function withChoices(call) {
+    if (!call || !call.name) return call;
+    var args = Object.assign({}, call.arguments);
+    (card.choices || []).forEach(function (c) { c.options.forEach(function (o) { if (o.text === card.picked[c.label]) Object.assign(args, o.with); }); });
+    return { name: call.name, arguments: args };
+  }
+
+  // The runs of a batch or of a test (a press opens one, here), tests to choose one from, or steps. The first few are
+  // shown and the rest on a press; `card.all` keeps that, and what was chosen, while the card is read again. Drawn
+  // again only when changed, so that a row somebody is on with the keyboard stays.
+  var drawn = '';
+  function when(at) { return at ? new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''; }
+  function list() {
+    var ul = $('list'), choose = card.choose, every = card.rows || [], find = $('find'), word = find.value.trim().toLowerCase();
+    var few = Math.min(card.first == null ? every.length : card.first, every.length);
+    find.hidden = !(choose || card.find) || every.length <= few; if (find.hidden) word = '';
+    find.placeholder = card.find || 'Find a test'; find.setAttribute('aria-label', find.placeholder);
+    var rows = word ? every.filter(function (row) { return (row.title + ' ' + (row.meta || '')).toLowerCase().indexOf(word) >= 0; }) : card.all ? every : every.slice(0, few);
+    if (choose && rows.indexOf(chosen()) < 0) card.chosen = rows.length ? every.indexOf(rows[0]) : -1;
+    $('more').hidden = !!word || every.length <= few; $('more').textContent = card.all ? 'Show fewer' : few ? 'Show all ' + every.length : 'Show all ' + every.length + ' steps';
+    text('rest', word && !rows.length ? 'Nothing in this list is called that.' : card.more);
+    $('more').setAttribute('aria-expanded', String(!!card.all));
+    var now = JSON.stringify([rows, card.url]); ul.hidden = !rows.length; if (now === drawn) return; drawn = now; ul.textContent = '';
+    rows.forEach(function (row) {
+      var li = document.createElement('li'), line = document.createElement(choose ? 'label' : row.call || row.url ? 'button' : 'div');
+      if (choose) { var at = every.indexOf(row), radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'test'; radio.checked = at === (card.chosen || 0); radio.addEventListener('change', function () { card.chosen = at; }); line.appendChild(radio); }
+      else if (row.call || row.url) { line.type = 'button'; line.addEventListener('click', function () { if (row.call) go(row.call); else open(row.url); }); }
+      fill(line, row, row.title || when(row.at) || 'Not started yet', [row.meta, row.title ? when(row.at) : ''].filter(Boolean).join(' · '));
+      li.appendChild(line); ul.appendChild(li);
+    });
+  }
+  function chosen() { return (card.rows || [])[card.chosen || 0]; }
+  // One thing of the list, in this same card, with a way back.
+  function go(call) {
+    if (busy) return; if (!call || !call.name) return open(card.url);
+    var from = card; busy = true; clearTimeout(timer);
+    ask('tools/call', call).then(function (r) {
+      busy = false;
+      if (!cardOf(r)) { text('say', refusal(r) || 'It could not be read.'); return follow(); }
+      before.push(from); $('find').value = ''; until = 0; missed = 0; cardOf(r).picked = Object.assign({}, from.picked); show(r);
+    }, function () { busy = false; text('say', 'It could not be read. Open it in Replayable.'); follow(); });
+  }
+  function open(url) { ask('ui/open-link', { url: url }).catch(function () {}); }
+  // A press on "Run again" or "Run this test" starts it from here, and the card goes on with what was started. (As
+  // a message in the chat, Claude takes it for the app's words and asks back.) Not sent twice, and never sent
+  // again by itself: the app may have asked the person, who said no.
+  function start(call, button) {
+    if (busy) return; if (!call || !call.name) return open(card.url);
+    busy = true; $('open').disabled = $('again').disabled = true; var was = button.textContent; button.textContent = 'Starting…';
+    var end = function () { busy = false; $('open').disabled = $('again').disabled = false; button.textContent = was; };
+    ask('tools/call', call).then(function (r) {
+      end();
+      if (!cardOf(r)) return text('say', refusal(r) || 'It was not started.');
+      if (card.choose || (card.choices || []).length) before.push(card);
+      until = 0; missed = 0; show(r);
+      var words = (r.content || []).filter(function (c) { return c.type === 'text'; });
+      ask('ui/update-model-context', { content: [{ type: 'text', text: 'Started from the card by the person. The answer of ' + call.name + ':' }].concat(words) }).catch(function () {});
+    }, function () { end(); text('say', 'It was not started. You can ask for it in the chat.'); });
+  }
+  function refusal(result) { try { var why = JSON.parse(result.content[0].text).error; return typeof why === 'string' ? why : ''; } catch (e) { return ''; } }
+
+  // What is not over is read again until it is, by this card alone: the assistant said that it
+  // started and does not ask. Not while nobody can see it, and not for ever.
+  function follow() {
+    clearTimeout(timer);
+    if (!card || !card.live || !card.live.name) return;
+    if (Date.now() > until || missed >= 5) { text('say', 'This card no longer updates. Open it in Replayable to see how it went.'); return; }
+    timer = setTimeout(function () {
+      if (document.hidden) return follow();
+      var at = card;
+      // An answer that comes after the person went on to another thing is not shown over it.
+      ask('tools/call', at.live).then(function (r) {
+        if (card !== at || busy) return;
+        if (cardOf(r)) { missed = 0; cardOf(r).all = at.all; cardOf(r).picked = at.picked; show(r); } else { missed++; follow(); }
+      }, function () { if (card === at && !busy) { missed++; follow(); } });
+    }, 3000);
+  }
+
+  $('picture').addEventListener('error', function () { $('show').hidden = true; $('gone').hidden = false; });
+  $('open').addEventListener('click', function () { if (card.choose) start(withChoices(chosen().run), this); else open(card.url); });
+  $('again').addEventListener('click', function () { if (!card.choose) start(withChoices(card.again), this); else if (chosen().steps) go(chosen().steps); else open(chosen().url || card.url); });
+  $('more').addEventListener('click', function () { card.all = !card.all; list(); });
+  $('find').addEventListener('input', function () { list(); buttons(); });
+  $('back').addEventListener('click', function () { if (busy) return; until = 0; missed = 0; show({ _meta: { 'replayable/card': before.pop() } }); });
+  $('show').addEventListener('click', function () {
+    if (root.dataset.mode === 'fullscreen') { $('problem').classList.toggle('fit'); middle(); return; }
+    var link = function () { open(card.url); };
+    if (modes.indexOf('fullscreen') < 0) return link();
+    ask('ui/request-display-mode', { mode: 'fullscreen' }).then(function (r) { if (r && r.mode) mode(r.mode); }, link);
+  });
+
+  window.addEventListener('message', function (e) {
+    var m = e.data; if (e.source !== window.parent || !m || m.jsonrpc !== '2.0') return;
+    if (m.method === 'ui/notifications/tool-result') return show(m.params);
+    if (m.method === 'ui/notifications/tool-cancelled') { $('wait').textContent = 'This was cancelled.'; return; }
+    if (m.method === 'ui/notifications/host-context-changed') return context(m.params);
+    if (m.method && m.id !== undefined) return send({ id: m.id, result: {} });
+    var w = waiting[m.id]; if (!w || m.method) return;
+    delete waiting[m.id]; if (m.error) w[1](m.error); else w[0](m.result);
+  });
+  root.dataset.theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  ask('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'replayable', version: '1.0.0' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } }).then(function (r) {
+    context(r && r.hostContext); send({ method: 'ui/notifications/initialized', params: {} });
+    var size = function () { send({ method: 'ui/notifications/size-changed', params: { width: Math.ceil(document.body.scrollWidth), height: Math.ceil(document.body.getBoundingClientRect().height) } }); };
+    new ResizeObserver(size).observe(document.body); size();
+  }, function () {});
+})();
+</script>
+</body>
+</html>

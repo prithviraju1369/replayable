@@ -149,6 +149,33 @@ test('Run the failed ones again: with the helper that failed come the tests that
   assert.equal((await post(`/runs/batch/${b.batchId}/rerun-failed`, {})).started, 2);
 });
 
+test('rerunOf: every test of that batch again and no other, by a key that may only start batches; one group again as that group', async () => {
+  const x = await newTest(A, 'Again one'), y = await newTest(A, 'Again two'), later = await newTest(A, 'Tagged later'), tag = `again-${stamp}`;
+  await tagged(x, tag); await tagged(y, tag);
+  const b = await post('/runs/batch', { tag, asRecorded: true });
+  const made = await until('two runs', async () => { const r = await runsOf(b.batchId); return r.length === 2 && (await jobsOf(r[0].id)).length && (await jobsOf(r[1].id)).length ? r : null; });
+  const start = (body, token = A.token) => api('/runs/batch', { method: 'POST', token, body });
+  const early = await start({ rerunOf: b.batchId }); assert.equal(early.data.code, 'BATCH_RUNNING', early.text);
+  await fail(made[0].id); await query("UPDATE runs SET status = 'completed', completed_at = NOW() WHERE id = $1", [made[1].id]);
+  await query("UPDATE run_batches SET status = 'failed', completed_at = NOW() WHERE id = $1", [b.batchId]);
+  await tagged(later, tag);
+  const again = await start({ rerunOf: b.batchId }); assert.equal(again.status, 201, again.text);
+  assert.deepEqual((await runsOf(again.data.batchId)).map(r => r.session_id).sort(), [x, y].sort(), 'the one that passed too, and not the test tagged since');
+  assert.equal((await start({ rerunOf: b.batchId, tag })).data.code, 'MATCH_AMBIGUOUS'); assert.equal((await start({ rerunOf: 'x' })).status, 400);
+  const plan = (await post('/saved-batches', { name: `Groups ${stamp}`, lines: [[x], [y]], groupNames: ['G1', 'G2'] })).savedBatch;
+  const whole = await post('/runs/batch', { savedBatch: plan.id });
+  const all = await until('two groups', async () => { const { rows } = await query('SELECT id, session_id, group_key, group_ref FROM runs WHERE batch_id = $1', [whole.batchId]); return rows.length === 2 && (await jobsOf(rows[0].id)).length && (await jobsOf(rows[1].id)).length ? rows : null; });
+  for (const r of all) await fail(r.id);
+  const key = all.find(r => r.group_ref)?.group_key;
+  if (key) {
+    const group = await post(`/runs/batch/${whole.batchId}/rerun-group`, { group: key }), n = (await until('its runs', async () => { const r = await runsOf(group.batchId); return r.length && (await jobsOf(r[0].id)).length ? r : null; }));
+    for (const r of n) await fail(r.id);
+    const third = await post('/runs/batch', { rerunOf: group.batchId }); assert.deepEqual((await until('again', async () => { const r = await runsOf(third.batchId); return r.length ? r : null; })).map(r => r.session_id), n.map(r => r.session_id));
+  } else assert.fail('no group ran');
+  await query('UPDATE run_batches SET saved_batch_id = NULL WHERE id = $1', [whole.batchId]);
+  assert.equal((await start({ rerunOf: whole.batchId })).data.code, 'SAVED_BATCH_GONE');
+});
+
 test('a run that was never sent out (the server was restarted) is ended, with its batch', async () => {
   const id = await newTest(A, 'Left over');
   const { rows: [b] } = await query("INSERT INTO run_batches (org_id, tag, environment_name, status, created_at) SELECT org_id, 'left', 'As recorded', 'running', NOW() - INTERVAL '2 hours' FROM projects WHERE id = $1 RETURNING id", [A.projectId]);

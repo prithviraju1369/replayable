@@ -50,7 +50,7 @@ import { wellKnownRouter, publicOauthRouter, protectedOauthRouter } from './rout
 import { serverEvents } from './middleware/serverEvents.js';
 import { agentRunScope } from './middleware/agentRunScope.js';
 import { requestLogger, logger } from './lib/log.js';
-import { resolveUrl as resolveScreenshotUrl, isS3Configured } from './services/storageService.js';
+import { resolveUrl as resolveScreenshotUrl, readScreenshot, isS3Configured } from './services/storageService.js';
 import { screenshotLinkOpens } from './lib/screenshotLinks.js';
 
 export const app = express();
@@ -143,15 +143,20 @@ const diskPictures = express.static(screenshotsDir, { dotfiles: 'deny', index: f
 async function sendPicture(req, res, next) {
   const { runId, filename } = req.params;
   if (!/^[0-9a-f-]{36}$/i.test(runId) || !/^[A-Za-z0-9._-]{1,120}\.(png|jpe?g)$/i.test(filename)) return res.status(404).json({ ok: false, error: 'Not found' });
-  // The hosted pool shares this disk and writes its screenshots there (storage "runner"); only
-  // uploaded evidence is in S3. Looking in S3 alone answered 404 for every hosted run.
-  if (isS3Configured() && !fs.existsSync(path.join(screenshotsDir, runId, filename))) {
-    try { return res.redirect(302, await resolveScreenshotUrl(`${runId}/${filename}`)); }
-    catch (err) { return res.status(404).json({ ok: false, error: err.message }); }
-  }
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Content-Disposition', 'inline');
   res.setHeader('Cache-Control', 'private, max-age=0');
+  // The hosted pool shares this disk and writes its screenshots there (storage "runner"); only
+  // uploaded evidence is in S3. Looking in S3 alone answered 404 for every hosted run.
+  if (isS3Configured() && !fs.existsSync(path.join(screenshotsDir, runId, filename))) {
+    // `direct`: for a card in an assistant, whose frame may load pictures from this address alone.
+    if (req.query.direct === '1') {
+      const picture = await readScreenshot(runId, filename).catch(() => null);
+      return picture ? res.type(/\.png$/i.test(filename) ? 'png' : 'jpeg').send(picture) : res.status(404).json({ ok: false, error: 'Not found' });
+    }
+    try { return res.redirect(302, await resolveScreenshotUrl(`${runId}/${filename}`)); }
+    catch (err) { return res.status(404).json({ ok: false, error: err.message }); }
+  }
   req.url = `/${runId}/${filename}`;
   return diskPictures(req, res, () => res.status(404).json({ ok: false, error: 'Not found' }));
 }

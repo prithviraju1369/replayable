@@ -332,11 +332,20 @@ async function enginesOfBatch(batchId) {
 // The failed runs of a finished batch, started again as a new batch. A run keeps what its
 // first one had: environment, screen size (its recorded size too) and browser. A run
 // whose environment or test is gone is left out, and the batch says so.
-export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComputer = null } = {}) {
+// `whole`: every test of it and not only those that failed (an assistant's "Run again" for a batch that nothing
+// it was started with names: the stories of a Jira sprint, the failed ones of another batch).
+export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComputer = null, whole = false } = {}) {
   const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
   const { rows: [from] } = await query('SELECT * FROM run_batches WHERE id = $1 AND org_id = COALESCE($2, default_org_id())', [batchId, orgId ?? null]);
   if (!from) throw refuse(404, 'NOT_FOUND', 'Batch not found');
   if (from.status === 'running') throw refuse(409, 'BATCH_RUNNING', 'This batch is still running. Wait until it has finished.');
+  // One group of a plan, run on its own: that group again, not the plan.
+  if (whole && from.one_group) {
+    const { rows: [g] } = await query('SELECT group_key FROM runs WHERE batch_id = $1 AND group_ref IS NOT NULL LIMIT 1', [batchId]);
+    const again = await rerunGroup(batchId, g?.group_key, orgId, { requestedBy, fromComputer });
+    return { ...again, whole: true };
+  }
+  if (whole && from.saved_batch_name && !from.saved_batch_id) throw refuse(409, 'SAVED_BATCH_GONE', 'The batch plan this came from was deleted.');
   // A saved batch runs in order: its tests start from one another, so it runs again whole.
   if (from.saved_batch_id) {
     const saved = await (await import('./savedBatchService.js')).get(from.org_id, from.saved_batch_id);
@@ -353,8 +362,8 @@ export async function rerunFailed(batchId, orgId, { requestedBy = null, fromComp
             (SELECT COUNT(*)::int FROM actions a WHERE a.session_id = s.id) AS action_count,
             e.id AS environment_exists
        FROM runs r JOIN sessions s ON s.id = r.session_id JOIN projects p ON p.id = s.project_id LEFT JOIN environments e ON e.id = r.environment_id
-      WHERE r.batch_id = $1 AND r.status IN ('failed', 'skipped') ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`, [batchId]);
-  if (failed.length === 0) throw refuse(409, 'NOTHING_FAILED', 'No run of this batch failed.');
+      WHERE r.batch_id = $1 AND ($2 OR r.status IN ('failed', 'skipped')) ORDER BY s.title, r.session_id, (r.grid->>'matrixIndex')::int NULLS FIRST`, [batchId, whole]);
+  if (failed.length === 0) throw refuse(409, 'NOTHING_FAILED', whole ? 'No test ran in this batch.' : 'No run of this batch failed.');
   const again = [], left = [];
   for (const f of failed) {
     const engine = f.grid?.engine && f.grid.engine !== 'chromium' ? f.grid.engine : null;
