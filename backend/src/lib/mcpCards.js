@@ -186,9 +186,12 @@ export function batchCard({ batch, runs = [] }, { dashboardUrl }) {
 const requestRow = (p) => ({ title: `${p.method} ${p.address}`, badge: p.status === 'failed' ? 'No answer' : String(p.status), tone: 'failed', meta: [p.step != null ? `Step ${p.step}` : null, p.error || (p.blockPage ? 'The site refused the visit' : null)].filter(Boolean).join(' · ') || null });
 
 // What the person may choose before a run: `with` is added to what the button calls. The first is what happens unasked.
-function whereToRun(environments, own = null) {
+// The first environment says what the test has of its own: many have none, and one that needs its values is refused then.
+function whereToRun(environments, tests) {
+  const has = tests.filter((t) => t.default_environment_id !== null), own = tests.length === 1 && environments?.find((e) => e.id === tests[0].default_environment_id)?.name;
+  const unasked = !has.length ? 'None' : own ? `The test’s own (${own})` : has.length < tests.length ? 'The test’s own, if it has one' : 'The test’s own';
   return [
-    environments?.length ? { label: 'Environment', options: [{ text: own ? `The test’s own (${own})` : 'The test’s own', with: {} }, ...environments.slice(0, MOST).map((e) => ({ text: e.name, with: { environmentId: e.id } }))] } : null,
+    environments?.length ? { label: 'Environment', options: [{ text: unasked, with: {} }, ...environments.slice(0, MOST).map((e) => ({ text: e.name, with: { environmentId: e.id } }))] } : null,
     { label: 'Screen', options: [{ text: 'As recorded', with: {} }, ...DEVICE_PROFILES.map((d) => ({ text: d.label, with: { device: d.id } }))] },
   ].filter(Boolean);
 }
@@ -218,7 +221,7 @@ export function testsCard(sessions, project, { dashboardUrl, environments = [] }
     rows: ready.slice(0, MOST).map((s) => ({
       title: s.title, meta: [`${s.action_count} ${s.action_count === 1 ? 'step' : 'steps'}`, (s.tags || []).slice(0, 4).join(', ')].filter(Boolean).join(' · '),
       run: { name: 'run_test', arguments: { sessionId: s.id } }, steps: { name: 'get_test', arguments: { sessionId: s.id } },
-    })), first: ROWS, find: 'Find a test', choices: ready.length ? whereToRun(environments) : [],
+    })), first: ROWS, find: 'Find a test', choices: ready.length ? whereToRun(environments, ready) : [],
     more: newest(MOST, ready.length), live: null, again: null, url: project ? `${dashboardUrl}/projects/${project.id}/sessions` : dashboardUrl,
   };
 }
@@ -232,7 +235,7 @@ export function stepsCard({ session, actions = [] }, { dashboardUrl, options = n
     say: n ? null : 'This test has no steps yet.', choose: false,
     rows: actions.slice(0, MOST).map((a) => ({ title: stepWords(a), badge: a.turned_off ? 'Turned off' : null, tone: '',
       meta: [a.warn_only ? 'Only warns when it fails' : null, a.only_if_shown ? 'Only if it is shown' : null].filter(Boolean).join(' · ') || null })), first: 20,
-    more: n > MOST ? `${n - MOST} more in Replayable` : null, live: null, again: can ? { name: 'run_test', arguments: { sessionId: session.id } } : null, againSays: 'Run this test', choices: can ? [...whereToRun(options?.environments, session.default_environment_name), ...dataToRun(options?.rows)] : [], url: `${dashboardUrl}/sessions/${session.id}`,
+    more: n > MOST ? `${n - MOST} more in Replayable` : null, live: null, again: can ? { name: 'run_test', arguments: { sessionId: session.id } } : null, againSays: 'Run this test', choices: can ? [...whereToRun(options?.environments, [session]), ...dataToRun(options?.rows)] : [], url: `${dashboardUrl}/sessions/${session.id}`,
   };
 }
 

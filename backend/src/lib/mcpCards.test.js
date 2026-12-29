@@ -165,6 +165,14 @@ test('before a run: where, on which screen and with which data; what is chosen i
   assert.deepEqual(stepsCard({ session: { ...session, status: 'recording' }, actions }, { dashboardUrl: app }).choices, []);
 });
 
+test('the environment nobody chose: none, the test’s own, or its own where it has one', () => {
+  const t = (id, env) => ({ id, title: 'Pay', status: 'completed', action_count: 1, default_environment_id: env }), environments = [{ id: ID, name: 'Staging' }];
+  const first = (...envs) => testsCard(envs.map((e) => t(TEST, e)), null, { dashboardUrl: app, environments }).choices[0].options[0];
+  assert.deepEqual([first(null), first(ID), first(ID, null), first(ID, ID)].map((o) => o.text), ['None', 'The test’s own (Staging)', 'The test’s own, if it has one', 'The test’s own']);
+  assert.deepEqual(first(null).with, {}); const steps = (env) => stepsCard({ session: t(TEST, env), actions: [{ sequence: 1, action_type: 'click' }] }, { dashboardUrl: app, options: { environments } }).choices[0].options[0].text;
+  assert.deepEqual([steps(null), steps(ID)], ['None', 'The test’s own (Staging)']);
+});
+
 test('run again: as it was, and not where this cannot be asked for', () => {
   const again = (m) => runCard({ ...run, ...m }, steps, { dashboardUrl: app, secret }).again;
   const a = again({ device_profile: 'iphone-15', dataset_row_id: ID }).arguments; assert.deepEqual([a.device, a.rows], ['iphone-15', [ID]]);

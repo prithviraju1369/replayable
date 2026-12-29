@@ -34,6 +34,7 @@ p { margin: 0; }
 .problem img { display: block; width: 100%; height: auto; }
 .problem .gone { padding: 12px 14px; background: transparent; border-top: 1px solid var(--bad-line); }
 ul { list-style: none; margin: 0; padding: 0; }
+#told { padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 20px; color: var(--bad-fg); background: var(--bad-bg); }
 li + li { border-top: 1px solid var(--line); }
 li > * { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 li button, li label { cursor: pointer; } li > div { min-height: 44px; }
@@ -77,6 +78,7 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
   <button id="more" type="button" hidden></button>
   <p id="rest" class="small" role="status" hidden></p>
   <div id="choices" hidden></div>
+  <p id="told" role="alert" hidden></p>
   <footer id="actions" hidden><button id="open" type="button" class="main">Open in Replayable</button><button id="again" type="button">Run again</button></footer>
 </main>
 <script>
@@ -121,7 +123,7 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     var strip = $('strip'); strip.textContent = ''; strip.hidden = !card.strip; strip.className = 'strip' + (card.strip && card.strip.length > 40 ? ' many' : '');
     strip.setAttribute('aria-label', card.count || '');
     (card.strip || '').split('').forEach(function (s) { var bar = document.createElement('i'); bar.className = s; strip.appendChild(bar); });
-    text('say', card.say);
+    text('say', card.say); text('told', '');
     var p = card.problem; $('problem').hidden = !p;
     if (p) {
       text('what', p.what); text('why', p.why); $('gone').hidden = true; $('show').hidden = !p.picture;
@@ -163,7 +165,7 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
       var label = el('label', '', c.label), pick = el('select');
       c.options.forEach(function (o) { var option = el('option', '', o.text); option.value = o.text; pick.appendChild(option); });
       if (card.picked[c.label] && c.options.some(function (o) { return o.text === card.picked[c.label]; })) pick.value = card.picked[c.label]; else delete card.picked[c.label];
-      pick.addEventListener('change', function () { card.picked[c.label] = pick.value; });
+      pick.addEventListener('change', function () { card.picked[c.label] = pick.value; text('told', ''); });
       label.appendChild(pick); box.appendChild(label);
     });
   }
@@ -205,9 +207,9 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     var from = card; busy = true; clearTimeout(timer);
     ask('tools/call', call).then(function (r) {
       busy = false;
-      if (!cardOf(r)) { text('say', refusal(r) || 'It could not be read.'); return follow(); }
+      if (!cardOf(r)) { text('told', refusal(r) || 'It could not be read.'); return follow(); }
       before.push(from); $('find').value = ''; until = 0; missed = 0; cardOf(r).picked = Object.assign({}, from.picked); show(r);
-    }, function () { busy = false; text('say', 'It could not be read. Open it in Replayable.'); follow(); });
+    }, function () { busy = false; text('told', 'It could not be read. Open it in Replayable.'); follow(); });
   }
   function open(url) { ask('ui/open-link', { url: url }).catch(function () {}); }
   // A press on "Run again" or "Run this test" starts it from here, and the card goes on with what was started. (As
@@ -219,12 +221,21 @@ button:focus-visible, #find:focus-visible, select:focus-visible { outline: 3px s
     var end = function () { busy = false; $('open').disabled = $('again').disabled = false; button.textContent = was; };
     ask('tools/call', call).then(function (r) {
       end();
-      if (!cardOf(r)) return text('say', refusal(r) || 'It was not started.');
+      if (!cardOf(r)) return notStarted(r);
       if (card.choose || (card.choices || []).length) before.push(card);
       until = 0; missed = 0; show(r);
       var words = (r.content || []).filter(function (c) { return c.type === 'text'; });
       ask('ui/update-model-context', { content: [{ type: 'text', text: 'Started from the card by the person. The answer of ' + call.name + ':' }].concat(words) }).catch(function () {});
-    }, function () { end(); text('say', 'It was not started. You can ask for it in the chat.'); });
+    }, function () { end(); text('told', 'It was not started. You can ask for it in the chat.'); });
+  }
+  // Said beside the button, not at the top: in a long list nobody saw it there and pressed again. A test whose values
+  // come from an environment is refused without one: what to do, in place of the names of its variables.
+  function notStarted(r) {
+    var code = ''; try { code = JSON.parse(r.content[0].text).code; } catch (e) { /* said below */ }
+    var all = card.choices || [], at = -1; all.forEach(function (c, i) { if (c.label === 'Environment') at = i; });
+    var choose = code === 'VARIABLES_UNRESOLVED' && at >= 0 && (!card.picked.Environment || card.picked.Environment === all[at].options[0].text);
+    text('told', choose ? 'Not started: this test takes values from an environment. Choose one under Environment and press again.' : refusal(r) || 'It was not started.');
+    if (choose) $('choices').querySelectorAll('select')[at].focus();
   }
   function refusal(result) { try { var why = JSON.parse(result.content[0].text).error; return typeof why === 'string' ? why : ''; } catch (e) { return ''; } }
 
