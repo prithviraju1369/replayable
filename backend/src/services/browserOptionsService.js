@@ -6,6 +6,9 @@ import { actionsForRun } from './includedTestsService.js';
 import { chooseEnvironmentId, resolveRunLayers, NO_ENVIRONMENT } from './runVariables.js';
 import { entryRows, listFor, offeredFor } from './testDataService.js';
 import { rewriteBaseUrl, stepVariables, substituteVariables } from '../lib/variables.js';
+import { cleanStart } from '../lib/cleanStart.js';
+import { stepsVersion } from '../lib/stepsVersion.js';
+import { editorCount } from '../middleware/entitlements.js';
 import { isOwnerOrAdmin, isSharedSecret, SOURCE } from '../lib/browserRunSecrets.js';
 
 const MAX_ROWS = 200;
@@ -28,7 +31,9 @@ export function runSites(actions) {
 
 /** `environmentId`: an id, 'none', or nothing (the test's default). `row`: a row id of `rows`, or nothing.
  * → { environments: [{ id, name }], environmentId (null = none), rows: [{ id, identifier, dataset, listed }],
- *     row: the one chosen, or the one suggested (null = no data: it runs once, as written), sites: [origin] }
+ *     row: the one chosen, or the one suggested (null = no data: it runs once, as written), sites: [origin],
+ *     clean: the site this browser can forget before the run (lib/cleanStart.js), or null,
+ *     version: a mark of its steps (lib/stepsVersion.js), othersEdit: whether somebody else can change them }
  * `listed`: a row of the test's own data; the others are of datasets that fit its steps. */
 export async function browserOptions({ sessionId, environmentId = null, row = null, auth = null, orgId = null }) {
   const { rows: [test] } = await query('SELECT default_environment_id FROM sessions WHERE id = $1', [sessionId]);
@@ -59,5 +64,7 @@ export async function browserOptions({ sessionId, environmentId = null, row = nu
     const values = Object.fromEntries(Object.entries(all).filter(([name]) => mayRead(name)));
     steps = substituteVariables(mayRead('BASE_URL') ? rewriteBaseUrl(actions, layers.environmentVariables.BASE_URL).actions : actions, values);
   } catch { /* the addresses as written */ }
-  return { environments, environmentId: env, rows: rows.map(({ datasetId, ...r }) => r), row: chosen, sites: runSites(steps) };
+  const sites = runSites(steps);
+  return { environments, environmentId: env, rows: rows.map(({ datasetId, ...r }) => r), row: chosen, sites, clean: cleanStart(steps, sites, process.env.DASHBOARD_URL),
+    version: stepsVersion(actions), othersEdit: !orgId || (await editorCount(orgId)) > 1 };
 }

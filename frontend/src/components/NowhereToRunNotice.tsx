@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { CircleAlert, Globe, Laptop, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../lib/api';
 import { desktop, useDesktopStatus } from '../lib/desktop';
 import { detectExtension } from '../lib/extensionBridge';
 import { describeRoute } from '../lib/runRoute';
 import type { RouteAction } from '../lib/runRoute';
+import { onPhone } from '../lib/useRecorderStatus';
 import { useRunRoute } from '../lib/useRunRoute';
 import { DESKTOP_DOWNLOAD_URL, EXTENSION_INSTALL_URL } from '../lib/links';
 import { RunPlace } from './RunPlace';
@@ -35,14 +37,23 @@ export function NowhereToRunNotice() {
     return () => { alive = false; };
   }, [inApp]);
   const quiet = QUIET_PAGES.some(p => pathname === p || pathname.startsWith(`${p}/`));
-  const asks = type === 'user' && !viewOnly && !hidden && !quiet;
+  // Not on a phone: none of the ways can be set up there.
+  const asks = type === 'user' && !viewOnly && !hidden && !quiet && !onPhone();
   const [showing, setShowing] = useState(false);
+  // Nobody needs a place to run tests before there is a test: a new person's first screen is the welcome.
+  const [hasTest, setHasTest] = useState(false);
+  useEffect(() => {
+    if (!asks || hasTest) return;
+    let alive = true;
+    apiFetch<{ onboarding: { hasSession: boolean } }>('/orgs/current/onboarding').then(r => { if (alive) setHasTest(!!r.onboarding?.hasSession); }).catch(() => {});
+    return () => { alive = false; };
+  }, [asks, hasTest, pathname]);
   // Read once, and again when the person comes back to the page; every few seconds only
   // while the notice is up, so that it goes when the app comes online.
-  const { route } = useRunRoute({}, { enabled: asks, pollMs: showing ? 6000 : 0 });
+  const { route } = useRunRoute({}, { enabled: asks && hasTest, pollMs: showing ? 6000 : 0 });
   const waitingForApp = inApp && !status;
   const saying = describeRoute(route, { extension: !!extension, desktopWorker: status ? status.worker : null, general: true });
-  const show = asks && !!route && extension !== null && !waitingForApp && saying.place === 'none';
+  const show = asks && hasTest && !!route && extension !== null && !waitingForApp && saying.place === 'none';
   useEffect(() => { setShowing(show); }, [show]);
   if (!show) return null;
   function hide() { try { if (org?.id) localStorage.setItem(HIDDEN_KEY, org.id); } catch { /* private window */ } setHidden(true); }

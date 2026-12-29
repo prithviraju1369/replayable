@@ -6,7 +6,7 @@ import { Crumbs, crumbsOf } from '../components/Crumbs';
 import { callRuleWords, ordinal } from '../lib/stepWords.js';
 import { plainStep, plainTarget, stepLabel, networkRuleWords, LOADS_AGAIN, uploadFiles, scrollMade, hasElement } from '../lib/stepLabels';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router';
-import { detectExtension, runInBrowser, extensionFeatures, takesRow } from '../lib/extensionBridge';
+import { detectExtension, runInBrowser, extensionFeatures, startsClean, takesRow } from '../lib/extensionBridge';
 import { useRunTargets, gridHint, browserRunRefusal, engineNote, isPrivateAddress, GRID_PRIVATE_ADDRESS_MESSAGE, speedOptions, speedHint, stepDelayFor, type Execution, type RunSpeed } from '../lib/runTargets';
 import { browserData } from '../lib/browserData';
 import { describeRoute } from '../lib/runRoute';
@@ -285,6 +285,12 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
   // The rows this browser may run with, one at a time, for the environment chosen: the server's own answer.
   const [browserOptions, setBrowserOptions] = useState<BrowserOptions | null>(null);
   const [browserRow, setBrowserRow] = useState('none');
+  // "Sign me out first": ticked by itself for a test that signs in, then as the person left it for this test.
+  const cleanKey = `qa_clean_start:${sessionId}`;
+  const [cleanSaid, setCleanSaid] = useState<string | null>(() => { try { return localStorage.getItem(cleanKey); } catch { return null; } });
+  const cleanSite = browserOptions?.clean || null, cleanFirst = cleanSaid ? cleanSaid === 'yes' : !!cleanSite?.advised;
+  // Unticked is for this run only: the next one of a test that signs in would fail again.
+  function sayClean(on: boolean) { setCleanSaid(on ? 'yes' : 'no'); try { if (on) localStorage.setItem(cleanKey, 'yes'); else localStorage.removeItem(cleanKey); } catch { /* private window */ } }
   const severalSets = new Set(browserOptions?.rows.map(r => r.dataset)).size > 1;
   useEffect(() => {
     if (!rowsHere || !environmentId) return;
@@ -403,6 +409,7 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
       options.speed = chosenSpeed;
     }
     if (execution === 'browser' && rowsHere && browserRow) options.row = browserRow;
+    if (execution === 'browser' && cleanSite && startsClean()) options.clean = cleanFirst;
     onRun(options);
   }
 
@@ -436,6 +443,19 @@ function RunConfigDialog({ sessionId, projectId, firstUrl = null, defaultEnviron
             <RunPlace saying={saying} heading={null} className="!p-3" preferBrowser={preferBrowser} onPreferBrowser={setPreferBrowser} onNavigate={onCancel}>
               {browserWhyNot && extension && <p className="text-xs mt-2" data-testid="browser-run-refused">This browser is not offered: {browserWhyNot}</p>}
             </RunPlace>
+
+            {/* This browser still remembers the recording: a test that signs in finds no sign-in form. */}
+            {execution === 'browser' && cleanSite && (startsClean() ? (
+              <label className="flex items-start gap-2.5 rounded-lg border border-line px-3 py-2.5 cursor-pointer" data-testid="run-clean">
+                <input type="checkbox" className="mt-0.5" checked={cleanFirst} onChange={e => sayClean(e.target.checked)} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-ink">Sign me out of {cleanSite.host} first</span>
+                  <span className="block text-xs text-muted mt-0.5">{cleanSite.advised ? 'This test signs in, so it has to start signed out. ' : 'This browser still remembers you: signed in, things in the cart. '}{cleanFirst ? `Your sign-in and cart on ${cleanSite.site} are removed from this browser${cleanSite.site === 'localhost' ? ' (your other sites on localhost may sign you out too)' : ''}. Other sites are not touched.` : cleanSite.advised ? 'Unticked, it will not find the sign-in form if you are still signed in.' : 'Tick it to start as a new visitor.'}</span>
+                </span>
+              </label>
+            ) : cleanSite.advised && (
+              <p className="text-xs text-warning-fg" data-testid="run-clean-note">This test signs in. If you are still signed in to {cleanSite.host} in this browser, sign out there first: the test looks for the sign-in form.</p>
+            ))}
 
             <div className={cx('grid gap-3', environments.length > 0 && 'sm:grid-cols-2')}>
               {environments.length > 0 && (
@@ -1287,7 +1307,7 @@ export function SessionDetail() {
     try {
       if (options.execution === 'browser') {
         // The extension creates the run itself (with its own sign-in) and replays it in a new tab.
-        const { runId } = await runInBrowser(sessionId, { environmentId: options.environmentId, speed: options.speed, row: options.row });
+        const { runId } = await runInBrowser(sessionId, { environmentId: options.environmentId, speed: options.speed, row: options.row, clean: options.clean });
         toast.dismiss(pending);
         setRunTriggered(true);
         navigate(`/runs/${runId}/results`);

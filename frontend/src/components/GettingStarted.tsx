@@ -24,7 +24,7 @@ export function GettingStarted({ onNewProject, className }: { onNewProject: () =
   if (!state || dismissed) return null;
   const steps: { done: boolean; label: string; hint: ReactNode; action: ReactNode }[] = [
     { done: state.hasProject, label: 'Create a project', hint: 'One per website or app you test.', action: <button type="button" className={LINK} onClick={onNewProject}>New project <ArrowRight className="w-3 h-3" /></button> },
-    { done: state.hasSession, label: 'Record a test', hint: 'Open your site, click the Replayable icon, pick the project and press Record this site. Use the site, then press Stop. It is ticked once the test has a step after opening the page.', action: <a href="/welcome" className={LINK}>Show me how <ArrowRight className="w-3 h-3" /></a> },
+    { done: state.hasSession, label: 'Record a test', hint: 'Open your site, click the Replayable icon, pick the project and press Record. Use the site, then press Stop. It is ticked once the test has a step after opening the page.', action: <a href="/welcome" className={LINK}>Show me how <ArrowRight className="w-3 h-3" /></a> },
     { done: state.hasCheck, label: 'Add a check', hint: 'While recording, press Add check and click what must be right: a text, a price, a picture, or the whole page.', action: null },
     { done: state.hasRun, label: 'Run it', hint: 'Open the test and press Run test. Every step gets a screenshot.', action: null },
     { done: state.hasWorker, label: 'Connect a computer', hint: 'The free desktop app runs your tests on your own computer, as many as you like.', action: <Link to="/workers" className={LINK}>Set up <ArrowRight className="w-3 h-3" /></Link> },

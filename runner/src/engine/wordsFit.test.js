@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { findElement } from './selfHealingLocator.js';
 import { assertElementHas, assertElementVisible } from './assertHandlers.js';
 import { wordsOf, wordsInSelector, selectorSays, locatorsOf } from './wordsFit.js';
-import { CASES, SHADOW } from './wordsFit.cases.js';
+import { CASES, CLICKED, SHADOW } from './wordsFit.cases.js';
 
 const stepOf = ({ step, locators }) => ({ ...step, ...Object.fromEntries(locators.map((l, i) => [`locator_value_${i + 1}`, l])) });
 const named = (start) => CASES.find(c => c.name.startsWith(start));
@@ -45,6 +45,22 @@ test('a check takes the thing it was recorded on, in a real browser', async (t) 
     await page.setContent(`<${SHADOW.host}></${SHADOW.host}>`);
     await page.evaluate(({ host, inside }) => { document.querySelector(host).attachShadow({ mode: 'open' }).innerHTML = inside; }, SHADOW);
     assert.equal(await (await look(page, stepOf(SHADOW))).handle.evaluate(el => el.id), SHADOW.found, 'web component');
+  } finally { await browser.close(); }
+});
+
+test('a click does not take another button that stands where the recorded one stood', async (t) => {
+  let browser;
+  try { browser = await chromium.launch({ headless: true }); } catch (err) { t.skip(`no browser: ${err.message}`); return; }
+  try {
+    await Promise.all(CLICKED.map(async (c) => {
+      const page = await browser.newPage();
+      await page.setContent(c.html.replace(/<svg>/, '<svg width="10" height="10">'));
+      const got = findElement(page, stepOf(c), { timeoutMs: 700, healGraceMs: 100 });
+      if (c.found) assert.equal(await (await got).handle.evaluate(el => el.id), c.found, c.name);
+      else await assert.rejects(got, (err) => { assert.ok(err.message.includes(`nothing there reads “Sign in”. The closest reads “${c.missing}”.`), `${c.name}: ${err.message}`); return true; });
+      if (!c.found) assert.ok(await findElement(page, { ...stepOf(c), first_selector_only: true, locator_value_1: c.locators.at(-1) }, { timeoutMs: 700, healGraceMs: 100 }).then(() => true, () => c.missing === 'Sign out'), `${c.name}: a person who ties the step to one selector gets it`);
+      await page.close();
+    }));
   } finally { await browser.close(); }
 });
 

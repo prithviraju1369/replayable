@@ -105,3 +105,23 @@ test('a run in the person\'s own browser makes up its days in the time zone the 
     }
   } finally { await api('DELETE', `/environments/${env}`); }
 });
+
+test('the run window is told which site this browser can forget first, and whether the test signs in there', async () => {
+  const { data: { session } } = await api('POST', '/sessions', { projectId, title: 'sign in', metadata: { url: 'https://shop.test' } });
+  const step = (sequence, more) => ({ sequence, locatorType: null, locatorValues: [], inputType: null, value: null, visualCheckData: null, capturedAt: Date.now() + sequence, ...more });
+  await api('PUT', `/sessions/${session.id}/actions`, { actions: [
+    step(1, { actionType: 'navigate', url: '{{BASE_URL}}/' }),
+    step(2, { actionType: 'fill', url: '{{BASE_URL}}/sign-in', locatorType: 'css', locatorValues: ['#password'], inputType: 'password', value: '{{PASSWORD}}' }),
+  ] });
+  const signsIn = (await api('GET', `/sessions/${session.id}/browser-options?environmentId=${environmentId}`)).data;
+  assert.deepEqual(signsIn.clean, { host: 'staging.shop.test', site: 'shop.test', origins: ['https://staging.shop.test'], advised: true }, 'the site of the chosen environment');
+  const shops = (await api('GET', `/sessions/${sessionId}/browser-options?environmentId=${environmentId}`)).data;
+  assert.equal(shops.clean.advised, false);
+  // The mark of its steps: the same until a step changes.
+  const again = (await api('GET', `/sessions/${sessionId}/browser-options?environmentId=${environmentId}`)).data;
+  assert.equal(again.version, shops.version);
+  assert.equal(typeof shops.othersEdit, 'boolean');
+  const { data: { actions } } = await api('GET', `/sessions/${sessionId}`);
+  assert.equal((await api('PUT', `/sessions/actions/${actions.at(-1).id}`, { locator_value_1: '#delete-account' })).status, 200);
+  assert.notEqual((await api('GET', `/sessions/${sessionId}/browser-options?environmentId=${environmentId}`)).data.version, shops.version);
+});

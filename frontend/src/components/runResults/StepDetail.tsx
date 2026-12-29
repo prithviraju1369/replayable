@@ -24,6 +24,7 @@ import { anotherItemLine, tookAnother } from '../../lib/anotherItem';
 import { isCall, isProblem, isSiteRequest, namesOtherSite, OTHER_SITE_CHECK_LINE, splitUrl, statusText, statusTone, type NetworkEntry } from '../../lib/networkLog';
 import type { NetworkLogSource } from '../../lib/useRunNetworkLog';
 import { formatDuration, formatDateTime } from '../../lib/utils';
+import { NOT_THERE_NEXT } from '../../lib/stepErrors';
 import { LocatorPositionBadge, OUTCOME_LABEL } from '../LocatorLogTable';
 import { NetworkDetails } from '../FunctionalResultsTable';
 import { NetworkEntryDetails } from '../NetworkInspector';
@@ -195,6 +196,8 @@ export function StepDetail({
                   : <>An earlier step may not have done what it should: look at the screenshot.</>}
               </p>
             )}
+            {/* The person's own browser remembers them: the usual reason a sign-in button is missing there, so it is said first. */}
+            {execution === 'browser' && outcome.next === NOT_THERE_NEXT && !elsewhere && !otherSiteMiss && <p data-testid="still-signed-in" className="mt-2 text-xs text-ink"><span className="font-medium">Still signed in?</span> This ran in your own browser, which remembers your last visit. On the test’s page press “Run test” and tick “Sign me out of … first”.</p>}
             {/* What a person can do about it, when the failure says so. On another page the cause is the earlier step, not this one. */}
             {outcome.next && !elsewhere && !otherSiteMiss && !(r as { known_fault?: unknown }).known_fault && <p data-testid="what-to-do" className="mt-2 text-xs text-ink break-words">{outcome.next}</p>}
             {otherSiteMiss && <p data-testid="other-site-check" className="mt-2 text-xs text-ink break-words">{OTHER_SITE_CHECK_LINE}</p>}

@@ -128,7 +128,7 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
               <input type="password" placeholder={mode === 'signup' ? 'Password (8+ characters)' : 'Password'} value={password}
                 onChange={e => setPassword(e.target.value)} className={input} required minLength={mode === 'signup' ? 8 : undefined} />
               {mode === 'signup' && (
-                <input placeholder="Workspace name, such as your company (optional)" title="A workspace holds your projects, your tests and the people you invite." maxLength={120} value={orgName} onChange={e => setOrgName(e.target.value)} className={input} />
+                <input placeholder="Company or team (optional)" title="It becomes the name of your workspace. A workspace holds your projects, your tests and the people you invite." maxLength={120} value={orgName} onChange={e => setOrgName(e.target.value)} className={input} />
               )}
               {mode === 'signin' && (
                 <div className="text-right -mt-1"><a href="/forgot-password" className="text-xs text-muted hover:text-ink">Forgot your password?</a></div>

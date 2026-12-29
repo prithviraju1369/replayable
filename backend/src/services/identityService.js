@@ -25,6 +25,9 @@ export function normalizeEmail(email) {
 
 async function uniqueSlug(client, name) {
   const base = slugify(name);
+  // Two people signing up at the same moment with the same name: the second waits for the first, or it would
+  // take the same slug and get an error page.
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`org-slug:${base}`]);
   for (let i = 0; i < 20; i++) {
     const candidate = i === 0 ? base : `${base}-${i + 1}`;
     const { rows } = await client.query('SELECT 1 FROM organizations WHERE slug = $1', [candidate]);

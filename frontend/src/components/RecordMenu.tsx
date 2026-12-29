@@ -44,6 +44,7 @@ export function RecordMenu({ projectName, variant = 'primary', align = 'right', 
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
   }, [open]);
   if (viewOnly) return null;   // a viewer changes nothing
+  const withWindow = !!status.info?.features.includes('open-site');   // the recorder opens its own window on the site (1.0.61)
   return (
     <div ref={box} className="relative">
       <Button variant={variant} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="dialog">
@@ -59,7 +60,7 @@ export function RecordMenu({ projectName, variant = 'primary', align = 'right', 
           ) : status.state === 'missing' || status.state === 'checking' ? (
             <>
               <p className="text-xs text-muted mt-0.5">The Replayable Recorder for Chrome turns what you click and type into a test.</p>
-              <Steps items={['Press Add to Chrome below (free).', 'Connect it to this workspace in one click.', 'Open your site, click the Replayable icon and press Record this site.']} />
+              <Steps items={['Press Add to Chrome below (free).', 'Connect it to this workspace in one click.', 'Type your site’s address here, open it and press Record.']} />
               <AddToChromeLink className="mt-4 w-full" />
             </>
           ) : status.state === 'signedOut' ? (
@@ -70,7 +71,10 @@ export function RecordMenu({ projectName, variant = 'primary', align = 'right', 
           ) : (
             <>
               <OpenSiteForm size="sm" className="mt-3" />
-              <Steps items={['Your site opens in a new tab.', `Click the Replayable icon in the toolbar${projectName ? ` and pick “${projectName}”` : ''}, then press Record this site.`, 'Use the site, add checks, then press Stop. The test appears here.']} />
+              <Steps items={[
+                withWindow ? 'Your site opens in a new tab, with the recorder’s window on it.' : 'Your site opens in a new tab.',
+                `${withWindow ? 'In that window' : 'Click the puzzle piece at the top right of Chrome, then Replayable Recorder. There'}${projectName ? ` pick “${projectName}”, then` : ''} press Record.`,
+                'Use the site, add checks, then press Stop. The test appears here.']} />
             </>
           )}
         </div>,

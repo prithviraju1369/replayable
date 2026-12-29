@@ -2,7 +2,7 @@
 // signed in (instead of installing it from the site) still finds it. Adapts to its state in
 // this browser: add it, connect it, or nothing at all once it is connected.
 import { Chrome } from 'lucide-react';
-import { useRecorderStatus } from '../../lib/useRecorderStatus';
+import { onPhone, useRecorderStatus } from '../../lib/useRecorderStatus';
 import { EXTENSION_INSTALL_URL } from '../../lib/links';
 import { cx } from '../../ui';
 
@@ -33,7 +33,7 @@ export function SidebarRecorder({ rail }: { rail: boolean }) {
     return (
       <div className="flex items-center gap-2 px-2.5 py-1 text-[12px] text-subtle">
         <Chrome className="w-4 h-4 shrink-0" aria-hidden />
-        <span>Recording needs Chrome, Edge or Brave on a computer</span>
+        <span>{onPhone() ? 'Recording needs a computer' : 'Recording needs Chrome, Edge or Brave'}</span>
       </div>
     );
   }

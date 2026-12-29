@@ -54,12 +54,29 @@ export function startExtensionConnect(): Promise<ConnectStart> {
   });
 }
 
+/** "Open my site": the recorder opens it in a new tab with its own window on it ('open-site', 1.0.61).
+ *  False when it cannot (an older recorder, none): the page opens the tab itself. */
+export function openSiteWithRecorder(url: string): Promise<boolean> {
+  if (!features.includes('open-site')) return Promise.resolve(false);
+  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return new Promise((resolve) => {
+    const end = (ok: boolean) => { clearTimeout(timer); window.removeEventListener('message', onMessage); resolve(ok); };
+    const timer = setTimeout(() => end(false), 1500);
+    function onMessage(ev: MessageEvent) { if (ev.source === window && ev.data?.type === 'QA_OPEN_SITE_RESULT' && ev.data.requestId === requestId) end(!!ev.data.ok); }
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'QA_OPEN_SITE', requestId, url }, '*');
+  });
+}
+
+/** The recorder can make this browser forget the tested site before a run ("Start clean", 1.0.61). */
+export const startsClean = () => features.includes('clean-start');
+
 /** The recorder takes a row of data for a run in this browser (1.0.45). */
 export const takesRow = () => features.includes('run-data');
 
 // A fresh ping first: the detection made when the page loaded can be stale (the extension
 // was reloaded or disabled since), and a dead bridge would otherwise mean a silent wait.
-export async function runInBrowser(sessionId: string, options: { environmentId?: string; speed?: BrowserRunSpeed; /** a row of data, or 'none' */ row?: string } = {}): Promise<{ runId: string; total: number }> {
+export async function runInBrowser(sessionId: string, options: { environmentId?: string; speed?: BrowserRunSpeed; /** a row of data, or 'none' */ row?: string; /** forget the tested site first; not said: as the last time */ clean?: boolean } = {}): Promise<{ runId: string; total: number }> {
   if (!(await detectExtension(true))) throw new Error(EXTENSION_MISSING_MESSAGE);
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve, reject) => {
@@ -72,7 +89,7 @@ export async function runInBrowser(sessionId: string, options: { environmentId?:
     }
     window.addEventListener('message', onMessage);
     // Without `speed` (an extension from before replay speed) the extension's own setting applies.
-    window.postMessage({ type: 'QA_RUN_IN_BROWSER', requestId, sessionId, environmentId: options.environmentId || null, ...(options.speed ? { speed: options.speed } : {}), ...(options.row ? { row: options.row } : {}) }, '*');
+    window.postMessage({ type: 'QA_RUN_IN_BROWSER', requestId, sessionId, environmentId: options.environmentId || null, ...(options.speed ? { speed: options.speed } : {}), ...(options.row ? { row: options.row } : {}), ...(typeof options.clean === 'boolean' ? { clean: options.clean } : {}) }, '*');
   });
 }
 

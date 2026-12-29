@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrandMark, BRAND_NAME } from '../ui/Brand';
-import { requestPasswordReset, resetPassword, verifyEmail, resendVerification, signOut } from '../lib/auth';
+import { fetchMe, requestPasswordReset, resetPassword, verifyEmail, resendVerification, signOut } from '../lib/auth';
 
 // Password reset and email confirmation: the pages the links in our messages open, and the
 // screen an account sees until its address is confirmed.
@@ -110,7 +110,30 @@ export function VerifyEmail() {
 }
 
 // Signed in, address not confirmed, confirmation required: nothing else is available yet.
-export function VerifyGate({ email, onVerified }: { email: string; onVerified: () => void }) {
+/** Waiting for the link in the message to be opened, often in another tab or on a phone: asks by itself
+ *  every few seconds while this page is in view, and answers the button when it is pressed too early. */
+export function useWaitForConfirm(onVerified: () => void | Promise<void>) {
+  const [early, setEarly] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const go = useRef(onVerified); go.current = onVerified;
+  const confirmed = async () => { const me = await fetchMe(); if (me.user?.email_verified === false) return false; await go.current(); return true; };
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible') confirmed().catch(() => {}); };
+    const t = setInterval(look, 5000);
+    window.addEventListener('focus', look);
+    return () => { clearInterval(t); window.removeEventListener('focus', look); };
+  }, []);
+  async function pressed() {
+    setAsking(true); setEarly(false);
+    try { if (!(await confirmed())) setEarly(true); } catch { await go.current(); }
+    finally { setAsking(false); }
+  }
+  return { early, asking, pressed };
+}
+export const NOT_CONFIRMED_YET = 'Not confirmed yet. Open the message we sent and press the link in it. No message? Look in the spam folder, or send the link again.';
+
+export function VerifyGate({ email, onVerified }: { email: string; onVerified: () => void | Promise<void> }) {
+  const { early, asking, pressed } = useWaitForConfirm(onVerified);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   async function resend() {
@@ -124,9 +147,9 @@ export function VerifyGate({ email, onVerified }: { email: string; onVerified: (
   }
   return (
     <Card title="Check your inbox">
-      <p className="text-sm text-muted">We sent a confirmation link to <strong className="text-ink">{email}</strong>. Open it to start using {BRAND_NAME}. The link works for 24 hours.</p>
-      {note && <div className="text-sm text-muted bg-raised border border-line rounded px-3 py-2">{note}</div>}
-      <button onClick={onVerified} className={primary}>I have confirmed it</button>
+      <p className="text-sm text-muted">We sent a confirmation link to <strong className="text-ink">{email}</strong>. Open it to start using {BRAND_NAME}; this page then goes on by itself. Nothing there? Look in the spam folder. The link works for 24 hours.</p>
+      {(early || note) && <div role="status" className="text-sm text-ink bg-raised border border-line rounded px-3 py-2">{early ? NOT_CONFIRMED_YET : note}</div>}
+      <button onClick={() => { setNote(''); pressed(); }} disabled={asking} className={primary}>{asking ? 'Checking…' : 'I have confirmed it'}</button>
       <div className="flex items-center justify-between text-xs">
         <button onClick={resend} disabled={busy} className="text-brand-700 hover:underline disabled:opacity-50">{busy ? 'Sending…' : 'Send the link again'}</button>
         <button onClick={() => signOut()} className="text-muted hover:text-ink">Use a different account</button>

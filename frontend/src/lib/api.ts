@@ -285,7 +285,7 @@ export interface TestData { entries: TestDataEntry[]; names?: { name: string; he
 export const fetchTestData = (sessionId: string) => apiFetch<TestData>(`/sessions/${sessionId}/data`);
 /** What a run in this browser may be started with (backend services/browserOptionsService.js): the rows for that
  *  environment and the one chosen or suggested (null: no data, it runs once as written). */
-export interface BrowserOptions { environmentId: string | null; rows: { id: string; identifier: string; dataset?: string; listed: boolean }[]; row: string | null }
+export interface BrowserOptions { environmentId: string | null; rows: { id: string; identifier: string; dataset?: string; listed: boolean }[]; row: string | null; /** the site this browser can forget before the run; `advised`: the test signs in there */ clean?: { host: string; site: string; advised: boolean } | null }
 export const fetchBrowserOptions = (sessionId: string, environmentId: string) =>
   apiFetch<BrowserOptions>(`/sessions/${sessionId}/browser-options?environmentId=${encodeURIComponent(environmentId)}`);
 export const saveTestData = (sessionId: string, entries: TestDataEntry[]) =>

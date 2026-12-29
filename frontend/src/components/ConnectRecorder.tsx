@@ -6,7 +6,8 @@ import type { ReactNode } from 'react';
 import { Check, Chrome, ExternalLink, Loader2, Pin, Puzzle, Circle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { EXTENSION_INSTALL_URL } from '../lib/links';
-import { useConnectRecorder, rememberedSite, rememberSite, siteUrl, type RecorderStatus } from '../lib/useRecorderStatus';
+import { openSiteWithRecorder } from '../lib/extensionBridge';
+import { onPhone, useConnectRecorder, rememberedSite, rememberSite, siteUrl, type RecorderStatus } from '../lib/useRecorderStatus';
 import { BrandMark } from '../ui/Brand';
 import { Button, Callout, Input, cx } from '../ui';
 
@@ -20,6 +21,11 @@ export function AddToChromeLink({ className, children = 'Add to Chrome' }: { cla
 
 /** Safari, Firefox and phones cannot run Chrome extensions. */
 export function ChromeOnlyNote({ className }: { className?: string }) {
+  if (onPhone()) return (
+    <Callout tone="info" title="Recording needs a computer" className={className}>
+      Tests are recorded in Chrome, Edge or Brave on a computer. Open localhost:3000 there and sign in with the same account. On this phone you can look at your tests and their results.
+    </Callout>
+  );
   return (
     <Callout tone="info" title="The recorder needs Chrome, Edge or Brave" className={className}>
       Recording happens in a desktop Chromium browser. Open this page there to add it. In this browser you can still run, review and manage your tests.
@@ -63,8 +69,8 @@ export function RecorderNextStep({ status, record, className }: { status: Record
     case 'unsupported': return <ChromeOnlyNote className={className} />;
     case 'missing': return <div className={className}><AddToChromeLink /></div>;
     case 'signedOut': return <ConnectRecorderButton status={status} className={className} />;
-    case 'legacy': return <p className={cx('text-sm text-muted', className)}>The recorder is added. Open it from the toolbar and sign in if it asks, then press Record this site on your site.</p>;
-    case 'connected': return <div className={className}>{record ?? <a href="/welcome?step=record" className={LINK_PRIMARY}><Circle className="!w-3 !h-3 fill-current text-white" aria-hidden /> Open your site and press Record this site</a>}</div>;
+    case 'legacy': return <p className={cx('text-sm text-muted', className)}>The recorder is added. Open it from the toolbar and sign in if it asks, then press Record on your site.</p>;
+    case 'connected': return <div className={className}>{record ?? <a href="/welcome?step=record" className={LINK_PRIMARY}><Circle className="!w-3 !h-3 fill-current text-white" aria-hidden /> Open your site and press Record</a>}</div>;
   }
 }
 
@@ -72,7 +78,7 @@ export function RecorderNextStep({ status, record, className }: { status: Record
 export function RecorderStatusLine({ status, className }: { status: RecorderStatus; className?: string }) {
   const text: Record<RecorderStatus['state'], string> = {
     checking: 'Looking for the recorder…',
-    unsupported: 'The recorder runs in Chrome, Edge or Brave',
+    unsupported: onPhone() ? 'Recording needs a computer' : 'The recorder runs in Chrome, Edge or Brave',
     missing: 'The recorder is not in this browser yet',
     signedOut: 'Recorder added, not connected yet',
     legacy: 'Recorder added',
@@ -120,7 +126,7 @@ export function PopupIllustration({ site = 'your-site.com', className }: { site?
       <div className="p-3 space-y-2">
         <div className="text-[10px] text-subtle truncate">{site}</div>
         <div className="flex items-center justify-center gap-1.5 h-8 rounded-md bg-brand-600 text-white text-[12px] font-medium ring-4 ring-brand-glow">
-          <Circle className="w-2.5 h-2.5 fill-current text-recording" /> Record this site
+          <Circle className="w-2.5 h-2.5 fill-current text-recording" /> Record
         </div>
         <div className="h-1.5 w-3/4 rounded-full bg-raised" />
         <div className="h-1.5 w-1/2 rounded-full bg-raised" />
@@ -138,12 +144,12 @@ export function OpenSiteForm({ initial = '', onOpened, size = 'md', className }:
   const [value, setValue] = useState(() => rememberedSite() || initial);
   const [invalid, setInvalid] = useState(false);
   useEffect(() => { if (!value && initial) setValue(initial); }, [initial]);
-  function open(e: React.FormEvent) {
+  async function open(e: React.FormEvent) {
     e.preventDefault();
     const url = siteUrl(value);
     if (!url) { setInvalid(true); return; }
     setInvalid(false); rememberSite(value.trim());
-    window.open(url, '_blank', 'noopener');
+    if (!(await openSiteWithRecorder(url))) window.open(url, '_blank', 'noopener');
     onOpened?.(url);
   }
   return (

@@ -49,7 +49,7 @@ function matchesStatus(s: Session, f: StatusFilter, latest?: ProjectRun) {
 
 // A recording that was started and has captured nothing: an empty test, whatever its status says.
 const noSteps = (s: Session) => s.status !== 'completed' && !s.action_count;
-const NO_STEPS_WHY = 'Nothing was recorded for this test yet. Open your site, click the Replayable icon and press Record this site; or delete this test.';
+const NO_STEPS_WHY = 'Nothing was recorded for this test yet. Open your site, click the Replayable icon and press Record; or delete this test.';
 const RECORDING_WHY = 'The recording of this test was not stopped yet. Press Stop in the recorder to finish it; then it can run.';
 
 // The big state icon at the start of a row: recording beats the last result.
@@ -86,7 +86,7 @@ function EmptyTests({ projectId }: { projectId?: string }) {
         <div className="p-6">
           <div className="flex items-center gap-2 text-sm font-semibold text-ink"><Chrome className="w-4 h-4 text-brand-600" aria-hidden /> Record in your browser</div>
           <ol className="mt-4 space-y-3">
-            {['Press Add to Chrome below: it adds the Replayable Recorder, a small free add-on.', 'Open the site you test, click the Replayable icon, pick this project and press Record this site.', 'Use the site as a customer would, add checks, then press Stop. The test shows up here.'].map((t, i) => (
+            {['Press Add to Chrome below: it adds the Replayable Recorder, a small free add-on.', 'Open the site you test, click the Replayable icon, pick this project and press Record.', 'Use the site as a customer would, add checks, then press Stop. The test shows up here.'].map((t, i) => (
               <li key={i} className="flex gap-3 text-sm text-muted">
                 <span className="grid place-items-center w-6 h-6 shrink-0 rounded-full bg-brand-50 text-brand-700 text-xs font-semibold ring-1 ring-brand-100">{i + 1}</span>
                 <span className="pt-0.5">{t}</span>

@@ -28,7 +28,7 @@ import { sureCopy } from './elementFacts.js';
 import { resolveChainInPage } from './locatorConsensus.js';
 import { findKindInPage } from './kindInPage.js';
 import { kindFor, isNamed, kindTimeout, kindSettles, kindMissing, FINAL } from './kindUse.js';
-import { wordsMissing } from './wordsFit.js';
+import { wordsMissing, wordsToAct } from './wordsFit.js';
 import { usesCode, findByCode, waitOf } from './codeLocator.js';
 
 // A fallback selector that matches while the primary one does not is not trusted at once:
@@ -162,7 +162,7 @@ export async function findElement(page, action, options = {}) {
   const graceEnd = startedAt + Math.min(options.healGraceMs ?? HEAL_GRACE_MS, timeoutMs);
   let graceWaited = false;
   let outcomes = []; // last outcome seen per selector
-  const words = options.words || null;
+  const words = options.words || wordsToAct(action, locators);   // what the element must read (wordsFit.js)
   let closest = null;
   const notFound = () => Object.assign(new Error(words && (words.always || closest) ? wordsMissing(timeoutMs, words, closest) : `Not found on the page after ${Math.round(timeoutMs / 100) / 10} s (looked for in ${locators.length} ${locators.length === 1 ? 'way' : 'ways'})`), {
     locatorLog: buildLocatorLog(locators, -1, outcomes, startedAt),

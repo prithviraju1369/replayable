@@ -15,12 +15,16 @@ export type RecorderState =
   | 'connected'     // installed and signed in to this backend
   | 'legacy';       // installed, too old to say whether it is signed in or to connect in one click
 
+const CONNECTED_EVENT = 'qa:recorder-connected';
 export interface RecorderStatus { state: RecorderState; info: ExtensionInfo | null; recheck: () => Promise<RecorderState> }
+
+/** A phone or a tablet: nothing can be recorded there, whichever browser it is. */
+export const onPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** Chrome extensions run in desktop Chromium browsers only (Chrome, Edge, Brave, Arc, Opera …). */
 export function recorderBrowserSupported(): boolean {
   const ua = navigator.userAgent;
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return false;
+  if (onPhone()) return false;
   const brands: { brand: string }[] | undefined = (navigator as any).userAgentData?.brands;
   if (brands?.some(b => /Chromium|Google Chrome|Microsoft Edge|Brave/i.test(b.brand))) return true;
   return /Chrome\/|Chromium\/|Edg\//.test(ua) && !/Firefox\//.test(ua);
@@ -49,6 +53,8 @@ export function useRecorderStatus({ poll = true }: { poll?: boolean | 'focus' } 
   }, []);
 
   useEffect(() => { recheck(); }, [recheck]);
+  // Connected from another part of this page: the side menu says so at once, not after a reload.
+  useEffect(() => { window.addEventListener(CONNECTED_EVENT, recheck); return () => window.removeEventListener(CONNECTED_EVENT, recheck); }, [recheck]);
 
   useEffect(() => {
     if (poll !== true || state === 'connected' || state === 'unsupported' || state === 'checking') return;
@@ -100,7 +106,7 @@ export function useConnectRecorder({ orgId, isUser, onConnected }: { orgId: stri
     while (Date.now() < until) {
       await new Promise(r => setTimeout(r, 1000));
       const now = await detectExtension(true).catch(() => null);
-      if (now?.signedIn === true) { setPhase('done'); onConnected?.(); return; }
+      if (now?.signedIn === true) { setPhase('done'); onConnected?.(); window.dispatchEvent(new Event(CONNECTED_EVENT)); return; }
     }
     fail('timeout', 'The sign-in was approved, but the recorder has not picked it up yet. Open the recorder from the toolbar: it finishes signing in by itself. If it still asks you to sign in, try again.');
   }, [orgId, isUser, onConnected]);
@@ -108,17 +114,7 @@ export function useConnectRecorder({ orgId, isUser, onConnected }: { orgId: stri
   return { phase, error, busy, connect, reset: () => { setPhase('idle'); setError(null); } };
 }
 
-/** "example.com" → "https://example.com/"; null when it is not a web address. */
-export function siteUrl(input: string): string | null {
-  const s = input.trim();
-  if (!s) return null;
-  try {
-    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
-    return u.href;
-  } catch { return null; }
-}
+export { siteUrl } from './siteAddress';
 
 const SITE_KEY = 'qa_first_site';
 export function rememberedSite(): string { try { return localStorage.getItem(SITE_KEY) || ''; } catch { return ''; } }

@@ -5,12 +5,13 @@
 // compare), and the first recording. ?step=record opens the last step directly.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Check, Loader2, ArrowRight, LogOut } from 'lucide-react';
+import { Check, Loader2, ArrowRight, LogOut, Puzzle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Login } from './Login';
+import { NOT_CONFIRMED_YET, useWaitForConfirm } from './AccountEmail';
 import { apiFetch, clearAuthToken, fetchProjects } from '../lib/api';
 import { fetchAuthConfig, resendVerification, storeSession, switchOrg as apiSwitchOrg } from '../lib/auth';
-import { useRecorderStatus, siteUrl } from '../lib/useRecorderStatus';
+import { onPhone, useRecorderStatus, siteUrl } from '../lib/useRecorderStatus';
 import { AddToChromeLink, ChromeOnlyNote, ConnectRecorderButton, OpenSiteForm, PinIllustration, PopupIllustration, RecorderStatusLine, LINK_SECONDARY } from '../components/ConnectRecorder';
 import { BrandLockup } from '../ui/Brand';
 import { Button, Select, cx, usePageTitle } from '../ui';
@@ -80,7 +81,10 @@ export function Welcome() {
 
   const rs = status.state;
   const unsupported = rs === 'unsupported';
+  // This recorder opens its own window on the site "Open my site" opens (extensionBridge openSiteWithRecorder).
+  const startsWithWindow = !!status.info?.features.includes('open-site') && rs === 'connected';
   const installed = rs === 'signedOut' || rs === 'connected' || rs === 'legacy';
+  const phone = onPhone();
   const mustVerify = authed && type === 'user' && user?.email_verified === false && verification === 'required';
   const done = [
     installed,
@@ -90,8 +94,9 @@ export function Welcome() {
   ];
   // In Safari or Firefox the recorder cannot be added: the account comes first, the note says why.
   const skipping = skipRecorder || unsupported;
-  const skipped = [skipping && !installed, false, skipping && !done[2], false];
-  let active = forceRecord ? 3 : [0, 1, 2, 3].find(i => !done[i] && !skipped[i]) ?? 3;
+  // On a phone nothing was skipped: those steps wait for the computer.
+  const skipped = [skipping && !installed && !phone, false, skipping && !done[2] && !phone, false];
+  let active = phone ? (done[1] ? -1 : 1) : forceRecord ? 3 : [0, 1, 2, 3].find(i => !done[i] && !skipped[i]) ?? 3;
   if (rs === 'checking' && active === 0) active = -1;
   const stateOf = (i: number): StepState => i === active ? 'active' : done[i] ? 'done' : skipped[i] ? 'skipped' : 'todo';
   const progress = done.filter(Boolean).length;
@@ -104,7 +109,9 @@ export function Welcome() {
   ];
   // The sentence under the title, for a person who has an account: what is left NOW. After "Continue without it"
   // it no longer says two things are left (the second review of 2026-12-06, N8): they were skipped, and it says so.
-  const whatIsLeft = left > 0 ? `You skipped the recorder for now. You can add it any time: the ${left === 1 ? 'step' : 'steps'} marked “Skipped” below take you back.`
+  const whatIsLeft = phone ? 'Your account is ready. The rest is done on a computer.'
+    : unsupported ? 'You have an account. Tests are recorded in Chrome, Edge or Brave: open this page there to go on. In this browser you can still run your tests and read their results.'
+    : left > 0 ? `You skipped the recorder for now. You can add it any time: the ${left === 1 ? 'step' : 'steps'} marked “Skipped” below take you back.`
     : done[0] && done[2] ? (done[3] ? 'The recorder is added and connected, and your first test is recorded.' : 'The recorder is added and connected. One thing is left: record your first test.')
     : done[0] ? 'You have an account and the recorder, so one thing is left before you record: connect the two.'
     : 'You have an account, so two things are left before you record: add the recorder and connect it.';
@@ -145,7 +152,7 @@ export function Welcome() {
         <ol className="mt-5 space-y-3">
           {/* 1. The recorder in this browser */}
           <StepCard n={1} title={titles[0]} state={rs === 'checking' ? 'todo' : stateOf(0)}
-            summary={rs === 'checking' ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" aria-hidden /> Looking for the recorder…</span> : installed ? `Replayable Recorder ${status.info?.version && status.info.version !== 'installed' ? status.info.version : ''} is in this browser` : unsupported ? 'Needs Chrome, Edge or Brave' : skipped[0] ? <button type="button" className="underline hover:text-ink" onClick={backToRecorder}>Not added yet. Add it now</button> : 'Not added yet'}>
+            summary={rs === 'checking' ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" aria-hidden /> Looking for the recorder…</span> : phone ? 'On your computer' : installed ? `Replayable Recorder ${status.info?.version && status.info.version !== 'installed' ? status.info.version : ''} is in this browser` : unsupported ? 'Needs Chrome, Edge or Brave' : skipped[0] ? <button type="button" className="underline hover:text-ink" onClick={backToRecorder}>Not added yet. Add it now</button> : 'Not added yet'}>
             {unsupported ? (
               <div className="space-y-4">
                 <ChromeOnlyNote />
@@ -185,7 +192,7 @@ export function Welcome() {
 
           {/* 3. Connect the recorder to the account */}
           <StepCard n={3} title={titles[2]} state={stateOf(2)}
-            summary={done[2] ? `Records into ${org?.name || 'your workspace'}` : skipped[2] ? <>Without the recorder you can still run and manage tests here. <button type="button" className="underline hover:text-ink" onClick={backToRecorder}>Do this step now</button></> : 'One click, nothing to type'}>
+            summary={phone ? 'On your computer' : done[2] ? `Records into ${org?.name || 'your workspace'}` : skipped[2] ? <>Without the recorder you can still run and manage tests here. <button type="button" className="underline hover:text-ink" onClick={backToRecorder}>Do this step now</button></> : 'One click, nothing to type'}>
             <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_13rem] items-start">
               <div className="space-y-4 min-w-0">
                 {type !== 'user' ? (
@@ -223,7 +230,7 @@ export function Welcome() {
           </StepCard>
 
           {/* 4. The first recording */}
-          <StepCard n={4} title={titles[3]} state={stateOf(3)} summary={firstTest ? 'Your first test is saved' : 'Open your site and press Record this site'}>
+          <StepCard n={4} title={titles[3]} state={stateOf(3)} summary={phone ? 'On your computer' : firstTest ? 'Your first test is saved' : 'Open your site and press Record'}>
             {firstTest ? (
               <div className="space-y-3" role="status">
                 <p className="text-sm text-success-fg inline-flex items-center gap-2 font-medium"><Check className="w-4 h-4" aria-hidden /> Your first test is saved.</p>
@@ -235,8 +242,8 @@ export function Welcome() {
                 <div className="space-y-4 min-w-0">
                   <OpenSiteForm initial={siteGuess} onOpened={setOpened} />
                   <ol className="space-y-2 text-sm text-ink">
-                    <li className="flex gap-2.5"><Num>1</Num><span>{opened ? 'Your site is open in a new tab.' : 'Your site opens in a new tab.'}</span></li>
-                    <li className="flex gap-2.5"><Num>2</Num><span>Click the <strong className="font-medium">Replayable icon</strong> in your toolbar and press <strong className="font-medium">Record this site</strong>.</span></li>
+                    <li className="flex gap-2.5"><Num>1</Num><span>{opened ? 'Your site is open in a new tab' : 'Your site opens in a new tab'}{startsWithWindow ? ', with the recorder’s window on it.' : '.'}</span></li>
+                    <li className="flex gap-2.5"><Num>2</Num><span>{startsWithWindow ? <>In that window press <strong className="font-medium">Record</strong>. Not there? Click</> : <>Click</>} the <strong className="font-medium">puzzle piece</strong> <Puzzle className="inline w-4 h-4 -mt-0.5 text-muted" aria-hidden /> at the top right of Chrome, then <strong className="font-medium">Replayable Recorder</strong>{startsWithWindow ? '.' : <>, and press <strong className="font-medium">Record</strong>.</>}</span></li>
                     <li className="flex gap-2.5"><Num>3</Num><span>Use the site as a customer would, add checks, then press <strong className="font-medium">Stop</strong>. The test appears in your dashboard.</span></li>
                   </ol>
                   {!authed && <p className="text-xs text-warning-fg">Create your account first (step 2) so the recording has somewhere to go.</p>}
@@ -274,16 +281,17 @@ function SignedInAs({ email, workspace, onSignOut }: { email?: string; workspace
   );
 }
 
-function VerifyStep({ email, onVerified }: { email: string; onVerified: () => void }) {
+function VerifyStep({ email, onVerified }: { email: string; onVerified: () => void | Promise<void> }) {
+  const { early, asking, pressed } = useWaitForConfirm(onVerified);
   const [note, setNote] = useState('');
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">We sent a link to <strong className="text-ink font-medium">{email}</strong>. Open it to confirm your address; this step continues when you come back.</p>
+      <p className="text-sm text-muted">We sent a link to <strong className="text-ink font-medium">{email}</strong>. Open it to confirm your address; this step then goes on by itself. Nothing there? Look in the spam folder.</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="secondary" onClick={async () => { try { const r = await resendVerification(); if (r.alreadyVerified) { onVerified(); return; } setNote(r.throttled ? 'We sent one a moment ago.' : r.sent ? 'A new link is on its way.' : 'Could not send it. Try again shortly.'); } catch (e: any) { setNote(e.message); } }}>Send the link again</Button>
-        <Button variant="ghost" onClick={onVerified}>I’ve confirmed it</Button>
+        <Button variant="ghost" disabled={asking} onClick={() => { setNote(''); pressed(); }}>{asking ? 'Checking…' : 'I’ve confirmed it'}</Button>
       </div>
-      {note && <p className="text-xs text-muted" role="status">{note}</p>}
+      {(early || note) && <p className="text-xs text-ink" role="status">{early ? NOT_CONFIRMED_YET : note}</p>}
     </div>
   );
 }
