@@ -64,7 +64,7 @@ export function NotificationsSection() {
               <span className="text-xs">The full address is never shown again.</span>
             </div>
           ) : (
-            <p className="text-xs text-muted">In Slack: Apps → Incoming Webhooks → Add to a channel, then copy the address it gives you (it starts with {SLACK_PREFIX}).</p>
+            <p className="text-xs text-muted">Open <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer" className="underline underline-offset-2">Slack’s page Your Apps</a> and make an app there (Create New App, From scratch). Open its page Incoming Webhooks, turn it on, press Add New Webhook and choose the channel. Then copy the address (it starts with {SLACK_PREFIX}).</p>
           )}
           <div className="flex flex-wrap gap-2 items-start">
             <div className="flex-1 min-w-[16rem]">
