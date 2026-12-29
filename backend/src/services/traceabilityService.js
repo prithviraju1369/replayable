@@ -312,7 +312,7 @@ export async function runJunit(runId, { dashboardUrl = null, strict = false } = 
   return { name: `replayable-run-${runId}.xml`, xml: junitXml({ name: rows[0].title, cases: await casesOf(rows, dashboardUrl), timestamp: rows[0].started_at || new Date(), strict }) };
 }
 export async function batchJunit(batchId, { dashboardUrl = null, strict = false } = {}) {
-  const { rows: [batch] } = await query('SELECT id, tag, story, jira_scope, environment_name, created_at FROM run_batches WHERE id = $1', [batchId]);
+  const { rows: [batch] } = await query('SELECT id, tag, story, jira_scope, saved_batch_name, environment_name, created_at FROM run_batches WHERE id = $1', [batchId]);
   if (!batch) return null;
   const { rows } = await query(`SELECT ${RUN_COLS} ${FROM} WHERE r.batch_id = $1 ORDER BY s.title, r.id LIMIT $2`, [batchId, MAX_RESULTS + 1]);
   if (rows.length > MAX_RESULTS) throw bad(`A file holds at most ${MAX_RESULTS} results`);

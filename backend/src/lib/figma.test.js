@@ -28,6 +28,9 @@ test('a token is checked without a file: known, unknown, and "may not say who it
   assert.equal(refused.ok, false); assert.equal(refused.code, 'FIGMA_TOKEN_REFUSED');
   // A token made only for reading files: Figma speaks of the permission, not of the token.
   assert.deepEqual(await verifyFigmaToken({ token: 't', fetchImpl: answers(403, { status: 403, err: 'Invalid scope(s): file_content:read. This endpoint requires the current_user:read scope' }) }), { ok: true, sure: false });
+  // As Figma answered on 2026-12-29: the reason stands in `message`.
+  assert.deepEqual(await verifyFigmaToken({ token: 't', fetchImpl: answers(403, { error: true, status: 403, message: 'Invalid scope: ["file_content:read"]. This endpoint requires the file_read or files:read or current_user:read scope.', i18n: null }) }), { ok: true, sure: false });
+  assert.equal((await verifyFigmaToken({ token: 't', fetchImpl: answers(403, { error: true, status: 403, message: 'Invalid token' }) })).code, 'FIGMA_TOKEN_REFUSED');
   assert.equal((await verifyFigmaToken({ token: 't', fetchImpl: answers(429) })).code, 'FIGMA_UNAVAILABLE');
   assert.equal((await verifyFigmaToken({ token: 't', fetchImpl: async () => { throw new Error('offline'); } })).code, 'FIGMA_UNAVAILABLE');
   // The address asked, and where the token travels.

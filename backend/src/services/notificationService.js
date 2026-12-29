@@ -168,7 +168,7 @@ export async function notifyRunFinished(runId, { fetchImpl = fetch } = {}) {
 
 // Called by runBatchService.maybeCompleteBatch exactly once per batch.
 export async function notifyBatchFinished(batchId, { fetchImpl = fetch } = {}) {
-  const { rows: [batch] } = await query(`SELECT id, tag, story, jira_scope, environment_name, status, org_id, github_repo, github_sha, github_ref, github_run_url FROM run_batches WHERE id = $1`, [batchId]);
+  const { rows: [batch] } = await query(`SELECT id, tag, story, jira_scope, saved_batch_name, environment_name, status, org_id, github_repo, github_sha, github_ref, github_run_url FROM run_batches WHERE id = $1`, [batchId]);
   if (!batch || !(await orgHasNotifications(batch.org_id))) return false;
   const settings = await getSlackSettings(batch.org_id);
   if (!shouldPost(settings, batch.status === 'failed')) return false;

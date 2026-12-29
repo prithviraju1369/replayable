@@ -54,6 +54,12 @@ export function locatorPosition(r: RunResult): LocatorPosition {
   return { kind: 'fallback', label: `fallback #${log.index} of ${log.total}`, title: `The first recorded locator did not find it; locator ${log.index} of ${log.total} was used. The page may have changed: recording the step again makes it steady.` };
 }
 
+// A step that passed although its first recorded way no longer led to the element: said to everybody, in
+// words without selectors ("Technical details" says which ways were tried).
+export const FOUND_ANOTHER_WAY_TAG = 'Page changed, still found';
+export const FOUND_ANOTHER_WAY = 'The page seems to have changed since this step was recorded. It was still found, in another way. Look at the picture: if it is the right one, use “Change this step” to point at it again, so that it is found at once next time.';
+export const foundAnotherWay = (r: RunResult) => r.status === 'passed' && locatorPosition(r).kind === 'fallback';
+
 export function locatorSummary(results: RunResult[]) {
   const steps = results.filter(usesLocators);
   const healed = steps.filter(r => locatorPosition(r).kind === 'fallback').length;

@@ -23,7 +23,7 @@ import type { MadeValues } from '../lib/madeValues';
 import { ScreenshotViewer } from '../components/runResults/ScreenshotViewer';
 import { VisualGroups } from '../components/runResults/VisualGroups';
 import { DesignReportSummary } from '../components/runResults/DesignReport';
-import { locatorSummary, locatorPosition } from '../lib/locatorLog';
+import { FOUND_ANOTHER_WAY, foundAnotherWay, locatorSummary, locatorPosition } from '../lib/locatorLog';
 import { useAuth } from '../context/AuthContext';
 import { browserOfRun } from '../lib/browserNames';
 import { runScreen } from '../lib/screenWords';
@@ -319,6 +319,7 @@ export function RunResults() {
   const missing = expectedSteps != null ? Math.max(0, expectedSteps - results.length) : 0;
   const tookMs = startedAt && completedAt ? Math.max(0, new Date(completedAt).getTime() - new Date(startedAt).getTime()) : null;
   const fallbackSteps = locators.healed + locators.unmatched;
+  const anotherWay = results.filter(foundAnotherWay);
   const verdict = runVerdict({ status: runStatus, results, expectedSteps, failureReason, noChecks, knownFault, stopped, waitingFor });
   const { rows: times } = stepTimes(results);
   const problemSteps = results.filter(r => isProblemStep(r, technical));
@@ -402,6 +403,11 @@ export function RunResults() {
       {leftOut > 0 && <span className="inline-flex items-center gap-1.5" data-testid="left-out" title="These steps are turned off on the test, so the run left them out. They count as neither passed nor failed."><span className="w-2 h-2 rounded-full bg-line-strong" aria-hidden />{leftOut} turned off (left out)</span>}
       {visualResults.length > 0 && <button type="button" onClick={() => setTab('visual')} className="hover:text-ink">{visualResults.length} design check{visualResults.length === 1 ? '' : 's'}</button>}
       {spacingResults.length > 0 && <button type="button" onClick={() => setTab('spacing')} className="hover:text-ink">Spacing {passedSpacing}/{spacingResults.length}</button>}
+      {!technical && anotherWay.length > 0 && (
+        <button type="button" onClick={() => { setTab('all'); setFilter('all'); select(anotherWay[0].sequence, { reveal: true }); }} data-testid="found-another-way-count" className="inline-flex items-center gap-1 text-warning-fg hover:underline" title={FOUND_ANOTHER_WAY}>
+          Page changed at {anotherWay.length} step{anotherWay.length === 1 ? '' : 's'}, still found
+        </button>
+      )}
       {technical && fallbackSteps > 0 && (
         <button type="button" onClick={() => setTab('locators')} className="inline-flex items-center gap-1 text-warning-fg hover:underline" title="The first locator recorded for each of these steps no longer matched the page, so another recorded locator was used or nothing matched. Open “How things were found (locators)” for the detail.">
           {fallbackSteps} step{fallbackSteps === 1 ? '' : 's'} needed a fallback

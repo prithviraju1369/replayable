@@ -279,7 +279,7 @@ export const OPERATIONS = [
       { name: 'before', in: 'query', schema: { type: 'string' }, description: 'The `next` of an earlier answer: the list continues with the batches older than that page.' },
     ],
     example: { ok: true, batches: [{ id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', story: null, environment_name: 'staging', status: 'running', triggered_by: 'cli', created_at: '2026-11-13T03:24:43.767Z', completed_at: null, took_ms: null }], next: null },
-    compact: (d, ctx) => ({ batches: (d.batches || []).map((b) => ({ id: b.id, tag: b.tag ?? undefined, story: b.story ?? undefined, environment: b.environment_name, status: b.status, createdAt: b.created_at, completedAt: b.completed_at, tookMs: b.took_ms ?? undefined, url: link(ctx, `/batches/${b.id}`) })), older: d.next ? { before: d.next, note: 'There are older batches: list_batches with this value as `before` lists them.' } : undefined }),
+    compact: (d, ctx) => ({ batches: (d.batches || []).map((b) => ({ id: b.id, plan: b.saved_batch_name ?? undefined, tag: b.tag ?? undefined, story: b.story ?? undefined, environment: b.environment_name, status: b.status, createdAt: b.created_at, completedAt: b.completed_at, tookMs: b.took_ms ?? undefined, url: link(ctx, `/batches/${b.id}`) })), older: d.next ? { before: d.next, note: 'There are older batches: list_batches with this value as `before` lists them.' } : undefined }),
   },
   // Added 2026-12-16: an assistant could run a batch plan only by a name it had no way to find.
   {
@@ -310,7 +310,7 @@ export const OPERATIONS = [
     params: [{ name: 'batchId', in: 'path', required: true, schema: ID, description: 'The batch.' }],
     example: { ok: true, batch: { id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', environment_name: 'staging', status: 'running', created_at: '2026-11-13T03:24:43.767Z', completed_at: null, took_ms: null, device_profile: 'desktop' }, runs: [{ id: '448a3aeb-8629-4dc7-bace-55c9be827851', session_id: 'a07f0795-8535-4c72-a6b6-17dd2bac4474', status: 'queued', expected_steps: 2, failure_reason: null, session_title: 'Checkout', project_name: 'Shop' }], skipped: [] },
     compact: (d, ctx) => ({
-      batch: d.batch && { id: d.batch.id, tag: d.batch.tag ?? undefined, story: d.batch.story ?? undefined, environment: d.batch.environment_name, status: d.batch.status, stoppedAt: d.batch.stopped_at ?? undefined, stoppedBy: d.batch.stopped_by_name ?? undefined, createdAt: d.batch.created_at, completedAt: d.batch.completed_at, tookMs: d.batch.took_ms ?? undefined, url: link(ctx, `/batches/${d.batch.id}`) },
+      batch: d.batch && { id: d.batch.id, plan: d.batch.saved_batch_name ?? undefined, tag: d.batch.tag ?? undefined, story: d.batch.story ?? undefined, environment: d.batch.environment_name, status: d.batch.status, stoppedAt: d.batch.stopped_at ?? undefined, stoppedBy: d.batch.stopped_by_name ?? undefined, createdAt: d.batch.created_at, completedAt: d.batch.completed_at, tookMs: d.batch.took_ms ?? undefined, url: link(ctx, `/batches/${d.batch.id}`) },
       finished: d.batch ? d.batch.status !== 'running' : undefined,
       runs: (d.runs || []).map((r) => runSummary(r, ctx)), skipped: d.skipped,
     }),

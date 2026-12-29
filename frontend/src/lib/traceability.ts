@@ -136,7 +136,8 @@ export function bugText(b: BugInput): { title: string; text: string } {
     : ((tell || notThere) && shareable(found)) || shareableError(b.failed).replace(/^The element was not found$/, 'It was not on the page') || 'It was not as the step expects. The run says what there was.';
   // Never "See the run": a step that may not say what it expected is named, as the run page names it.
   const expected = cause ? `The page moves on after step ${cause.step.sequence} (${say(cause.step)})` : (tell && shareable(b.expected(b.failed))) || say(b.failed);
-  const title = `${b.test}: ${headline || say(b.failed)}`;
+  // A step of which only the kind is said ("Look something up in the database") did not say that it failed.
+  const title = `${b.test}: ${headline || (isClosed(b.failed.action_type) ? `step ${b.failed.sequence} failed, ${say(b.failed)}` : say(b.failed))}`;
   return {
     title: title.length > 200 ? `${title.slice(0, 199)}…` : title,
     text: [

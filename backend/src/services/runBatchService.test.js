@@ -47,6 +47,10 @@ test('as recorded, a test is not skipped for a missing environment; an all-tests
   assert.equal(batchMatch({ tag: null, story: null, jira_scope: null }), 'all tests');
   assert.equal(batchName({ tag: null, story: null, jira_scope: null }), 'All tests');
   assert.equal(batchMatch({ tag: 'smoke' }), 'tag "smoke"');
+  // Started from a batch plan: the plan's name, never "All tests" (Slack, Zephyr and the results file said that until 2026-12-29).
+  const plan = { tag: null, story: null, jira_scope: null, saved_batch_name: ' Before the  release ' };
+  assert.equal(batchName(plan), 'Before the release'); assert.equal(batchMatch(plan), 'batch plan "Before the release"');
+  assert.equal(batchWhere({ ...plan, environment_name: 'Staging' }), 'Batch plan "Before the release" on Staging'); assert.equal(batchName({ tag: 'smoke', saved_batch_name: 'Nightly' }), 'Nightly');
   // The words for a message: the batch's own word for "no environment of its own" is the one batchWhere knows.
   assert.equal(batchWhere({ tag: null, environment_name: AS_RECORDED }), 'All tests, as recorded'); assert.equal(batchWhere({ tag: 'smoke', environment_name: 'Staging' }), 'Tag "smoke" on Staging');
 });

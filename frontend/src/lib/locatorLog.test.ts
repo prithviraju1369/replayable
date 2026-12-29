@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attemptsShown, type LocatorLog } from './locatorLog.ts';
+import { attemptsShown, foundAnotherWay, FOUND_ANOTHER_WAY, FOUND_ANOTHER_WAY_TAG, type LocatorLog } from './locatorLog.ts';
 
 const log: LocatorLog = { used: "//button[starts-with(@aria-label, 'Open details for ')]", index: null, total: 2, healed: false, byKind: { recorded: 'The Lindenhof', found: 'Grand Harborview Miami' },
   attempts: [{ index: 1, selector: "//p[.='The Lindenhof']", outcome: 'not-found', matches: 0 }, { index: 2, selector: '/html/body/p[1]', outcome: 'skipped' }] };
@@ -15,4 +15,10 @@ test('a step that used another item shows the way that found it, and says no ear
 test('every other step shows its recorded ways as they are', () => {
   const plain = { ...log, byKind: undefined };
   assert.equal(attemptsShown(plain), plain.attempts);
+});
+
+test('a passed step found another way than recorded says so to everybody, without a selector', () => {
+  const r = (used: string | null, status = 'passed') => ({ status, selector_used: used, locator_value_1: '#add', locator_value_2: 'button.main' }) as never;
+  assert.deepEqual([foundAnotherWay(r('button.main')), foundAnotherWay(r('#add')), foundAnotherWay(r('button.main', 'failed')), foundAnotherWay(r(null))], [true, false, false, false]);
+  assert.doesNotMatch(`${FOUND_ANOTHER_WAY} ${FOUND_ANOTHER_WAY_TAG}`, /selector|locator|fallback|heal/i);
 });

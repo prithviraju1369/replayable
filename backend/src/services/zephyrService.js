@@ -218,7 +218,7 @@ export async function sendBatch(orgId, batchId) {
     `UPDATE run_batches SET zephyr = jsonb_build_object('state', 'sending', 'at', NOW(), 'cycles', COALESCE(zephyr->'cycles', '{}'::jsonb), 'keyId', zephyr->'keyId')
       WHERE id = $1 AND org_id = $2 AND status IN ('completed', 'failed')
         AND (zephyr IS NULL OR (zephyr->>'state' = 'sending' AND (zephyr->>'at')::timestamptz < NOW() - ($3 || ' minutes')::interval))
-      RETURNING id, tag, story, jira_scope, created_at, zephyr`, [batchId, orgId, String(TIMES.retryMinutes)]);
+      RETURNING id, tag, story, jira_scope, saved_batch_name, created_at, zephyr`, [batchId, orgId, String(TIMES.retryMinutes)]);
   if (!b) return 0;
   const token = decrypt(z.token_enc), keyId = keyIdOf(z.region, token), began = Date.now();
   // Cycles made with another key (another site, another region) are not this one's.
@@ -245,13 +245,14 @@ export async function sendBatch(orgId, batchId) {
       if (sv === 'later' || !Array.isArray(st.data?.values)) { later = true; continue; }
       const names = st.data.values.map(v => v?.name).filter(n => typeof n === 'string');
       // The cycle: made once; one whose making was not answered is looked for by its name first.
-      const name = cycleName(batchName(b), b.created_at);
+      // (Until 2026-12-29 a batch plan's cycle had the name of its tag or "All tests": one in the making then is still found.)
+      const name = cycleName(batchName(b), b.created_at), before = cycleName(batchName({ ...b, saved_batch_name: null }), b.created_at);
       if (cycles[project] === 'UNSURE') {
         let found = null;
         for (let at = 0; at < 500 && !found; at += 100) {
           const l = await ask(z.region, token, `/testcycles?projectKey=${encodeURIComponent(project)}&maxResults=100&startAt=${at}`).catch(() => ({ status: 0 }));
           if (l.status !== 200 || !Array.isArray(l.data?.values)) { later = true; break; }
-          found = l.data.values.find(c => c?.name === name && typeof c.key === 'string')?.key ?? null;
+          found = l.data.values.find(c => (c?.name === name || c?.name === before) && typeof c.key === 'string')?.key ?? null;
           if (l.data.values.length < 100 || l.data.isLast) break;
         }
         if (later) continue;

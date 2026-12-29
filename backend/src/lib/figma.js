@@ -123,7 +123,8 @@ export async function verifyFigmaToken({ token, fetchImpl = fetch, env = process
   if (res.ok) return { ok: true, sure: true };
   if (res.status === 401 || res.status === 403) {
     let err = '';
-    try { err = String((await res.json())?.err || ''); } catch { err = ''; }
+    // Figma has said it in `err` and, since at least 2026-12, in `message`.
+    try { const said = await res.json(); err = `${said?.err || ''} ${said?.message || ''}`; } catch { err = ''; }
     if (/scope|permission/i.test(err)) return { ok: true, sure: false };
     return { ok: false, code: 'FIGMA_TOKEN_REFUSED', message: 'Figma does not know this token. Check that it is copied whole and has not expired.' };
   }

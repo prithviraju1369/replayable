@@ -175,7 +175,9 @@ async function oneRound(orgId, still) {
          FROM runs r JOIN sessions se ON se.id = r.session_id LEFT JOIN environments e ON e.id = r.environment_id WHERE r.id = $1`, [run.id]);
     const { rows: results } = await query(
       `SELECT rr.sequence, rr.status, rr.error_message, rr.page_url, COALESCE(rr.action_snapshot->>'action_type', a.action_type) AS action_type, COALESCE(rr.action_snapshot->>'value', a.value) AS value,
-              COALESCE(rr.action_snapshot->>'url', a.url) AS url, COALESCE(rr.action_snapshot->>'locator_value_1', a.locator_value_1) AS locator_value_1, rr.action_snapshot->'code'->>'shown' AS shown
+              COALESCE(rr.action_snapshot->>'url', a.url) AS url, COALESCE(rr.action_snapshot->>'locator_value_1', a.locator_value_1) AS locator_value_1, rr.action_snapshot->'code'->>'shown' AS shown,
+              COALESCE(rr.action_snapshot->'visual_check_data', to_jsonb(a)->'visual_check_data') AS visual_check_data,
+              (SELECT array_agg(x.v ORDER BY x.i) FROM (SELECT i, COALESCE(rr.action_snapshot, to_jsonb(a))->>('locator_value_' || i) AS v FROM generate_series(1, 7) i) x WHERE x.v IS NOT NULL) AS locators
          FROM run_results rr LEFT JOIN actions a ON a.id = rr.action_id WHERE rr.run_id = $1 ORDER BY rr.sequence`, [run.id]);
     const words = bugTextOf({ test: t.title, testCase: t.test_case_key, stories: Array.isArray(t.stories) ? t.stories : [], results, environment: t.environment, browser: gridLabel(t.grid) || 'Chromium', device: t.device_profile && t.device_profile !== 'desktop' ? t.device_profile : null, withRow: !!t.dataset_row_id, runUrl: `${dashboardUrl()}/runs/${run.id}/results` });
     if (!words) { await mark(run.id, 'NOT_A_FAILURE'); return 'next'; }

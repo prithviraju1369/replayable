@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bugTextOf, causeOf } from './bugWords.js';
+import { bugStep, bugTextOf, causeOf } from './bugWords.js';
 
 const r = (sequence, status, action_type, extra = {}) => ({ sequence, status, action_type, ...extra });
 test('a bug made by itself says what each step does and why it failed, never what was typed or what the site answered', () => {
@@ -30,4 +30,21 @@ test('two failures are alike only by a step that names something, the same reaso
   for (const type of ['assert-page', 'assert-url-contains', 'assert-accessible', 'visual-check', 'spacing-check', 'download']) assert.equal(causeOf(f(type)), null, type);
   assert.equal(causeOf(f('click', { locator_value_1: 'Pay', page_url: null })), null, 'no page known');
   assert.equal(causeOf([r(1, 'passed', 'click')]), null);
+});
+
+test('a bug names an element by its words and says in the title what went wrong; what is known about bugs already made stays', () => {
+  const steps = (last) => [r(1, 'passed', 'click', { locator_value_1: '#add', locators: ['#add', "//button[normalize-space(.)='Add to basket']"], visual_check_data: { label: 'Add to basket' } }),
+    r(2, 'passed', 'fill', { value: 'hunter2-password', locator_value_1: '#mail', locators: ['#mail', "//input[@placeholder='Your email']"] }), r(3, 'passed', 'click', { locator_value_1: '#x', locators: ['#x'] }), last];
+  const db = bugTextOf({ test: 'Buy', results: steps(r(4, 'failed', 'db-query', { value: 'SELECT secret_column', error_message: 'no rows for jane@example.com' })), runUrl: 'u' });
+  assert.equal(db.title, 'Buy: step 4 failed, what the database holds is not what the test expects');
+  assert.ok(db.text.includes('1. Click “Add to basket”\n2. Type into “Your email”\n3. Click #x\n4. Look something up in the database'), db.text);
+  assert.ok(db.text.includes('What happened\nWhat the database holds is not what the test expects. The run says what there was.'), db.text);
+  assert.equal(bugStep(r(1, 'passed', 'assert-element-has', { value: '{"target":"“✓”","rules":[]}' })), 'Check a text on the page');
+  for (const secret of ['hunter2', 'secret_column', 'jane@']) assert.ok(!`${db.title}${db.text}`.includes(secret), secret);
+  assert.equal(bugTextOf({ test: 'Buy', results: steps(r(4, 'failed', 'click', { locator_value_1: '#pay', visual_check_data: '{"label":"Pay now"}', error_message: 'Not found on the page after 10 s' })), runUrl: 'u' }).title, 'Buy: step 4 failed, Click “Pay now” (it was not on the page)');
+  // Words that may open a door are cut, a value the run fills in is not said.
+  assert.ok(!bugStep(r(1, 'failed', 'click', { visual_check_data: { label: 'Hi jane@example.com' } })).includes('jane@')); assert.equal(bugStep(r(1, 'failed', 'click', { locator_value_1: '#a', visual_check_data: { label: '{{NAME}}' } })), 'Click #a');
+  // Two failures are still told alike by the selector, as for the bugs made before.
+  const f = (extra) => causeOf([r(1, 'failed', 'click', { locator_value_1: '#pay', error_message: 'Element not found', page_url: 'https://shop.example.com/pay', ...extra })]);
+  assert.equal(f({}), f({ visual_check_data: { label: 'Pay now' } }));
 });
