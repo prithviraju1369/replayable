@@ -9,6 +9,7 @@ import { rewriteBaseUrl, stepVariables, substituteVariables } from '../lib/varia
 import { cleanStart } from '../lib/cleanStart.js';
 import { stepsVersion } from '../lib/stepsVersion.js';
 import { editorCount } from '../middleware/entitlements.js';
+import { EDITOR_ROLES } from '../lib/capabilities.js';
 import { isOwnerOrAdmin, isSharedSecret, SOURCE } from '../lib/browserRunSecrets.js';
 
 const MAX_ROWS = 200;
@@ -29,13 +30,18 @@ export function runSites(actions) {
   return [...out].sort();
 }
 
-/** Can anything but this one person change a test here: another editor, or a workspace key? The other
- * keys and the connected assistants cannot change steps (middleware/keyScope.js). A key never used changed nothing;
+/** Can anything but this one person change a test here: another editor (also one who has left or only
+ * reads now), or a workspace key? The other keys and the connected assistants cannot edit steps (middleware/keyScope.js);
+ * what a run learns of a step that came from code is asked about by the step itself (`learned`). A key never used changed nothing;
  * one switched off since may have (a leaked key is switched off because of what it did), so it still counts. */
 export async function othersCanEdit(orgId) {
   if (!orgId || (await editorCount(orgId)) > 1) return true;
   const { rows } = await query(`SELECT 1 FROM api_keys WHERE org_id = $1 AND kind = 'org' AND last_used_at IS NOT NULL LIMIT 1`, [orgId]);
-  return rows.length > 0;
+  if (rows.length) return true;
+  const { rows: left } = await query(
+    `SELECT 1 FROM audit_events WHERE org_id = $1 AND ((action = 'member.removed' AND details->>'role' = ANY($2))
+        OR (action = 'member.role_changed' AND details->>'from' = ANY($2) AND NOT details->>'to' = ANY($2))) LIMIT 1`, [orgId, EDITOR_ROLES]);
+  return left.length > 0;
 }
 
 /** `environmentId`: an id, 'none', or nothing (the test's default). `row`: a row id of `rows`, or nothing.
@@ -75,5 +81,5 @@ export async function browserOptions({ sessionId, environmentId = null, row = nu
   } catch { /* the addresses as written */ }
   const sites = runSites(steps);
   return { environments, environmentId: env, rows: rows.map(({ datasetId, ...r }) => r), row: chosen, sites, clean: cleanStart(steps, sites, process.env.DASHBOARD_URL),
-    version: stepsVersion(actions), othersEdit: await othersCanEdit(orgId) };
+    version: stepsVersion(actions), othersEdit: actions.some(a => a.code?.learned) || await othersCanEdit(orgId) };
 }
