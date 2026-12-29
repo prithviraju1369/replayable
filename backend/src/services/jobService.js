@@ -705,6 +705,7 @@ export async function reapExpiredLeases() {
   const expired2 = await expireStaleQueuedJobs().catch(err => { console.error('[jobs] queued-job expiry failed:', err.message); return 0; });
   await pruneHostedWorkers().catch(err => console.error('[jobs] hosted worker pruning failed:', err.message));
   await endRunsNeverSentOut().catch(err => console.error('[jobs] runs never sent out:', err.message));
+  await import('./stopService.js').then(m => m.endSilentBrowserRuns()).catch(err => console.error('[jobs] runs of closed browsers:', err.message));
   await import('./removedRunsService.js').then(m => m.cleanRemovedRuns()).catch(err => console.error('[jobs] files of removed runs:', err.message));
   return { requeued, failed, expired: expired2 };
 }

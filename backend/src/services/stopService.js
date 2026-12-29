@@ -19,17 +19,19 @@ import * as handoverService from './handoverService.js';
 
 export const STOPPED_WHILE_GOING = 'Stopped before it finished.';
 export const STOPPED_BEFORE_START = 'It was stopped before it started.';
+// Known by its beginning in lib/shareable.js and the run page's words (frontend/src/lib/runTrace.js).
+export const BROWSER_GONE = 'The browser was closed, or lost its connection, before the test finished.';
 
 // Jobs are locked before runs, as everywhere else two of them are written together
 // (jobService.retryRun, handToCloud): the other way round two such writes could wait for each other.
-async function endOpenRuns(client, where, param, by) {
+async function endOpenRuns(client, where, param, by, reason = STOPPED_WHILE_GOING) {
   await client.query(`SELECT j.id FROM jobs j JOIN runs r ON r.id = j.run_id WHERE ${where} AND j.status IN ('waiting','queued','leased','running') ORDER BY j.id FOR UPDATE OF j`, [param]);
   const { rows } = await client.query(
     `UPDATE runs r SET status = 'skipped', completed_at = NOW(), stopped_at = NOW(), stopped_by = (SELECT id FROM users WHERE id = $2),
             failure_reason = CASE WHEN r.started_at IS NULL THEN $3 ELSE $4 END
       WHERE ${where} AND r.status IN ('queued','running')
       RETURNING r.id, r.batch_id, r.handover_from, r.execution, r.started_at, r.retried`,
-    [param, by || null, STOPPED_BEFORE_START, STOPPED_WHILE_GOING]);
+    [param, by || null, STOPPED_BEFORE_START, reason]);
   if (rows.length) {
     // Also a job made in this very moment (jobService.enqueue waits for the run's row). What a job
     // carries in the clear goes with it, like in every way a job ends.
@@ -67,12 +69,40 @@ export async function stopRun(runId, by) {
     return ended;
   });
   if (!runs.length) return { stopped: 0, already: true };
+  await afterStop(runId, runs);
+  return { stopped: runs.length, already: false };
+}
+async function afterStop(runId, runs) {
   const order = await import('./runOrderService.js');
   await order.settleAfter(runId);                     // what waited for it is skipped, with the reason
   await order.afterDependentEnded(runId).catch(() => {});
   if (runs[0].batch_id) await runBatchService.maybeCompleteBatch(runs[0].batch_id);
   settle(runs);
-  return { stopped: runs.length, already: false };
+}
+
+// A run in a person's own browser has no job, so no lease that runs out when the browser is gone: closed,
+// frozen, the computer shut down. Such a run stayed "running" for ever (one of 2026-12-22 was found on
+// 2026-12-29). It ends here once nothing was heard of it for BROWSER_SILENT_MINUTES: no start and no
+// step's result. Long on purpose: a test walked through step by step may wait for its person. It ends as
+// stopped, not failed: nothing is known about the site, so no bug, no message. It is over since the last
+// thing it reported, so its time taken is the test's and not the silence. A recorder that comes back
+// (a computer that slept) is told so at its next word, like after Stop.
+export const BROWSER_SILENT_MINUTES = 60;
+export async function endSilentBrowserRuns({ minutes = BROWSER_SILENT_MINUTES } = {}) {
+  const since = `NOW() - make_interval(mins => ${Math.max(1, Math.trunc(Number(minutes)) || BROWSER_SILENT_MINUTES)})`;
+  const silent = `r.execution = 'browser' AND r.status = 'running' AND r.started_at < ${since}
+     AND NOT EXISTS (SELECT 1 FROM run_results x WHERE x.run_id = r.id AND x.created_at > ${since})`;
+  const { rows } = await query(`SELECT r.id FROM runs r WHERE ${silent} ORDER BY r.started_at LIMIT 200`);
+  let ended = 0;
+  for (const { id } of rows) {
+    const runs = await withTransaction(async (client) => {
+      const over = await endOpenRuns(client, `r.id = $1 AND ${silent}`, id, null, BROWSER_GONE);
+      if (over.length) await client.query('UPDATE runs SET completed_at = COALESCE((SELECT MAX(created_at) FROM run_results WHERE run_id = $1), started_at) WHERE id = $1', [id]);
+      return over;
+    });
+    if (runs.length) { await afterStop(id, runs); ended++; }
+  }
+  return ended;
 }
 
 /** The runs of a stopped batch that were still being made when it was stopped: they never go out. */

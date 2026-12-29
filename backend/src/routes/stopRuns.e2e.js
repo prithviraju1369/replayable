@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { app } from '../app.js';
 import { query, closePool } from '../db/connection.js';
 import * as jobs from '../services/jobService.js';
-import { stopBatch } from '../services/stopService.js';
+import { stopBatch, endSilentBrowserRuns, BROWSER_GONE } from '../services/stopService.js';
 
 const server = http.createServer(app);
 await new Promise(r => server.listen(0, r));
@@ -219,4 +219,40 @@ test('Stop and the end of the run in the same moment: one of the two, never a mi
     seen.add(row.status);
   }
   console.log(`ended as: ${[...seen].join(', ')}`);
+});
+
+test('a run in the person\'s own browser that is silent for an hour ends as stopped; one that still reports, and any other run, does not', async () => {
+  const t = await newTest(A, 'Own browser');
+  const { rows: steps } = await query('SELECT id, sequence FROM actions WHERE session_id = $1 ORDER BY sequence', [t]);
+  const own = async () => {
+    const r = await api(`/sessions/${t}/run`, { method: 'POST', token: A.token, body: { execution: 'browser' } }); assert.ok(r.data.run, r.text);
+    const id = r.data.run.id;
+    assert.equal((await api(`/runs/${id}/status`, { method: 'PUT', token: A.token, body: { status: 'running' } })).status, 200);
+    return id;
+  };
+  const says = (id, i) => api(`/runs/${id}/results`, { method: 'PUT', token: A.token, body: { result: { actionId: steps[i].id, sequence: steps[i].sequence, status: 'passed' } } });
+  const ago = (id, start, step) => query(`WITH a AS (UPDATE run_results SET created_at = NOW() - make_interval(mins => $3) WHERE run_id = $1) UPDATE runs SET started_at = NOW() - make_interval(mins => $2) WHERE id = $1`, [id, start, step]);
+
+  const gone = await own(), mute = await own(), slow = await own(), fresh = await own();
+  for (const id of [gone, slow]) assert.equal((await says(id, 0)).status, 200);
+  await ago(gone, 63, 61);          // its last word was 61 minutes ago
+  await ago(mute, 61, 0);           // never reported a step
+  await ago(slow, 300, 59);         // long, but it reported 59 minutes ago
+  const other = await start(A, t1), l = await lease(A, other.id); await begin(A, l);
+  await query("UPDATE runs SET status = 'running', started_at = NOW() - interval '5 hours' WHERE id = $1", [other.id]);   // on a computer: its lease watches it
+
+  await jobs.reapExpiredLeases();
+  for (const id of [gone, mute]) {
+    const row = await runOf(id);
+    assert.deepEqual([row.status, row.failure_reason, row.stopped_by], ['skipped', BROWSER_GONE, null]); assert.ok(row.stopped_at);
+  }
+  for (const id of [slow, fresh, other.id]) assert.equal((await runOf(id)).status, 'running');
+  const row = await runOf(gone);
+  assert.equal(Math.round((row.completed_at - row.started_at) / 60000), 2, 'the time it took is the test\'s, not the silence');
+  assert.equal((await query('SELECT COUNT(*)::int AS n FROM run_results WHERE run_id = $1', [gone])).rows[0].n, 1, 'its steps stay');
+  const late = await says(gone, 1);
+  assert.equal(late.status, 409, 'a recorder that comes back is told, and ends it');
+  assert.equal((await runOf(gone)).status, 'skipped');
+  assert.equal(await endSilentBrowserRuns(), 0, 'once');
+  for (const id of [slow, fresh, other.id]) await stop(A, `/runs/${id}`);
 });

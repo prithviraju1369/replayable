@@ -128,6 +128,7 @@ export function shareableError(r) {
 const ENDED = [
   [/^No worker picked this run up/, 'No computer took the run in time'],
   [/^(?:The run was interrupted|The run stopped before it finished|The cloud runners doing this run were stopped|The worker stopped responding|The worker finished without)/, 'The run was interrupted'],
+  [/^The browser was closed, or lost its connection/, 'The browser was closed, or lost its connection, before the test finished'],
   [/^(?:No step|Only \d+ of \d+ steps) reported a result/, 'Not every step of the run reported a result'],
   [/^(?:BrowserStack refused|Every parallel of your BrowserStack)/, 'BrowserStack did not give a browser'],
   [/^The browser could not be started/, 'The browser could not be started'],

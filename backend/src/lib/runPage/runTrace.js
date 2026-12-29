@@ -274,8 +274,12 @@ export function runVerdict(o) {
   const total = expectedSteps ?? results.length;
   // A person ended it (backend services/stopService.js): neither passed nor failed. What it had done stays, a failure in it too.
   if (o.stopped) {
-    const by = o.stopped.by ? `${o.stopped.by} stopped it` : 'It was stopped';
     const red = firstRealFailure(results);
+    // Nobody did: the person's own browser went away (stopService.js BROWSER_GONE).
+    if (!o.stopped.by && /^The browser was closed, or lost its connection/.test(failureReason || '')) {
+      return { tone: 'warning', title: 'Stopped', reason: `${failureReason} ${results.length ? `The last step it reported was ${results.length}${total ? ` of ${total}` : ''}.` : 'It had not reported a step yet.'}${red ? ` Step ${red.sequence} had failed before that.` : ''} Run it again.`, step: null };
+    }
+    const by = o.stopped.by ? `${o.stopped.by} stopped it` : 'It was stopped';
     return { tone: 'warning', title: 'Stopped', reason: `${by} ${results.length ? `after step ${results.length}${total ? ` of ${total}` : ''}` : 'before its first step'}.${red ? ` Step ${red.sequence} had failed before that.` : ''}`, step: null };
   }
   if (status === 'skipped') return { tone: 'warning', title: 'Did not run', reason: failureReason, step: null };
