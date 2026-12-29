@@ -29,11 +29,20 @@ export function runSites(actions) {
   return [...out].sort();
 }
 
+/** Can anything but this one person change a test here: another editor, or a workspace key? The other
+ * keys and the connected assistants cannot change steps (middleware/keyScope.js). A key never used changed nothing;
+ * one switched off since may have (a leaked key is switched off because of what it did), so it still counts. */
+export async function othersCanEdit(orgId) {
+  if (!orgId || (await editorCount(orgId)) > 1) return true;
+  const { rows } = await query(`SELECT 1 FROM api_keys WHERE org_id = $1 AND kind = 'org' AND last_used_at IS NOT NULL LIMIT 1`, [orgId]);
+  return rows.length > 0;
+}
+
 /** `environmentId`: an id, 'none', or nothing (the test's default). `row`: a row id of `rows`, or nothing.
  * → { environments: [{ id, name }], environmentId (null = none), rows: [{ id, identifier, dataset, listed }],
  *     row: the one chosen, or the one suggested (null = no data: it runs once, as written), sites: [origin],
  *     clean: the site this browser can forget before the run (lib/cleanStart.js), or null,
- *     version: a mark of its steps (lib/stepsVersion.js), othersEdit: whether somebody else can change them }
+ *     version: a mark of its steps (lib/stepsVersion.js), othersEdit: whether somebody or something else can change them }
  * `listed`: a row of the test's own data; the others are of datasets that fit its steps. */
 export async function browserOptions({ sessionId, environmentId = null, row = null, auth = null, orgId = null }) {
   const { rows: [test] } = await query('SELECT default_environment_id FROM sessions WHERE id = $1', [sessionId]);
@@ -66,5 +75,5 @@ export async function browserOptions({ sessionId, environmentId = null, row = nu
   } catch { /* the addresses as written */ }
   const sites = runSites(steps);
   return { environments, environmentId: env, rows: rows.map(({ datasetId, ...r }) => r), row: chosen, sites, clean: cleanStart(steps, sites, process.env.DASHBOARD_URL),
-    version: stepsVersion(actions), othersEdit: !orgId || (await editorCount(orgId)) > 1 };
+    version: stepsVersion(actions), othersEdit: await othersCanEdit(orgId) };
 }
