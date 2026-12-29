@@ -24,6 +24,7 @@ export function buildLocatorLog(locators, usedIndex, outcomes, startedAt) {
   };
 }
 
+import { sureCopy } from './elementFacts.js';
 import { resolveChainInPage } from './locatorConsensus.js';
 import { findKindInPage } from './kindInPage.js';
 import { kindFor, isNamed, kindTimeout, kindSettles, kindMissing, FINAL } from './kindUse.js';
@@ -107,6 +108,25 @@ async function findNamedOrKind(page, locators, use, timeoutMs, options) {
   }
   inVain.add(runOf(page));
   throw Object.assign(new Error(kindMissing(timeoutMs, use)), { locatorLog: buildLocatorLog(locators, -1, outcomes, startedAt) });
+}
+
+// A check found its element hidden: a copy of it that is shown now, or null (elementFacts.js sureCopy: the menu for
+// phones stands before the one for wide windows, and reads the same). Of a step on data, only what names the thing is
+// asked. Mirrors the extension's shownCopy (replay/stepExecutor.js).
+export async function shownCopy(page, action, hidden, words = null) {
+  if (typeof page.evaluate !== 'function' || typeof page.evaluateHandle !== 'function') return null;
+  const all = [1, 2, 3, 4, 5, 6, 7].map(i => action[`locator_value_${i}`]).filter(Boolean), use = kindFor(action, all), locators = use ? use.named : all;
+  if (!locators.length) return null;
+  const startedAt = Date.now();
+  try {
+    const r = await page.evaluate(resolveChainInPage, { selectors: locators, pin: true, ...(words && !use ? { words } : {}) });
+    if (!r.found || !sureCopy(r, hidden.locatorLog)) return null;
+    const handle = await pinnedHandle(page);
+    if (!handle) return null;
+    const selector = r.relaxed ? words.relaxed[r.selectorIndex] : locators[r.selectorIndex], log = buildLocatorLog(locators, r.selectorIndex, r.outcomes, startedAt);
+    log.used = selector; log.consensus = { votes: r.votes, dissent: r.dissent };
+    return { locator: resolveLocator(page, selector).nth(r.nth), handle, selectorUsed: selector, locatorLog: log };
+  } catch { return null; }   // the page is changing: looked for again at the next try
 }
 
 // options: timeoutMs (step timeout), healGraceMs (see HEAL_GRACE_MS), state: 'attached'

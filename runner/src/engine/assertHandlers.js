@@ -1,5 +1,5 @@
 import { parseCompareSpec, valuesOf, judgeCompare, compareFailureMessage, compareDetails } from './compareCheck.js';
-import { findElement, resolveLocator, buildLocatorLog } from './selfHealingLocator.js';
+import { findElement, shownCopy, resolveLocator, buildLocatorLog } from './selfHealingLocator.js';
 import { resolveChainInPage } from './locatorConsensus.js';
 import { wordsOf, locatorsOf, onlyItsPlace } from './wordsFit.js';
 import { findVisibleTextInPage } from './textMatch.js';
@@ -10,7 +10,7 @@ import { compareCount, countProblem, addressProblem, everyCall, unanswered, unre
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseA11ySpec, axeOptions, summarizeAxe, judgeA11y, a11yFailureMessage, a11yWarningMessage, framesPassedBy } from './a11yCheck.js';
-import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, absentCheck, absentResult, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
+import { PROPERTY_NAME, readElementFacts, parseElementSpec, factOptionsOf, codeCountKey, evaluateElementRules, missedAsHidden, absentCheck, absentResult, elementFailureMessage, ELEMENT_HAS_TIMEOUT_MS, parseRememberSpec, rememberFrom, rememberFailureMessage } from './elementFacts.js';
 import { emptiedBy, emptiedNote, parsePageSpec, judgePage, textInPage, textThere, aboutTag, tagNever, tagsInPage, askTags, tagClock, pageFailureMessage } from './valueCompare.js';
 import './safePattern.js';   // patterns written into checks get a time limit in this process
 import { readPageHealth, parseHealthSpec, healthReadOptions, needsErrors, needsLoad, evaluateHealthRules, healthFailureMessage, healthWarningMessage, HEALTH_LOAD_WAIT_MS } from './pageHealth.js';
@@ -144,8 +144,11 @@ export async function assertElementHas(page, action) {
   // Only counted, and by what the code names: about no element of its own (a page made of
   // frames has not even a body to stand on).
   if (!action.code?.locator && spec.rules.every(r => r && r.kind === 'count' && r.code)) return assertCounts(page, action, spec);
-  let found = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, state: 'attached', words: wordsOf(action, locatorsOf(action)) });
+  const words = wordsOf(action, locatorsOf(action));
+  let found = await findElement(page, action, { timeoutMs: ASSERT_TIMEOUT_MS, state: 'attached', words });
   const options = factOptionsOf(spec.rules);
+  // Code reads the text of what is hidden (Playwright's toHaveText does): a check that came from code keeps doing so.
+  if (fromCode(action)) delete options.shownText;
   const timeoutMs = checkWaitOf(action, Number.isFinite(Number(spec.timeoutMs)) ? Number(spec.timeoutMs) : ELEMENT_HAS_TIMEOUT_MS);
   let deadline = Date.now() + timeoutMs;
   // How many there are of what code names: counted as the code counts them, shown or not,
@@ -153,7 +156,7 @@ export async function assertElementHas(page, action) {
   const byCode = spec.rules.filter(r => r && r.kind === 'count' && r.code);
   const others = await othersOf(page, action, spec.rules, ASSERT_TIMEOUT_MS);
   if (others.any) deadline = Date.now() + timeoutMs;
-  let results = [];
+  let results = [], copied = false;
   for (;;) {
     try {
       const now = await stillFound(page, action, found, deadline);
@@ -166,6 +169,9 @@ export async function assertElementHas(page, action) {
       if (results.every(r => r.passed)) {
         return { selectorUsed: found.selectorUsed, locatorLog: found.locatorLog, visualComparison: { kind: 'element', target: spec.target || null, results } };
       }
+      // Its text is hidden: when the page shows a copy of it, that one is meant. Judged at once the first time.
+      const copy = missedAsHidden(results) ? await shownCopy(page, action, found, words) : null;
+      if (copy) { found = copy; if (!copied) { copied = true; continue; } }
     } catch (err) {
       if (err?.badLocator || err?.refused) throw err;
       // The element went away (a re-render): the rules cannot hold on a detached node.

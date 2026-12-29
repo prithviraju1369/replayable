@@ -43,6 +43,8 @@ export const NOT_THERE_NEXT = 'What to do: look at the screenshot. If the page h
 export const HIDDEN_NOT_THERE_NEXT = 'What to do: “is on the page but not shown” needs the page to have it. If the page should not have it at all, press “Change this step” and choose “is not on the page at all”.';
 /** "Not on the page at all" failed on something hidden. */
 export const THERE_BUT_HIDDEN_NEXT = 'What to do: it is in a hidden part of the page, so the screenshot does not show it. If it is enough that nobody can see it, delete this step and add a check that it “is not shown” (for a text: “The page does not say…”).';
+/** The text of something hidden was checked: nobody can read it (runner engine/elementFacts.js HIDDEN_TEXT). */
+export const HIDDEN_TEXT_NEXT = 'What to do: look at the screenshot. If a click or another step should have opened this part of the page, add it before this one. If the text is meant to be hidden, delete this step and add the check “A text is on the page, shown or hidden…”.';
 const onlyHidden = (step) => { try { const rules = JSON.parse(String(step.value)).rules; return rules.length === 1 && rules[0].kind === 'state' && rules[0].name === 'hidden'; } catch { return false; } };
 export const TEXT_NOT_THERE_NEXT = 'What to do: look at the screenshot to see what the page said. If the wording has changed, press “Change this step” and write the new words.';
 /** A step that accepts only the recorded item, or only its first selector: the setting is why nothing else was tried. */
@@ -300,6 +302,12 @@ export function humanizeStepError(raw, of) {
   // review of 2026-12-07, B10: "badge “2”: text should be “3” (it reads “2”)").
   const says = text.match(/^[^\n]{1,200}?: text should (be|not be|contain|not contain) “([^”\n]*)” \((it reads “([^”\n]*)”|it shows no text)\)$/);
   if (says) return { summary: `It should ${{ be: 'say', 'not be': 'not say', contain: 'contain', 'not contain': 'not contain' }[says[1]]} “${says[2]}”. ${says[4] != null ? `It says “${says[4]}”` : 'It shows no text'}.`, detail: text };
+  // It is in the page, but hidden: one rule, said as above; more than one, as the engine says them.
+  const unseen = text.match(/^[^\n]{1,200}?: text should [^\n]* \(it is hidden, so its text cannot be seen(?:, [^\n]*)?\)$/);
+  if (unseen) {
+    const one = text.match(/^[^\n]{1,200}?: text should (be|contain) “([^”\n]*)” \([^;\n]*\)$/);
+    return { summary: one ? `It should ${one[1] === 'be' ? 'say' : 'contain'} “${one[2]}”, but it is hidden: nobody can read it on the page.` : text, detail: text, next: HIDDEN_TEXT_NEXT };
+  }
   // What a step found with the code's own locator, and why it was not taken.
   const own = text.match(/^The code's own locator \(([\s\S]*?)\) ((?:finds|cannot be used)[\s\S]*)$/);
   if (own) return { summary: ownLocator(own[1], own[2].split('\n')[0]), detail: text };

@@ -32,7 +32,7 @@ test('which rules are compared letter for letter', () => {
   assert.deepEqual(EXACT_TEXT_OPS, ['equals', 'notEquals', 'contains', 'notContains']);
   for (const op of EXACT_TEXT_OPS) assert.equal(exactRule(text(op, 'A', { exact: true })), true, op);
   for (const r of [text('equals', 'A'), text('equals', 'A', { exact: 'true' }), text('matches', '^A$', { exact: true }), text('numEquals', '1', { exact: true }), text('empty', undefined, { exact: true }), { kind: 'value', op: 'equals', value: 'A', exact: true }, null]) assert.equal(exactRule(r), false, JSON.stringify(r));
-  assert.deepEqual(factOptionsOf([text('equals', 'A')]), { countSelectors: [], styleNames: [] }, 'a check without the word reads no more than it did');
+  assert.deepEqual(factOptionsOf([text('equals', 'A')]), { countSelectors: [], styleNames: [], shownText: true }, 'a check without the word asks only whether the text is shown');
   assert.equal(factOptionsOf([text('equals', 'A', { exact: true })]).exact, true);
 });
 

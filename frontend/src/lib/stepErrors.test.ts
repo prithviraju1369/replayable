@@ -187,3 +187,13 @@ test('a check that found only something reading otherwise: says what was meant a
   assert.match(said?.next || '', /Change this step/);
   assert.equal(humanizeStepError('Not found on the page after 10 s: nothing there reads “Pay now”.')?.summary, '“Pay now” was not on the page (waited 10 s).');
 });
+
+test('the text of something hidden: said plainly, with what to do', () => {
+  const one = humanizeStepError('“Status”: text should be “Paid” (it is hidden, so its text cannot be seen)');
+  assert.equal(one?.summary, 'It should say “Paid”, but it is hidden: nobody can read it on the page.');
+  assert.match(one?.next || '', /add it before this one\. If the text is meant to be hidden, .*“A text is on the page, shown or hidden…”/);
+  assert.equal(humanizeStepError('Total: text should contain “$5 (net)” (it is hidden, so its text cannot be seen)')?.summary, 'It should contain “$5 (net)”, but it is hidden: nobody can read it on the page.');
+  const more = humanizeStepError('Total: text should be more than 3 (it is hidden, so its text cannot be seen)');
+  assert.equal(more?.summary, 'Total: text should be more than 3 (it is hidden, so its text cannot be seen)');
+  assert.ok(more?.next);
+});
