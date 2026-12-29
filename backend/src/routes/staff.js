@@ -61,7 +61,7 @@ router.get('/overview', async (req, res) => {
 
 // Product analytics (services/analyticsService.js): journeys, funnels, pages, one person's story.
 router.get('/analytics', async (req, res) => {
-  try { res.set('Cache-Control', 'no-store').json({ ok: true, analytics: await analytics.report({ days: req.query.days }), eventLabels: EVENT_LABELS }); }
+  try { res.set('Cache-Control', 'no-store').json({ ok: true, analytics: await analytics.report({ days: req.query.days, tz: req.query.tz }), eventLabels: EVENT_LABELS }); }
   catch (err) { res.status(500).json({ ok: false, error: err.message }); }
 });
 router.post('/analytics/funnel', async (req, res) => {

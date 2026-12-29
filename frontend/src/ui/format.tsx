@@ -25,6 +25,12 @@ export function formatMinutes(n: number | null | undefined, { left = false }: { 
   return `${NUMBER.format(whole)} ${whole === 1 ? 'minute' : 'minutes'}`;
 }
 
+// "1:30 PM": a time of today, where the reader is.
+export function formatClock(value: string | number | Date): string {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(d);
+}
+
 // "1 Dec 2026": a day without a time (a usage month starts and ends on a day).
 export function formatDay(value: string | null | undefined): string {
   if (!value) return '—';

@@ -8,7 +8,7 @@ import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../design/tokens';
 import { Page, PageHeader, Section, Callout, Badge, Button, Input, Select, Segmented, Table, THead, TH, TR, TD, EmptyState, usePageTitle } from '../ui';
-import { DateTime } from '../ui/format';
+import { DateTime, formatClock } from '../ui/format';
 import { NotFound } from './NotFound';
 
 interface Step { key: string; label: string; reached: number; ofFirst: number; ofPrevious: number; medianSeconds: number | null }
@@ -16,6 +16,9 @@ interface Labelled { label: string; visitors?: number; people?: number; n?: numb
 interface Report {
   at: string; days: number;
   daily: { day: string; visitors: number; people: number; orgs: number; signups: number }[];
+  // Only for the last 24 hours: one row an hour, and each person counted once.
+  hourly?: { at: string; visitors: number; people: number; signups: number }[];
+  totals?: { visitors: number; people: number; signups: number };
   acquisition: Step[]; activation: Step[];
   retention: { week: string; size: number; weeks: number[] }[];
   pages: { app: { path: string; views: number; people: number }[]; site: { path: string; views: number; people: number }[] };
@@ -34,6 +37,7 @@ const GRID = 'var(--color-line)';
 const axis = { tick: { fontSize: 11, fill: 'var(--color-subtle)' }, tickLine: false, axisLine: { stroke: GRID } };
 const tooltipStyle = { fontSize: 12, borderRadius: 6, border: `1px solid ${GRID}`, background: 'var(--color-card)', color: 'var(--color-ink)' };
 const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const hourSpan = (at: string) => `${formatClock(at)} to ${formatClock(Date.parse(at) + 3600_000)}`;
 const pct = (v: number) => `${v >= 0.995 || v === 0 ? Math.round(v * 100) : (v * 100).toFixed(v < 0.1 ? 1 : 0)}%`;
 const SURFACE: Record<string, string> = { site: 'Product site', app: 'Web app', desktop: 'Desktop app', extension: 'Chrome recorder', api: 'API, CLI and runners', server: 'Server' };
 const SCREEN: Record<string, string> = { xs: 'Phone (under 480 px)', sm: 'Large phone (480 to 767)', md: 'Tablet (768 to 1023)', lg: 'Laptop (1024 to 1439)', xl: 'Large screen (1440 and up)' };
@@ -97,6 +101,23 @@ function SimpleList({ rows, unit }: { rows: Labelled[]; unit: string }) {
         );
       })}
     </ul>
+  );
+}
+
+function PerTime({ data, dataKey, name }: { data: Report; dataKey: 'visitors' | 'people'; name: string }) {
+  const hours = data.hourly;
+  const rows: object[] = hours || data.daily;
+  const label = hours ? formatClock : shortDay;
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={rows} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+        <CartesianGrid vertical={false} stroke={GRID} strokeOpacity={0.6} />
+        <XAxis dataKey={hours ? 'at' : 'day'} tickFormatter={label} interval={Math.max(0, Math.floor(rows.length / 5) - 1)} {...axis} />
+        <YAxis allowDecimals={false} {...axis} axisLine={false} />
+        <Tooltip labelFormatter={hours ? hourSpan : shortDay} contentStyle={tooltipStyle} cursor={{ fill: GRID, fillOpacity: 0.4 }} />
+        <Bar dataKey={dataKey} name={name} fill={tokens.brand[500]} radius={[4, 4, 0, 0]} maxBarSize={14} />
+      </BarChart>
+    </ResponsiveContainer>
   );
 }
 
@@ -184,26 +205,32 @@ function PersonStory() {
 export function AdminAnalytics() {
   usePageTitle('Analytics');
   const { staff } = useAuth();
-  const [days, setDays] = useState<'7' | '30' | '90'>('30');
+  const [days, setDays] = useState<'1' | '7' | '30' | '90'>('30');
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!staff) return;
     let live = true;
-    apiFetch<{ analytics: Report }>(`/staff/analytics?days=${days}`).then(r => { if (live) { setData(r.analytics); setError(null); } }).catch(err => live && setError(err.message));
-    return () => { live = false; };
+    const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+    const load = () => apiFetch<{ analytics: Report }>(`/staff/analytics?days=${days}&tz=${tz}`).then(r => { if (live) { setData(r.analytics); setError(null); } }).catch(err => live && setError(err.message));
+    load();
+    // The last 24 hours are watched as they happen (a launch day): read again every minute while the page is in view.
+    const timer = days === '1' ? setInterval(() => { if (!document.hidden) load(); }, 60_000) : undefined;
+    return () => { live = false; clearInterval(timer); };
   }, [staff, days]);
 
   if (!staff) return <NotFound />;
   const header = (
     <PageHeader title="Admin" meta="How people find Replayable, how far they get, and whether they come back. Your own team's accounts are left out."
-      actions={<><AdminTabs /><Segmented value={days} onChange={setDays} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }]} /></>} />
+      actions={<><AdminTabs /><Segmented value={days} onChange={setDays} options={[{ value: '1', label: '24 hours' }, { value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }]} /></>} />
   );
   if (!data) return <Page>{header}{error ? <Callout tone="danger" title="Could not load the numbers">{error}</Callout> : <p className="text-sm text-subtle">Loading…</p>}</Page>;
 
   const sum = (k: 'visitors' | 'people' | 'signups') => data.daily.reduce((a, d) => a + d[k], 0);
   const maxWeeks = Math.max(0, ...data.retention.map(r => r.weeks.length));
-  const tick = Math.max(0, Math.floor(data.daily.length / 5) - 1);
+  const total = data.totals || { visitors: sum('visitors'), people: 0, signups: sum('signups') };
+  const period = data.hourly ? '24 hours' : `${data.days} days`;
+  const per = data.hourly ? 'hour' : 'day';
 
   return (
     <Page>
@@ -211,36 +238,20 @@ export function AdminAnalytics() {
       {error && <Callout tone="warning" className="mb-4">{error}</Callout>}
 
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
-        <Section title="Getting here" description={`From the product site to a new account, last ${data.days} days. One visitor is one browser on one day.`}>
+        <Section title="Getting here" description={`From the product site to a new account, last ${period}. One visitor is one browser on one day.`}>
           <Funnel steps={data.acquisition} unit="visitor" />
         </Section>
-        <Section title="Getting value" description={`Organizations that signed up in the last ${data.days} days, and how far each has got since.`}>
+        <Section title="Getting value" description={`Organizations that signed up in the last ${period}, and how far each has got since.`}>
           <Funnel steps={data.activation} unit="organization" />
         </Section>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
-        <Section title="Site visitors per day" description={`${sum('visitors')} in ${data.days} days (UTC), counting one browser once a day · ${sum('signups')} sign-up${sum('signups') === 1 ? '' : 's'}`}>
-          <ResponsiveContainer width="100%" height={180}>
-            <BarChart data={data.daily} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={GRID} strokeOpacity={0.6} />
-              <XAxis dataKey="day" tickFormatter={shortDay} interval={tick} {...axis} />
-              <YAxis allowDecimals={false} {...axis} axisLine={false} />
-              <Tooltip labelFormatter={shortDay} contentStyle={tooltipStyle} cursor={{ fill: GRID, fillOpacity: 0.4 }} />
-              <Bar dataKey="visitors" name="Visitors" fill={tokens.brand[500]} radius={[4, 4, 0, 0]} maxBarSize={14} />
-            </BarChart>
-          </ResponsiveContainer>
+        <Section title={`Site visitors per ${per}`} description={<>{total.visitors} in {period}{data.hourly ? '' : ' (UTC)'}, counting one browser once a day · {total.signups} sign-up{total.signups === 1 ? '' : 's'}{data.hourly && <> · updated {formatClock(data.at)}, again every minute</>}</>}>
+          <PerTime data={data} dataKey="visitors" name="Visitors" />
         </Section>
-        <Section title="People using the app per day" description="Signed-in people who opened the web app or the desktop app (UTC)">
-          <ResponsiveContainer width="100%" height={180}>
-            <BarChart data={data.daily} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={GRID} strokeOpacity={0.6} />
-              <XAxis dataKey="day" tickFormatter={shortDay} interval={tick} {...axis} />
-              <YAxis allowDecimals={false} {...axis} axisLine={false} />
-              <Tooltip labelFormatter={shortDay} contentStyle={tooltipStyle} cursor={{ fill: GRID, fillOpacity: 0.4 }} />
-              <Bar dataKey="people" name="People" fill={tokens.brand[500]} radius={[4, 4, 0, 0]} maxBarSize={14} />
-            </BarChart>
-          </ResponsiveContainer>
+        <Section title={`People using the app per ${per}`} description={data.hourly ? `${total.people} signed-in ${total.people === 1 ? 'person' : 'people'} opened the web app or the desktop app in 24 hours` : 'Signed-in people who opened the web app or the desktop app (UTC)'}>
+          <PerTime data={data} dataKey="people" name="People" />
         </Section>
       </div>
 
@@ -314,7 +325,7 @@ export function AdminAnalytics() {
         <Section title="Screen sizes"><SimpleList rows={data.devices.screens.map(s => ({ ...s, label: SCREEN[s.label] || s.label }))} unit="people" /></Section>
       </div>
 
-      <Section className="mb-4" title="Everything recorded" description={`Each kind of action in the last ${data.days} days, most frequent first`}>
+      <Section className="mb-4" title="Everything recorded" description={`Each kind of action in the last ${period}, most frequent first`}>
         {data.events.length === 0 ? <EmptyState title="Nothing yet" /> : (
           <Table><THead><tr><TH>Action</TH><TH align="right">Times</TH><TH align="right">People or organizations</TH></tr></THead>
             <tbody>{data.events.map(e => <TR key={e.name}><TD>{e.label}</TD><TD align="right" className="tabular-nums">{e.n}</TD><TD align="right" className="tabular-nums">{e.actors}</TD></TR>)}</tbody></Table>

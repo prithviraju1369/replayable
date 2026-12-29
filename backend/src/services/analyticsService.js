@@ -74,14 +74,43 @@ export const ACQUISITION_STEPS = [
   { key: 'signed_up', label: 'Signed up', names: ['signed_up'] },
 ];
 
+// How many minutes the reader's hours are off the hours of UTC: 30 in India, 45 in Nepal, 0 in
+// most places. Worked out here and not by Postgres: Chrome calls India "Asia/Calcutta", an old
+// name the database does not know. A zone nobody knows is UTC.
+export function minutesOffHour(tz, now = new Date()) {
+  try {
+    const there = Number(new Intl.DateTimeFormat('en', { timeZone: String(tz || 'UTC'), minute: 'numeric' }).format(now));
+    return (there - now.getUTCMinutes() + 60) % 60;
+  } catch { return 0; }
+}
+
+// The last 24 hours, one row an hour, hours starting on the hour where the reader is. The
+// first and the last hour are partial, so the rows cover exactly the same time as the rest of
+// the page. Somebody seen in three hours is in three rows: `totals` counts them once.
+async function lastDay(staff, tz) {
+  const P = [staff.users, staff.orgs];
+  const COUNTS = `COUNT(DISTINCT e.visitor_id) FILTER (WHERE e.source = 'site')::int AS visitors,
+                  COUNT(DISTINCT e.user_id) FILTER (WHERE e.source IN ('app', 'desktop'))::int AS people,
+                  COUNT(*) FILTER (WHERE e.name = 'signed_up')::int AS signups`;
+  const [hourly, [totals]] = await Promise.all([
+    rows(`SELECT g.hour AS at, ${COUNTS}
+          FROM generate_series(date_trunc('hour', NOW() - interval '24 hours' + $3::int * interval '1 minute') - $3::int * interval '1 minute', NOW(), interval '1 hour') AS g(hour)
+          LEFT JOIN analytics_events e ON e.occurred_at >= g.hour AND e.occurred_at < g.hour + interval '1 hour'
+                                      AND e.occurred_at > NOW() - interval '24 hours' AND ${NOT_STAFF(1)}
+          GROUP BY g.hour ORDER BY g.hour`, [...P, minutesOffHour(tz)]),
+    rows(`SELECT ${COUNTS} FROM analytics_events e WHERE e.occurred_at > NOW() - interval '24 hours' AND ${NOT_STAFF(1)}`, P),
+  ]);
+  return { hourly: hourly.map(h => ({ ...h, at: new Date(h.at).toISOString() })), totals };
+}
+
 const withSteps = (steps, result) => steps.map((s, i) => ({ key: s.key, label: s.label, ...result[i] }));
 
-export async function report({ days } = {}) {
+export async function report({ days, tz } = {}) {
   const d = clampDays(days);
   const staff = await staffScope();
   const P = [d, staff.users, staff.orgs];           // $1 days, $2 staff users, $3 staff orgs
   const W = `e.occurred_at > NOW() - make_interval(days => $1) AND ${NOT_STAFF(2)}`;
-  const [daily, pagesApp, pagesSite, names, referrers, campaigns, browsers, systems, screens, trouble, acq, actOrgs, cohorts, sourcesOfUse] = await Promise.all([
+  const [daily, pagesApp, pagesSite, names, referrers, campaigns, browsers, systems, screens, trouble, acq, actOrgs, cohorts, sourcesOfUse, day] = await Promise.all([
     rows(`SELECT to_char(g.day, 'YYYY-MM-DD') AS day,
                  COUNT(DISTINCT e.visitor_id) FILTER (WHERE e.source = 'site')::int AS visitors,
                  COUNT(DISTINCT e.user_id) FILTER (WHERE e.source IN ('app', 'desktop'))::int AS people,
@@ -134,6 +163,7 @@ export async function report({ days } = {}) {
                  (EXTRACT(EPOCH FROM (a.week - b.week)) / 604800)::int AS n, COUNT(DISTINCT a.org_id)::int AS active
           FROM born b LEFT JOIN active a ON a.org_id = b.org_id AND a.week >= b.week GROUP BY b.week, a.week ORDER BY b.week, a.week`, [staff.orgs]),
     rows(`SELECT e.source AS label, COUNT(*)::int AS n FROM analytics_events e WHERE ${W} AND e.source <> 'backfill' GROUP BY 1 ORDER BY 2 DESC`, P),
+    d === 1 ? lastDay(staff, tz) : null,
   ]);
 
   const toMs = (list) => list.map(r => ({ actor: r.actor, name: r.name, at: new Date(r.at).getTime() }));
@@ -150,7 +180,7 @@ export async function report({ days } = {}) {
 
   return {
     at: new Date().toISOString(), days: d,
-    daily,
+    daily, ...day,
     acquisition: withSteps(ACQUISITION_STEPS, computeFunnel(toMs(acq), ACQUISITION_STEPS.map(s => s.names))),
     activation: withSteps(ACTIVATION_STEPS, computeFunnel(toMs(actOrgs), ACTIVATION_STEPS.map(s => s.names))),
     retention: [...cohortMap.values()].sort((a, b) => a.week.localeCompare(b.week)).map(r => ({ ...r, weeks: Array.from({ length: r.weeks.length }, (_, i) => r.weeks[i] || 0) })),
