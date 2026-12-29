@@ -36,6 +36,8 @@ import { askFor as askForJiraBugs } from '../services/jiraAutoBugService.js';
 import * as lookService from '../services/lookService.js';
 import { retryDecision, earlierCloudMinutes } from '../lib/runRetry.js';
 import { resolveRunLayers } from '../services/runVariables.js';
+import { withScreenshotLink } from '../lib/screenshotLinks.js';
+import { keyMayCall } from '../middleware/keyScope.js';
 
 const router = Router();
 
@@ -512,12 +514,17 @@ router.get('/runs/batch/:id', async (req, res) => {
 
 // The runs started together across several browsers, with their step results, for the
 // step-by-browser matrix. Before /runs/:id so "matrix" is not read as a run id.
+// Links to pictures go only to a caller that may open the pictures itself: a worker key reads a run's
+// results and no picture (middleware/keyScope.js).
+const withPictures = (req, runId, rows) => (req.auth?.type === 'apikey' && !keyMayCall(req.auth.kind, 'GET', `/screenshots/${runId}/step-001.png`)
+  ? rows : rows.map((r) => withScreenshotLink(r)));
+
 router.get('/runs/matrix/:matrixId', async (req, res) => {
   try {
     const matrix = await runService.getMatrix(req.params.matrixId);
     if (!matrix) return res.status(404).json({ ok: false, error: 'Matrix not found' });
     await markRuns(matrix.runs || []);
-    res.json({ ok: true, ...matrix });
+    res.json({ ok: true, ...matrix, results: withPictures(req, req.params.matrixId, matrix.results || []) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -576,7 +583,7 @@ router.delete('/runs/:id', async (req, res) => {
 router.get('/runs/:id/results', async (req, res) => {
   try {
     const results = await runService.getRunResults(req.params.id);
-    res.json({ ok: true, results });
+    res.json({ ok: true, results: withPictures(req, req.params.id, results) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

@@ -10,7 +10,7 @@ import { startedByFilter } from '../lib/startedBy';
 import { checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
 import { DELETE_RUN_CONFIRM, hadEnded } from '../lib/runWords';
 import { issueWords, fixedIssue } from '../lib/knownFault';
-import { PASS_RATE_RULE, PASS_RATE_LINE, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
+import { PASS_RATE_RULE, passRateLine, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
 import type { Run } from '../types';
 import { DeviceBadge } from '../components/DeviceBadge';
 import { GridBadge } from '../components/GridBadge';
@@ -168,7 +168,7 @@ export function Runs() {
 
   const since = Date.now() - 14 * DAY;
   const recent = runs.filter(r => runTime(r) >= since && (r.status === 'completed' || r.status === 'failed'));
-  const rate = passRate(runs, since);
+  const rate = passRate(runs, since), rateLine = passRateLine(recent, rate);
   const durations = recent.map(runDurationMs).filter((x): x is number => x != null).sort((a, b) => a - b);
   const median = durations.length ? durations[Math.floor(durations.length / 2)] : null;
 
@@ -189,7 +189,7 @@ export function Runs() {
           <div className="text-xs font-medium text-muted inline-flex items-center gap-1">Pass rate, last 14 days <span tabIndex={0} role="img" aria-label={PASS_RATE_RULE} title={PASS_RATE_RULE} data-testid="pass-rate-rule" className="inline-flex text-subtle hover:text-ink cursor-help"><Info className="w-3.5 h-3.5" aria-hidden /></span></div>
           <div className="mt-1 text-3xl font-semibold tracking-tight text-ink tabular-nums">{rate == null ? '–' : `${rate}%`}</div>
           {/* How it is counted, printed (the third look of 2026-12-07, N13: it was only in the tooltip). */}
-          {rate != null && <p className="mt-1 text-xs text-muted" data-testid="pass-rate-line">{PASS_RATE_LINE}</p>}
+          {rateLine && <p className="mt-1 text-xs text-muted" data-testid="pass-rate-line">{rateLine.text}{rateLine.addCheck && <> <Link to="/guide#checks" className="underline hover:text-ink">How to add a check</Link></>}</p>}
           <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
             <div><dt className="text-muted">Runs</dt><dd className="text-ink font-medium tabular-nums">{recent.length}</dd></div>
             <div><dt className="text-muted">Failed</dt><dd className={cx('font-medium tabular-nums', recent.some(r => r.status === 'failed') ? 'text-danger-fg' : 'text-ink')}>{recent.filter(r => r.status === 'failed').length}</dd></div>
@@ -197,7 +197,7 @@ export function Runs() {
           </dl>
         </div>
         <div className="p-4 pb-3">
-          <div className="flex items-center justify-between mb-1 px-1"><span className="text-xs font-medium text-muted">Finished runs per day</span><ChartLegend /></div>
+          <div className="flex items-center justify-between mb-1 px-1"><span className="text-xs font-medium text-muted">Finished runs per day</span><ChartLegend runs={runs} days={14} /></div>
           <PassFailChart runs={runs} days={14} height={110} />
         </div>
       </section>

@@ -37,10 +37,11 @@ export function passedWithoutChecks(r: RateRun | null | undefined): boolean {
   return !!r && r.status === 'completed' && !r.known_fault && (!!r.no_checks || r.check_count === 0);
 }
 
-/** The passed share of the finished runs among `runs`, 0 to 100; null when none finished. */
+/** The passed share of the finished runs among `runs`, 0 to 100; null when none finished, and when some went
+ * through every step but no run had a check: "0%" beside green runs told a new person that everything was broken (2026-12-30). */
 export function passRateOf(runs: RateRun[] | null | undefined): number | null {
   const done = (runs || []).filter(isFinishedRun);
-  if (!done.length) return null;
+  if (!done.length || (done.some(passedWithoutChecks) && !done.some(r => !r.no_checks && r.check_count !== 0))) return null;
   return Math.round((done.filter(countsInRate).length / done.length) * 100);
 }
 
@@ -48,6 +49,15 @@ export function passRateOf(runs: RateRun[] | null | undefined): number | null {
 export const PASS_RATE_RULE = 'How this is counted: of the runs that finished, the share that passed. A run that passed with a known issue counts as passed. A run that checked nothing does not.';
 /** The same, printed under a pass rate (the third look of 2026-12-07, N13: the rule was only in a tooltip). */
 export const PASS_RATE_LINE = 'A run that passed with a known issue counts as passed. A run that checked nothing does not.';
+/** The line under a pass rate (Home, a project's runs): about the very runs that are not counted, when there are some. `runs`: those of its days. */
+export function passRateLine(runs: RateRun[], rate: number | null): { text: string; addCheck: boolean } | null {
+  const done = runs.filter(isFinishedRun), n = done.filter(passedWithoutChecks).length;
+  if (n) {
+    const which = n < done.length ? `${n} of the ${done.length} runs` : n === 1 ? 'the only run' : `all ${n} runs`;
+    return { addCheck: true, text: `Pass rate: ${which} checked nothing, so ${n === 1 ? 'it does' : 'they do'} not count as passed. Add a check to the test and run it again.` };
+  }
+  return rate == null ? null : { addCheck: false, text: `Pass rate: ${PASS_RATE_LINE[0].toLowerCase()}${PASS_RATE_LINE.slice(1)}` };
+}
 /** The small amber words beside "Passed" for a run that checked nothing, as the batch page says them. */
 export const NO_CHECKS = 'no checks';
 export const NO_CHECKS_WHY = 'This run checked nothing: every step could be done, but the test has no check, so it passes even when the page is wrong. Add a check on the test’s page or in the recorder.';

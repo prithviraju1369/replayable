@@ -72,6 +72,7 @@ export function resourcesInPath(pathname) {
       else if (a === 'matrix') push('matrix', b);
       else push('run', a);
       break;
+    case 'screenshots': push('run', a); break;
     case 'environments': push('environment', a); break;
     case 'datasets': push('dataset', a); break;
     case 'dynamic-placeholders': push('placeholder', a); break;

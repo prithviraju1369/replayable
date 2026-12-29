@@ -36,19 +36,19 @@ test('which addresses are on the viewer\'s own computer', () => {
   assert.equal(isDeviceSrc('/api/screenshots/abc/step-001.png'), false);
   assert.equal(isDeviceSrc('https://localhost.example.com/x.png'), false);
   assert.equal(isDeviceSrc(null), false);
-  assert.deepEqual(screenshotRef({ screenshot_path: null, screenshot_storage: 'device', screenshot_url: 'http://localhost:4711/r/step-001.png' }), { src: 'http://localhost:4711/r/step-001.png', storage: 'device' });
+  assert.deepEqual(screenshotRef({ screenshot_storage: 'device', screenshot_url: 'http://localhost:4711/r/step-001.png' }), { src: 'http://localhost:4711/r/step-001.png', storage: 'device' });
 });
 
-test('a picture a computer uploaded is shown from the platform, also when its row carries only the key', () => {
-  const key = '3788002d-15ca-4524-9dc5-e345cfcabaa8/step-001.png';
-  // As rows were written while the address was dropped: only the key.
-  assert.deepEqual(screenshotRef({ screenshot_storage: 'cloud', screenshot_url: null, screenshot_path: key }), { src: `/api/screenshots/${key}`, storage: 'cloud' });
-  // As they are written now: the platform's own address.
-  assert.deepEqual(screenshotRef({ screenshot_storage: 'cloud', screenshot_url: `/api/screenshots/${key}`, screenshot_path: key }), { src: `/api/screenshots/${key}`, storage: 'cloud' });
-  // Nothing else relative is taken as a picture, and nothing at all for a device picture without an address.
-  assert.equal(screenshotRef({ screenshot_storage: 'cloud', screenshot_url: 'javascript:alert(1)', screenshot_path: null }), null);
-  assert.equal(screenshotRef({ screenshot_storage: 'device', screenshot_url: '/api/screenshots/x/y.png', screenshot_path: key }), null);
-  assert.equal(screenshotRef({ screenshot_storage: 'device', screenshot_url: null, screenshot_path: key }), null);
+test('a picture we keep is shown by the link the server gives with the result, and by nothing else', () => {
+  const link = '/api/screenshots/3788002d-15ca-4524-9dc5-e345cfcabaa8/step-001.png?until=1798700400&sig=abc_DEF-123';
+  for (const storage of ['cloud', 'runner', undefined]) assert.deepEqual(screenshotRef({ screenshot_storage: storage, screenshot_url: null, screenshot_link: link }), { src: link, storage: storage ?? 'runner' });
+  // The bare address opens nothing by itself, so it is not used as a picture.
+  assert.equal(screenshotRef({ screenshot_storage: 'cloud', screenshot_url: link.split('?')[0] }), null);
+  assert.equal(screenshotRef({ screenshot_storage: 'runner', screenshot_url: null, screenshot_link: null }), null);
+  assert.equal(screenshotRef({ screenshot_storage: 'cloud', screenshot_url: null, screenshot_link: 'javascript:alert(1)' }), null);
+  // Kept on a computer, no longer kept, never kept: no link of ours is followed.
+  assert.equal(screenshotRef({ screenshot_storage: 'device', screenshot_url: '/api/screenshots/x/y.png', screenshot_link: link }), null);
+  for (const storage of ['expired', 'full']) assert.equal(screenshotRef({ screenshot_storage: storage, screenshot_url: null, screenshot_link: link }), null);
 });
 
 test('where a computer\'s screenshots are kept: online by default, and the switch only where it means something', () => {

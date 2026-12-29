@@ -145,7 +145,10 @@ test('a hosted runner uploads its pictures with the system key: stored, served b
   assert.equal(res.status, 200);
   const { rows: [rr] } = await query('SELECT screenshot_path, screenshot_storage FROM run_results WHERE run_id = $1', [run.id]);
   assert.deepEqual(rr, { screenshot_path: `${run.id}/step-001.png`, screenshot_storage: 'runner' });
-  const got = await fetch(`${BASE}/screenshots/${run.id}/step-001.png`, { redirect: 'follow' });
+  // The bare address opens nothing without a sign-in; the link in the results does.
+  assert.equal((await fetch(`${BASE}/screenshots/${run.id}/step-001.png`)).status, 401);
+  const link = (await call('GET', `/runs/${run.id}/results`)).data.results[0].screenshot_link;
+  const got = await fetch(`${BASE.replace(/\/api$/, '')}${link}`, { redirect: 'follow' });
   assert.equal(got.status, 200); assert.deepEqual(Buffer.from(await got.arrayBuffer()), png);
   const { rows: usage } = await query(`SELECT 1 FROM usage_events WHERE org_id = $1 AND kind = 'evidence_bytes'`, [o.org.id]);
   assert.equal(usage.length, 0);

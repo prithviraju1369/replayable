@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import type { Run } from '../types';
 import { cx, runLabel, shownRunStatus } from './index';
 import { DAY, runTime } from '../lib/workspaceStats';
-import { countsAsPassed } from '../lib/passRate';
+import { countsAsPassed, passedWithoutChecks, NO_CHECKS_WHY } from '../lib/passRate';
 import { formatRelative } from '../lib/utils';
 
 export function RunDot({ status, className, ring }: { status: string | null | undefined; className?: string; ring?: boolean }) {
@@ -49,21 +49,22 @@ export function runDurationMs(r: Run): number | null {
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
-export type DayBucket = { day: string; label: string; passed: number; failed: number };
+export type DayBucket = { day: string; label: string; passed: number; unchecked: number; failed: number };
 export function dayBuckets(runs: Run[], days: number): DayBucket[] {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const first = start.getTime() - (days - 1) * DAY;
   const out: DayBucket[] = Array.from({ length: days }, (_, i) => {
     const d = new Date(first + i * DAY);
-    return { day: d.toISOString(), label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), passed: 0, failed: 0 };
+    return { day: d.toISOString(), label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), passed: 0, unchecked: 0, failed: 0 };
   });
   for (const r of runs) {
     const t = runTime(r);
     if (!t || t < first) continue;
     const i = Math.floor((t - first) / DAY);
     if (i < 0 || i >= days) continue;
-    // Passed as the pass rate counts it (lib/passRate.ts): also with a known issue, not when nothing was checked.
-    if (countsAsPassed(r)) out[i].passed++;
+    // As the pass rate counts them (lib/passRate.ts): passed also with a known issue; a run that checked nothing apart, amber.
+    if (passedWithoutChecks(r)) out[i].unchecked++;
+    else if (countsAsPassed(r)) out[i].passed++;
     else if (r.status === 'failed') out[i].failed++;
   }
   return out;
@@ -73,13 +74,15 @@ function ChartTip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   const passed = payload.find((p: any) => p.dataKey === 'passed')?.value ?? 0;
   const failed = payload.find((p: any) => p.dataKey === 'failed')?.value ?? 0;
-  const total = passed + failed;
+  const unchecked = payload.find((p: any) => p.dataKey === 'unchecked')?.value ?? 0;
+  const total = passed + failed + unchecked;
   return (
     <div className="rounded-lg border border-line bg-card shadow-md px-3 py-2 text-xs min-w-36">
       <div className="font-medium text-ink mb-1">{label}</div>
       <div className="flex items-center justify-between gap-4 text-muted"><span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-success-solid" />Passed</span><span className="tabular-nums text-ink">{passed}</span></div>
       <div className="flex items-center justify-between gap-4 text-muted"><span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-danger-solid" />Failed</span><span className="tabular-nums text-ink">{failed}</span></div>
-      {total > 0 && <div className="mt-1 pt-1 border-t border-line text-subtle">{Math.round((passed / total) * 100)}% passed</div>}
+      {unchecked > 0 && <div className="flex items-center justify-between gap-4 text-muted"><span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-warning-solid" />No checks</span><span className="tabular-nums text-ink">{unchecked}</span></div>}
+      {passed + failed > 0 && <div className="mt-1 pt-1 border-t border-line text-subtle">{Math.round((passed / total) * 100)}% passed</div>}
     </div>
   );
 }
@@ -96,6 +99,7 @@ export function PassFailChart({ runs, days = 14, height = 180, compact = false }
           <YAxis hide={compact} allowDecimals={false} tickLine={false} axisLine={false} width={28} tick={{ fill: 'var(--qa-surface-textSubtle)', fontSize: 11 }} />
           <Tooltip cursor={{ fill: 'var(--qa-surface-raised)' }} content={<ChartTip />} />
           <Bar dataKey="passed" name="Passed" stackId="r" fill="var(--qa-success-solid)" stroke="var(--qa-surface-card)" strokeWidth={1} maxBarSize={22} isAnimationActive={false} />
+          <Bar dataKey="unchecked" name="No checks" stackId="r" fill="var(--qa-warning-solid)" stroke="var(--qa-surface-card)" strokeWidth={1} maxBarSize={22} isAnimationActive={false} />
           <Bar dataKey="failed" name="Failed" stackId="r" fill="var(--qa-danger-solid)" stroke="var(--qa-surface-card)" strokeWidth={1} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
@@ -103,10 +107,13 @@ export function PassFailChart({ runs, days = 14, height = 180, compact = false }
   );
 }
 
-export function ChartLegend({ className }: { className?: string }) {
+/** `runs`, `days`: of the chart beside it; "No checks" is explained only while there is such a run in it. */
+export function ChartLegend({ className, runs, days = 14 }: { className?: string; runs?: Run[]; days?: number }) {
+  const unchecked = useMemo(() => !!runs && dayBuckets(runs, days).some(d => d.unchecked > 0), [runs, days]);
   return (
     <div className={cx('flex items-center gap-3 text-xs text-muted', className)}>
       <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-success-solid" />Passed</span>
+      {unchecked && <span className="flex items-center gap-1.5" title={NO_CHECKS_WHY}><span className="w-2 h-2 rounded-sm bg-warning-solid" />No checks</span>}
       <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-danger-solid" />Failed</span>
     </div>
   );

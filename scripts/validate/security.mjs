@@ -61,9 +61,10 @@ await testCase('S5', 'Evidence uploads are images only and nothing uploaded can 
   t.check('HTML renamed to .png is refused by its content', (await up('x.png', html, 'image/png')).http === 400);
   const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex'); const ok = await up('step-001.png', png, 'image/png');
   t.check('a real PNG is accepted', ok.http === 201, `${ok.http} ${JSON.stringify(ok.data).slice(0, 120)}`);
-  const served = await fetch(`${API}/api/screenshots/${job.run_id}/step-001.png`);
+  t.check('a picture does not open by its bare address', (await fetch(`${API}/api/screenshots/${job.run_id}/step-001.png`)).status === 401);
+  const served = await fetch(`${API}/api/screenshots/${job.run_id}/step-001.png`, { headers: { Authorization: `Bearer ${attacker.token}` } });
   t.check('evidence is served with nosniff and a sandboxing policy', served.headers.get('x-content-type-options') === 'nosniff' && /sandbox/.test(served.headers.get('content-security-policy') || ''), `${served.status} ${served.headers.get('content-security-policy')}`);
-  t.check('nothing but images is served from the evidence path', (await fetch(`${API}/api/screenshots/${job.run_id}/x.html`)).status === 404);
+  t.check('nothing but images is served from the evidence path', (await fetch(`${API}/api/screenshots/${job.run_id}/x.html`, { headers: { Authorization: `Bearer ${attacker.token}` } })).status === 404);
   await api('POST', `/workers/jobs/${job.id}/complete`, { status: 'failed', error: 'security check' }, wkey, { 'X-Job-Id': job.id, 'X-Job-Attempt': String(job.attempts) });
   const payload = dbRow(`select payload::text from jobs where id='${job.id}'`)[0];
   t.check('after the job ends its row no longer holds variables, headers or credentials', !/"variables"|"basicAuth"|"requestHeaders"|"figmaConfig"/.test(payload), payload.slice(0, 200));

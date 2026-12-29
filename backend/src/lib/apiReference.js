@@ -212,16 +212,16 @@ export const OPERATIONS = [
   {
     id: 'getRunResults', tool: 'get_run_results', method: 'GET', path: '/runs/{runId}/results', keys: ['org', 'ci', 'worker'],
     summary: 'The step results of a run',
-    description: `One result per step, in order. \`status\` is one of ${STEP_STATUSES.map((s) => `\`${s}\``).join(', ')}; \`error_message\` says why a step failed. A site that refused the automated browser is reported as a failed step that names the protection, never as a pass.`,
+    description: `One result per step, in order. \`status\` is one of ${STEP_STATUSES.map((s) => `\`${s}\``).join(', ')}; \`error_message\` says why a step failed. A site that refused the automated browser is reported as a failed step that names the protection, never as a pass. \`screenshot_link\` is there when Replayable keeps the step's screenshot: a path on this server that opens the picture without a key and stops working after some hours; reading the results again gives a new one.`,
     params: [{ name: 'runId', in: 'path', required: true, schema: ID, description: 'The run.' }],
-    example: { ok: true, results: [{ id: '0b8c1c44-1c7e-4e0f-9b1e-2f5d6a7c8e90', run_id: '5473ca7d-ada7-4f2f-a656-751e13c6e31b', sequence: 1, status: 'passed', action_type: 'navigate', url: 'https://example.com', error_message: null, selector_used: null, execution_time_ms: 812, screenshot_storage: 'cloud', screenshot_url: 'https://…', created_at: '2026-11-13T03:21:03.000Z' }] },
+    example: { ok: true, results: [{ id: '0b8c1c44-1c7e-4e0f-9b1e-2f5d6a7c8e90', run_id: '5473ca7d-ada7-4f2f-a656-751e13c6e31b', sequence: 1, status: 'passed', action_type: 'navigate', url: 'https://example.com', error_message: null, selector_used: null, execution_time_ms: 812, screenshot_storage: 'runner', screenshot_url: null, screenshot_link: '/api/screenshots/5473ca7d-ada7-4f2f-a656-751e13c6e31b/step-001.png?until=1794571200&sig=…', created_at: '2026-11-13T03:21:03.000Z' }] },
     compact: (d, ctx, args) => {
       const rows = d.results || [];
       const count = (s) => rows.filter((r) => r.status === s).length;
       return {
         verdict: rows.length === 0 ? 'no results yet' : count('failed') ? 'failed' : count('warned') ? 'passed with warnings' : 'passed',
         steps: { total: rows.length, passed: count('passed'), failed: count('failed'), warned: count('warned'), skipped: count('skipped') },
-        results: rows.map((r) => ({ step: r.sequence, type: r.action_type, status: r.status, error: r.error_message ?? undefined, target: r.selector_used ?? undefined, url: r.url ?? undefined, ms: r.execution_time_ms ?? undefined, screenshot: r.screenshot_url ?? undefined })),
+        results: rows.map((r) => ({ step: r.sequence, type: r.action_type, status: r.status, error: r.error_message ?? undefined, target: r.selector_used ?? undefined, url: r.url ?? undefined, ms: r.execution_time_ms ?? undefined, screenshot: /^https?:/i.test(r.screenshot_url || '') ? r.screenshot_url : undefined })),
         url: link(ctx, `/runs/${args.runId}/results`),
       };
     },

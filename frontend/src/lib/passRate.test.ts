@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countsAsPassed, countsInRate, passedWithoutChecks, isFinishedRun, passRateOf, PASS_RATE_RULE, PASS_RATE_LINE } from './passRate.ts';
+import { countsAsPassed, countsInRate, passedWithoutChecks, isFinishedRun, passRateOf, PASS_RATE_RULE, PASS_RATE_LINE, passRateLine } from './passRate.ts';
 
 const passed = { status: 'completed' }, failed = { status: 'failed' };
 const known = { status: 'completed', known_fault: { at: [11], why: 'BUG-77 Rucksack is not sold yet' } };
@@ -39,4 +39,18 @@ test('a recorded run without a check (check_count 0) is no pass in the rate, and
   assert.deepEqual([empty, checked, passed, known, nothing, failed].map(countsInRate), [false, true, true, true, false, false]);
   assert.equal(passRateOf([empty, empty, empty, checked]), 25);
   assert.ok(PASS_RATE_RULE.endsWith(PASS_RATE_LINE));
+});
+
+// A first-time visitor of 2026-12-30: two green runs, one failed, "Pass rate 0%".
+test('no run had a check: no rate, and the line says which runs and what to do', () => {
+  const empty = { status: 'completed', check_count: 0 }, emptyFailed = { status: 'failed', check_count: 0 }, checked = { status: 'completed', check_count: 2 };
+  assert.equal(passRateOf([empty, empty, emptyFailed]), null);
+  assert.equal(passRateOf([empty, failed]), 0);
+  assert.equal(passRateOf([emptyFailed, emptyFailed]), 0, 'everything failed: that is said');
+  assert.equal(passRateOf([empty, empty, checked, failed]), 25);
+  assert.deepEqual(passRateLine([empty, empty, emptyFailed], null), { addCheck: true, text: 'Pass rate: 2 of the 3 runs checked nothing, so they do not count as passed. Add a check to the test and run it again.' });
+  assert.match(passRateLine([empty], null)!.text, /: the only run checked nothing, so it does not count/);
+  assert.match(passRateLine([empty, empty], null)!.text, /: all 2 runs/);
+  assert.deepEqual(passRateLine([checked], 100), { addCheck: false, text: 'Pass rate: a run that passed with a known issue counts as passed. A run that checked nothing does not.' });
+  assert.equal(passRateLine([], null), null);
 });

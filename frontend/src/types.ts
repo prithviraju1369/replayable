@@ -366,6 +366,8 @@ export interface RunResult {
   screenshot_path: string | null;
   screenshot_storage?: 'runner' | 'cloud' | 'device' | string;
   screenshot_url?: string | null;
+  /** Opens the picture we keep of this step, for a while (backend lib/screenshotLinks.js). */
+  screenshot_link?: string | null;
   error_message: string | null;
   selector_used: string | null;
   /** Which locator of the chain matched and what happened to the others (runs after migration 029). */

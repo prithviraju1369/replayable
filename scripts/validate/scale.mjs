@@ -17,6 +17,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import pg from 'pg';
+import { signedScreenshot } from '../../backend/src/lib/screenshotLinks.js';   // signs with the backend's AUTH_JWT_SECRET (its env file is loaded)
 
 const API = process.env.SCALE_API || 'http://localhost:5106';
 const KEY = process.env.RUNNER_KEY;
@@ -207,7 +208,7 @@ try {
   check(`every step of every run has a picture reference like a shared-disk runner writes (${withPic.length} of ${pics.length}; storage "runner")`, withPic.length === pics.length && pics.every(p => p.screenshot_storage === 'runner' && !p.screenshot_url && new RegExp(`^${p.run_id}/step-\\d{3}\\.png$`).test(p.screenshot_path)), JSON.stringify(pics.find(p => !p.screenshot_path || p.screenshot_storage !== 'runner')));
   let okPics = 0, bytes = 0; const failures = [];
   for (const p of withPic) {
-    const r = await fetch(`${API}/api/screenshots/${p.screenshot_path}`);
+    const r = await fetch(`${API}${signedScreenshot(p.screenshot_path)}`);
     const buf = Buffer.from(await r.arrayBuffer());
     if (r.status === 200 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf.length > 2000) { okPics += 1; bytes += buf.length; } else failures.push(`${p.screenshot_path} → ${r.status} ${buf.length}b`);
   }

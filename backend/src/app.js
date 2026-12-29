@@ -51,6 +51,7 @@ import { serverEvents } from './middleware/serverEvents.js';
 import { agentRunScope } from './middleware/agentRunScope.js';
 import { requestLogger, logger } from './lib/log.js';
 import { resolveUrl as resolveScreenshotUrl, isS3Configured } from './services/storageService.js';
+import { screenshotLinkOpens } from './lib/screenshotLinks.js';
 
 export const app = express();
 
@@ -136,24 +137,28 @@ app.get('/health', (req, res) => {
 });
 
 const screenshotsDir = process.env.SCREENSHOTS_DIR || '/tmp/qa-screenshots';
-// Cloud evidence: redirect to a signed S3 URL when configured, else serve the disk copy.
-app.get('/api/screenshots/:runId/:filename', async (req, res, next) => {
-  if (!isS3Configured()) return next();
-  // The hosted pool shares this disk and writes its screenshots there (storage "runner");
-  // only uploaded evidence is in S3. Looking in S3 alone answered 404 for every hosted run.
-  if (/^[0-9a-f-]{36}$/i.test(req.params.runId) && /^[A-Za-z0-9._-]{1,120}\.(png|jpe?g)$/i.test(req.params.filename)
-      && fs.existsSync(path.join(screenshotsDir, req.params.runId, req.params.filename))) return next();
-  try { res.redirect(302, await resolveScreenshotUrl(`${req.params.runId}/${req.params.filename}`)); }
-  catch (err) { res.status(404).json({ ok: false, error: err.message }); }
-});
-// Evidence is images only, served so that nothing in it can run as a page on this origin
-// (an uploaded .html or .svg used to be served as a document next to the dashboard).
-app.use('/api/screenshots', (req, res, next) => {
-  if (!/\.(png|jpe?g)$/i.test(req.path)) return res.status(404).json({ ok: false, error: 'Not found' });
+const diskPictures = express.static(screenshotsDir, { dotfiles: 'deny', index: false, redirect: false });
+// One picture of a run. Evidence is images only, served so that nothing in it can run as a page on this
+// origin (an uploaded .html or .svg used to be served as a document next to the dashboard).
+async function sendPicture(req, res, next) {
+  const { runId, filename } = req.params;
+  if (!/^[0-9a-f-]{36}$/i.test(runId) || !/^[A-Za-z0-9._-]{1,120}\.(png|jpe?g)$/i.test(filename)) return res.status(404).json({ ok: false, error: 'Not found' });
+  // The hosted pool shares this disk and writes its screenshots there (storage "runner"); only
+  // uploaded evidence is in S3. Looking in S3 alone answered 404 for every hosted run.
+  if (isS3Configured() && !fs.existsSync(path.join(screenshotsDir, runId, filename))) {
+    try { return res.redirect(302, await resolveScreenshotUrl(`${runId}/${filename}`)); }
+    catch (err) { return res.status(404).json({ ok: false, error: err.message }); }
+  }
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('Content-Disposition', 'inline');
-  next();
-}, express.static(screenshotsDir, { dotfiles: 'deny', index: false, redirect: false }));
+  res.setHeader('Cache-Control', 'private, max-age=0');
+  req.url = `/${runId}/${filename}`;
+  return diskPictures(req, res, () => res.status(404).json({ ok: false, error: 'Not found' }));
+}
+// An <img> sends no sign-in: a link the server signed opens its one picture until it ends
+// (lib/screenshotLinks.js). Any other request goes on to the sign-in and the workspace check below.
+app.get('/api/screenshots/:runId/:filename', (req, res, next) =>
+  (screenshotLinkOpens(req.params.runId, req.params.filename, req.query) ? sendPicture(req, res, next) : next()));
 
 // TODO(AWS cutover): once this sits behind a reverse proxy/load balancer, req.ip will
 // reflect the proxy's address for every request unless `app.set('trust proxy', ...)` is
@@ -234,6 +239,7 @@ app.use('/api/staff', staffRoutes);                // the admin page: STAFF_EMAI
 // itself with the caller's key, and judged there in full (routes/mcp.js).
 app.use('/api/mcp', createMcpRouter());
 app.use('/api', orgScope);                       // every id below must belong to req.orgId
+app.get('/api/screenshots/:runId/:filename', sendPicture);   // signed in, or a key of the run's workspace
 
 app.use('/api/projects', projectRoutes);
 app.use('/api/sessions', splitMergeRoutes);

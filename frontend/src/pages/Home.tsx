@@ -6,7 +6,7 @@ import { Sparkles, ArrowRight, ChevronRight, CheckCircle2, FolderPlus, Circle, F
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspaceStats, passRate, failingTests, uncheckedTests, testsThatRan, runTime, DAY, runOrder, stoppedTests } from '../lib/workspaceStats';
-import { PASS_RATE_RULE, PASS_RATE_LINE, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
+import { PASS_RATE_RULE, passRateLine, NO_CHECKS, NO_CHECKS_WHY, passedWithoutChecks } from '../lib/passRate';
 import { NO_CHECKS_MEANS } from '../lib/runWords';
 import { fixedIssue } from '../lib/knownFault';
 import type { Run } from '../types';
@@ -160,6 +160,7 @@ export function Home() {
 
   const delta = rate != null && prevRate != null ? rate - prevRate : null;
   const pending = loading && allRuns.length === 0;
+  const rateLine = passRateLine(week, rate);
 
   return (
     <Page className="space-y-6">
@@ -189,14 +190,14 @@ export function Home() {
       <section aria-label="Key numbers" className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-line bg-card shadow-sm divide-line [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0 [&>*:nth-child(even)]:border-l lg:[&>*:not(:first-child)]:border-l">
         <Kpi label="Tests" value={pending ? '–' : testCount} sub={`in ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`} />
         <Kpi label="Runs, last 7 days" value={pending ? '–' : week.length} sub={prevWeek.length || week.length ? `${prevWeek.length} the week before` : 'None yet'} />
-        <Kpi label="Pass rate, 7 days" rule={PASS_RATE_RULE} value={rate == null ? '–' : `${rate}%`} sub={delta == null ? 'Of finished runs' : delta === 0 ? 'Same as the week before' : `${delta > 0 ? '+' : ''}${delta} points on the week before`} />
+        <Kpi label="Pass rate, 7 days" rule={PASS_RATE_RULE} value={rate == null ? '–' : `${rate}%`} sub={rate == null && rateLine ? 'No run had a check yet' : delta == null ? 'Of finished runs' : delta === 0 ? 'Same as the week before' : `${delta > 0 ? '+' : ''}${delta} points on the week before`} />
         <Kpi label="Last run failed" value={pending ? '–' : failing.length} tone={failing.length ? 'danger' : undefined} sub={failing.length ? (failing.length === 1 ? 'Test that needs attention' : 'Tests that need attention') : 'No test’s last run failed'} />
       </section>
       {/* How the pass rate is counted, printed (a tooltip is not seen on a phone or by keyboard). */}
-      {rate != null && <p className="!mt-2 px-1 text-xs text-muted" data-testid="pass-rate-line">Pass rate: {PASS_RATE_LINE[0].toLowerCase()}{PASS_RATE_LINE.slice(1)}</p>}
+      {rateLine && <p className="!mt-2 px-1 text-xs text-muted" data-testid="pass-rate-line">{rateLine.text}{rateLine.addCheck && <> <Link to="/guide#checks" className="underline hover:text-ink">How to add a check</Link></>}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Panel className="lg:col-span-2" title="Runs per day" meta="Finished runs in the last 14 days, all projects" action={<ChartLegend />} bodyClass="px-3 pb-4">
+        <Panel className="lg:col-span-2" title="Runs per day" meta="Finished runs in the last 14 days, all projects" action={<ChartLegend runs={allRuns} days={14} />} bodyClass="px-3 pb-4">
           <div className="relative">
             <PassFailChart runs={allRuns} days={14} height={220} />
             {!pending && allRuns.filter(r => runTime(r) >= now - 14 * DAY).length === 0 && (

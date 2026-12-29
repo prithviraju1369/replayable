@@ -15,28 +15,19 @@ export const STORAGE_FULL_MESSAGE = 'Not kept: the screenshot storage was full w
 export const SCREENSHOT_EXPIRED_MESSAGE = 'No longer kept. Screenshots are kept for a limited time.';
 
 // Only web and inline-image addresses are used as a picture or a link (never javascript:),
-// and the platform's own address for a picture a worker uploaded.
+// and the platform's own address for a picture it keeps. That address opens nothing by itself: the
+// server gives a link with each result that does, for some hours (`screenshot_link`).
 const SAFE_SRC = /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif);)/i;
-const OWN_SRC = /^\/api\/screenshots\/[0-9a-f-]{36}\/[A-Za-z0-9._-]{1,120}\.(png|jpe?g)$/i;
+const OWN_SRC = /^\/api\/screenshots\/[0-9a-f-]{36}\/[A-Za-z0-9._-]{1,120}\.(png|jpe?g)\?until=\d+&sig=[A-Za-z0-9_-]+$/i;
 
-export function screenshotRef(result: Pick<RunResult, 'screenshot_path' | 'screenshot_storage' | 'screenshot_url'>): ScreenshotRef {
+export function screenshotRef(result: Pick<RunResult, 'screenshot_storage' | 'screenshot_url' | 'screenshot_link'>): ScreenshotRef {
   if (screenshotExpired(result) || screenshotNotKept(result)) return null;
   const storage = (result.screenshot_storage || 'runner') as 'runner' | 'cloud' | 'device';
-  if (storage === 'device' || storage === 'cloud') {
-    const url = result.screenshot_url;
-    if (url && (SAFE_SRC.test(url) || (storage === 'cloud' && OWN_SRC.test(url)))) return { src: url, storage };
-    // An uploaded picture is served by the platform under its key (`<run>/<file>`), which
-    // is also the path the worker reported: rows written while the address was not kept
-    // have only that.
-    if (storage !== 'cloud') return null;
-  }
-  const path = result.screenshot_path;
-  if (!path) return null;
-  if (path.startsWith('/')) {
-    const match = path.match(/([a-f0-9-]+\/step-\d+\.png)$/);
-    return match ? { src: `/api/screenshots/${match[1]}`, storage } : null;
-  }
-  return { src: `/api/screenshots/${path}`, storage };
+  const link = result.screenshot_link;
+  if (storage !== 'device' && link && OWN_SRC.test(link)) return { src: link, storage };
+  if (storage === 'runner') return null;
+  const url = result.screenshot_url;
+  return url && SAFE_SRC.test(url) ? { src: url, storage } : null;
 }
 
 // ---- A picture kept on the computer that ran the test ("device") ----
