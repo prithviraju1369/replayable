@@ -37,13 +37,15 @@ export function formatRelative(dateStr: string | null | undefined, now: Date = n
   return future ? `in ${phrase}` : `${phrase} ago`;
 }
 
-// "320 ms", "4.9 s", "2 min 5 s".
+// "320 ms", "4.9 s", "2 min 5 s", "1 h 12 min".
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return '—';
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
-  const m = Math.floor(ms / 60_000), s = Math.round((ms % 60_000) / 1000);
-  return s ? `${m} min ${s} s` : `${m} min`;
+  if (ms < 59_500) return `${(ms / 1000).toFixed(ms < 9_950 ? 1 : 0)} s`;
+  // Rounded to whole seconds first, so 119.6 s is "2 min" and never "1 min 60 s".
+  const total = Math.round(ms / 1000), m = Math.floor(total / 60), s = total % 60;
+  if (m < 60) return s ? `${m} min ${s} s` : `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 
 export function formatPercent(value: number | string): string {

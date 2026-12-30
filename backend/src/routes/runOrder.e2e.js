@@ -139,4 +139,12 @@ test('a batch: the helper runs once for both tests that use it; it fails, both a
   assert.ok(row, JSON.stringify(Object.keys(listed)));
   assert.equal(row.skipped_count, 2);
   assert.match(row.verdict_line, /2 skipped because the tests they start from did not pass/);
+  // How long it took: the two that ran, side by side (0–30 s and 10–45 s); the skipped ones never started.
+  const at = (title, from, to) => query(`UPDATE runs SET started_at = b.created_at + $2 * interval '1 second', completed_at = b.created_at + $3 * interval '1 second' FROM run_batches b WHERE b.id = runs.batch_id AND runs.id = $1`, [runs.find(r => r.title === title).id, from, to]);
+  await at('Log in', 0, 30); await at('Browses', 10, 45);
+  const tookOf = async () => [(await api(`/runs/batch/${batchId}`, { token: A.token })).data.batch.took_ms, (await api('/runs/batch', { token: A.token })).data.batches.find(x => x.id === batchId).took_ms];
+  assert.deepEqual(await tookOf(), [45000, 45000]);
+  await query("UPDATE run_batches SET status = 'running' WHERE id = $1", [batchId]);
+  assert.deepEqual(await tookOf(), [null, null], 'no time is said while it runs');
+  await query("UPDATE run_batches SET status = 'failed' WHERE id = $1", [batchId]);
 });

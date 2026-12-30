@@ -344,6 +344,8 @@ export interface RunBatchSummary {
   triggered_by: string | null;
   created_at: string;
   completed_at: string | null;
+  /** How long it took: from the first run that started to the last that ended. Null while it runs and when nothing ran. */
+  took_ms?: number | null;
   project_ids: string[] | null;
   project_names?: string[] | null;
   /** In the list of batches (added 2026-12-07): how its tests went, counted as the batch's own page counts them. */

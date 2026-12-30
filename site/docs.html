@@ -545,7 +545,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       <article class="op" id="list_batches">
         <h3>List batches</h3>
         <p class="op-line"><span class="method method-get">GET</span> <code>/runs/batch</code> <span class="op-tool">MCP tool <code>list_batches</code></span></p>
-        <p>The batches of the workspace, newest first, a page at a time. <code>next</code> is the value to send as <code>before</code> for the page of older batches, and <code>null</code> when there are none.</p>
+        <p>The batches of the workspace, newest first, a page at a time. <code>next</code> is the value to send as <code>before</code> for the page of older batches, and <code>null</code> when there are none. <code>took_ms</code> is how long a finished batch took, in milliseconds, from the first run that started to the last that ended.</p>
         <p class="op-keys">Keys that may call it: organization, CI.</p>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
@@ -567,7 +567,8 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       &quot;status&quot;: &quot;running&quot;,
       &quot;triggered_by&quot;: &quot;cli&quot;,
       &quot;created_at&quot;: &quot;2026-11-13T03:24:43.767Z&quot;,
-      &quot;completed_at&quot;: null
+      &quot;completed_at&quot;: null,
+      &quot;took_ms&quot;: null
     }
   ],
   &quot;next&quot;: null
@@ -621,7 +622,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       <article class="op" id="get_batch">
         <h3>A batch and its runs</h3>
         <p class="op-line"><span class="method method-get">GET</span> <code>/runs/batch/{batchId}</code> <span class="op-tool">MCP tool <code>get_batch</code></span></p>
-        <p>The batch with one entry per run. The batch status is <code>running</code> until every run finished. A run whose AI summary has been written carries <code>ai_status</code> <code>ready</code>, <code>ai_headline</code> (the summary in one sentence) and <code>ai_category</code> (why it failed).</p>
+        <p>The batch with one entry per run. The batch status is <code>running</code> until every run finished. <code>took_ms</code> is how long a finished batch took, in milliseconds, from the first run that started to the last that ended. A run whose AI summary has been written carries <code>ai_status</code> <code>ready</code>, <code>ai_headline</code> (the summary in one sentence) and <code>ai_category</code> (why it failed).</p>
         <p class="op-keys">Keys that may call it: organization, CI.</p>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
@@ -640,6 +641,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
     &quot;status&quot;: &quot;running&quot;,
     &quot;created_at&quot;: &quot;2026-11-13T03:24:43.767Z&quot;,
     &quot;completed_at&quot;: null,
+    &quot;took_ms&quot;: null,
     &quot;device_profile&quot;: &quot;desktop&quot;
   },
   &quot;runs&quot;: [

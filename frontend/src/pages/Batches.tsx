@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { listRunBatches } from '../lib/api';
 import type { RunBatchSummary } from '../lib/api';
-import { DateTime } from '../ui/format';
+import { DateTime, Duration } from '../ui/format';
 import { jiraScopeLabel } from '../lib/jira';
 import { engineNames } from '../lib/browserNames';
 import { Button, StatusBadge, Page, PageHeader, Select, usePageTitle, Table, THead, TH, TR, TD, ListToolbar, Pager, usePaging } from '../ui';
@@ -108,6 +108,7 @@ export function Batches() {
                 <TH>Projects</TH>
                 <TH>Status</TH>
                 <TH>Started</TH>
+                <TH>Time taken</TH>
                 <TH></TH>
               </tr>
             </THead>
@@ -128,6 +129,7 @@ export function Batches() {
                       : <><StatusBadge status={b.status === 'completed' && (b.known_issue_count ?? 0) > 0 ? 'warned' : b.status} label={b.status === 'completed' && (b.known_issue_count ?? 0) > 0 ? 'Passed with a known issue' : undefined} />{b.verdict_line && <span className="block text-xs text-muted mt-1 whitespace-normal" data-testid="batch-row-verdict">{b.verdict_line}</span>}</>}
                   </TD>
                   <TD className="text-muted whitespace-nowrap"><DateTime value={b.created_at} /></TD>
+                  <TD className="text-muted whitespace-nowrap">{b.took_ms != null && <span data-testid="batch-row-took"><Duration ms={b.took_ms} className="tabular-nums" /></span>}</TD>
                   <TD align="right"><Link to={`/batches/${b.id}`} className="text-brand-600 hover:underline whitespace-nowrap" aria-label={`View batch ${matchLabel(b)}`}>View →</Link></TD>
                 </TR>
               ))}

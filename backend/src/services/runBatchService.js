@@ -469,6 +469,8 @@ export async function getRunBatch(id) {
     [id]
   );
   runService.withScreen(runs);
+  // How long it took, by the rule of the list (addBatchTimes).
+  await addBatchTimes([batch]);
 
   // What the batch's page says of each run without opening it (the usability review of 2026-12-06, B10):
   // how many of its steps were checks and how those did (lib/runCounts.js), and the step it failed at,
@@ -559,6 +561,7 @@ export async function listRunBatchesPage(orgId, { limit = undefined, before = un
   const last = page[page.length - 1];
   const next = rows.length > size && last ? encodeBatchCursor(last.cursor_at, last.id) : null;
   await addBatchCounts(page);
+  await addBatchTimes(page);
   return { batches: page.map(({ cursor_at, ...b }) => b), next };
 }
 
@@ -590,6 +593,19 @@ export async function addBatchCounts(batches) {
     Object.assign(b, { run_count: c.run_count, passed_count: c.passed_count, failed_count: c.failed_count, skipped_count: c.skipped_count, unchecked_count: c.unchecked_count, known_issue_count: c.known_issue_count });
     b.verdict_line = b.status === 'running' || !c.run_count ? null : batchVerdict({ total: c.run_count, passed: c.passed_count, failed: c.failed_count, unchecked: c.unchecked_count, knownIssue: c.known_issue_count, skipped: c.skipped_count }).line;
   }
+  return batches;
+}
+
+// How long each batch took (`took_ms`): from the first of its runs that started to the last that ended, so
+// runs side by side are not added up and the wait for a free browser before the first is left out. Null
+// while it runs, and for a batch in which nothing ran. The dashboard's lib/runTime.ts has the same rule.
+export async function addBatchTimes(batches) {
+  const ended = batches.filter(b => b.status !== 'running').map(b => b.id);
+  const { rows } = ended.length ? await query(
+    `SELECT batch_id, GREATEST(0, ROUND(EXTRACT(EPOCH FROM MAX(completed_at) - MIN(started_at)) * 1000))::float8 AS took_ms
+       FROM runs WHERE batch_id = ANY($1::uuid[]) AND started_at IS NOT NULL AND completed_at IS NOT NULL GROUP BY batch_id`, [ended]) : { rows: [] };
+  const of = new Map(rows.map(r => [r.batch_id, r.took_ms]));
+  for (const b of batches) b.took_ms = of.get(b.id) ?? null;
   return batches;
 }
 

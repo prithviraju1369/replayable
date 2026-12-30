@@ -13,6 +13,7 @@ import { checksLine, countsOfRun, COUNT_RULE } from '../lib/runCounts';
 import { NOTHING_RAN, NO_CHECKS_MEANS, ranButCheckedNothing, ranWithoutChecksLine, testsPassedLine } from '../lib/runWords';
 import { issueWords } from '../lib/knownFault';
 import { formatDuration } from '../lib/utils';
+import { runTookMs, runsTookMs } from '../lib/runTime';
 import { gridLabel } from '../components/GridBadge';
 import { batchScreen, runScreen, EACH_AS_RECORDED } from '../lib/screenWords';
 import { DEVICE_LABEL, engineName } from '../lib/browserNames';
@@ -113,6 +114,7 @@ export function BatchReport() {
     <>
                 {verdict && <StatusBadge status={shownRunStatus(r)} label={runLabel(r)} title={runWhy(r)} />}
                 {(r.status === 'completed' || r.status === 'failed') && countsOfRun(r) && <span className="text-xs text-muted" title={COUNT_RULE}>{verdict ? ' ' : ''}{stepsOf(r)} {stepsOf(r) === 1 ? 'step' : 'steps'} · <span className={ranButCheckedNothing(r) ? 'text-warning-fg font-medium' : undefined}>{checksLine(countsOfRun(r)!)}</span></span>}
+                {(r.status === 'completed' || r.status === 'failed') && runTookMs(r) != null && <span className="text-xs text-muted tabular-nums" data-testid="batch-run-took">{countsOfRun(r) ? ' · ' : ' '}Took {formatDuration(runTookMs(r))}</span>}
                 {/* The sentence the run's own page leads with: the step it failed at and what happened there. */}
                 {r.status === 'failed' && r.failure_line ? (
                   <div className="text-xs text-danger-fg max-w-md break-words" data-testid="batch-failing-sentence">
@@ -155,9 +157,6 @@ export function BatchReport() {
   const passedCount = runs.filter(r => r.status === 'completed' && !ranButCheckedNothing(r) && !r.known_fault).length;
   const finishedCount = runs.filter(r => r.status === 'completed' || r.status === 'failed' || r.status === 'skipped').length;
   const nothingRan = batch.status !== 'running' && runs.length === 0;
-  // From the first run that started to the last that ended.
-  const starts = runs.map(r => (r.started_at ? Date.parse(r.started_at) : NaN)).filter(Number.isFinite), ends = runs.map(r => (r.completed_at ? Date.parse(r.completed_at) : NaN)).filter(Number.isFinite);
-  const took = batch.status !== 'running' && starts.length && ends.length ? Math.max(0, Math.max(...ends) - Math.min(...starts)) : 0;
   const anyStory = runs.some(r => r.stories && r.stories.length > 0);
   const statusColor = nothingRan ? 'text-warning-fg' : batch.status === 'completed' ? (emptyCount || faultCount ? 'text-warning-fg' : 'text-success-fg') : batch.status === 'failed' ? 'text-danger-fg' : 'text-warning-fg';
 
@@ -175,16 +174,17 @@ export function BatchReport() {
       <p className={`text-sm font-medium mb-1 ${statusColor}`} data-testid="batch-headline">
         {batch.status === 'running' ? `Running: ${finishedCount} of ${runs.length} ${runs.length === 1 ? 'test has' : 'tests have'} finished`
           : nothingRan ? NOTHING_RAN
-          : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length), took ? formatDuration(took) : ''].filter(Boolean).join(' · ')}
+          : [emptyCount ? ranWithoutChecksLine(passedCount + emptyCount, runs.length, emptyCount) : inBrowsers > 1 ? `${passedCount} of ${runs.length} runs passed (${tests.length} ${tests.length === 1 ? 'test' : 'tests'}, each in ${inBrowsers} browsers)` : testsPassedLine(passedCount, runs.length)].filter(Boolean).join(' · ')}
       </p>
       {batch.status !== 'running' && emptyCount > 0 && (
         <p className="text-sm text-warning-fg mb-1" data-testid="batch-no-checks">{NO_CHECKS_MEANS} <Link to="/guide#checks" className="underline hover:text-ink">How to add a check</Link></p>
       )}
-      <p className="text-xs text-muted mb-6" data-testid="batch-breakdown">
+      <p className={`text-xs text-muted ${batch.took_ms != null ? 'mb-1' : 'mb-6'}`} data-testid="batch-breakdown">
         {nothingRan ? 'No test was run, so nothing passed and nothing failed.'
           : [failedCount ? `${failedCount} failed` : '', faultCount ? `${faultCount} passed with a known issue` : '', skipped.length ? `${skipped.length} left out (see below)` : ''].filter(Boolean).join(' · ')
             || (batch.status === 'running' ? 'This page follows the batch as it goes.' : emptyCount ? '' : 'Every test passed.')}
       </p>
+      {batch.took_ms != null && <p className="text-sm text-muted mb-6" data-testid="batch-took" title="From the start of the first test to the end of the last one. Tests that ran at the same time are not added up.">Time taken: <span className="text-ink tabular-nums">{formatDuration(batch.took_ms)}</span></p>}
       {/* A batch that started no run says why (run_batches.failure_reason): no test failed, none could run. */}
       {runs.length === 0 && batch.failure_reason && <div className="mb-6" data-testid="batch-did-not-run"><Callout tone="warning" title="Why nothing ran"><p>{batch.failure_reason}</p></Callout></div>}
       {batch.jira_bugs && (
@@ -350,6 +350,7 @@ function PlanGroups({ runs, starting, onRerun, outcome, alone }: { runs: RunBatc
                 <span className="text-sm font-semibold text-ink">{ref?.copy || ref?.name || 'Group'}</span>
                 {ref?.engine && <Badge tone="neutral" title="The plan runs in several browsers: this group ran once in each, in a browser window of its own.">{engineName(ref.engine)}</Badge>}
                 {ref?.copy && <Badge tone="info" title={`The group “${ref.name}” with a row of its dataset`}>{row ? `Data row: ${row}` : 'With data'}</Badge>}
+                {!busy && runsTookMs(ordered) != null && <span className="text-xs text-muted tabular-nums" data-testid="batch-group-took">Took {formatDuration(runsTookMs(ordered))}</span>}
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={busy || starting} title={busy ? 'It is still running' : 'Runs this group alone again, as a new batch. This one keeps its results.'} onClick={() => onRerun(key)}>
                   <RotateCw className="w-3.5 h-3.5" aria-hidden /> Run this group again
                 </Button>

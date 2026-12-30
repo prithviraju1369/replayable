@@ -95,7 +95,7 @@ export function RunHeader({
         {browser && <li data-testid="run-browser"><span className="text-subtle">Browser:</span> <span className="text-ink">{browser}</span></li>}
         {(device || grid || screen) && <li className="inline-flex items-center gap-1.5 min-w-0" data-testid="run-screen"><span className="text-subtle">Device or screen size:</span>{/* One phrase with the numbers in it (lib/screenWords.ts): "1280 × 900 (as recorded)", "Desktop (1920 × 1080)". */}{screen ? <span className="text-ink">{screen}</span> : device && <DeviceBadge id={device} className="border-0! bg-transparent! px-0! text-sm! text-ink!" />}{grid && <GridBadge grid={grid} />}</li>}
         {/* While it runs, the first item says so ("Running in the cloud…"): no second "Running…" beside it. */}
-        {tookMs != null && <li className="inline-flex items-center gap-1.5 text-ink"><Clock className="w-3.5 h-3.5 text-subtle" aria-hidden /><Duration ms={tookMs} /></li>}
+        {tookMs != null && <li className="inline-flex items-center gap-1.5" data-testid="run-took"><Clock className="w-3.5 h-3.5 text-subtle" aria-hidden /><span className="text-subtle">Time taken:</span> <Duration ms={tookMs} className="text-ink tabular-nums" /></li>}
         {startedAt && <li className="text-ink"><DateTime value={startedAt} /></li>}
         {triggeredBy && <li data-testid="run-started-by"><span className="text-subtle">Started by:</span> <span className="text-ink">{triggeredBy}</span></li>}
         {matrixId ? <li><Link to={`/runs/matrix/${matrixId}`} className="text-brand-600 hover:underline no-print">Part of a comparison of several runs</Link></li>

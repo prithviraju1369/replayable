@@ -271,13 +271,13 @@ export const OPERATIONS = [
   {
     id: 'listBatches', tool: 'list_batches', method: 'GET', path: '/runs/batch', keys: ['org', 'ci'],
     summary: 'List batches',
-    description: 'The batches of the workspace, newest first, a page at a time. `next` is the value to send as `before` for the page of older batches, and `null` when there are none.',
+    description: 'The batches of the workspace, newest first, a page at a time. `next` is the value to send as `before` for the page of older batches, and `null` when there are none. `took_ms` is how long a finished batch took, in milliseconds, from the first run that started to the last that ended.',
     params: [
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, description: 'How many batches to return.' },
       { name: 'before', in: 'query', schema: { type: 'string' }, description: 'The `next` of an earlier answer: the list continues with the batches older than that page.' },
     ],
-    example: { ok: true, batches: [{ id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', story: null, environment_name: 'staging', status: 'running', triggered_by: 'cli', created_at: '2026-11-13T03:24:43.767Z', completed_at: null }], next: null },
-    compact: (d, ctx) => ({ batches: (d.batches || []).map((b) => ({ id: b.id, tag: b.tag ?? undefined, story: b.story ?? undefined, environment: b.environment_name, status: b.status, createdAt: b.created_at, completedAt: b.completed_at, url: link(ctx, `/batches/${b.id}`) })), older: d.next ? { before: d.next, note: 'There are older batches: list_batches with this value as `before` lists them.' } : undefined }),
+    example: { ok: true, batches: [{ id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', story: null, environment_name: 'staging', status: 'running', triggered_by: 'cli', created_at: '2026-11-13T03:24:43.767Z', completed_at: null, took_ms: null }], next: null },
+    compact: (d, ctx) => ({ batches: (d.batches || []).map((b) => ({ id: b.id, tag: b.tag ?? undefined, story: b.story ?? undefined, environment: b.environment_name, status: b.status, createdAt: b.created_at, completedAt: b.completed_at, tookMs: b.took_ms ?? undefined, url: link(ctx, `/batches/${b.id}`) })), older: d.next ? { before: d.next, note: 'There are older batches: list_batches with this value as `before` lists them.' } : undefined }),
   },
   // Added 2026-12-16: an assistant could run a batch plan only by a name it had no way to find.
   {
@@ -304,11 +304,11 @@ export const OPERATIONS = [
   {
     id: 'getBatch', tool: 'get_batch', method: 'GET', path: '/runs/batch/{batchId}', keys: ['org', 'ci'],
     summary: 'A batch and its runs',
-    description: 'The batch with one entry per run. The batch status is `running` until every run finished. A run whose AI summary has been written carries `ai_status` `ready`, `ai_headline` (the summary in one sentence) and `ai_category` (why it failed).',
+    description: 'The batch with one entry per run. The batch status is `running` until every run finished. `took_ms` is how long a finished batch took, in milliseconds, from the first run that started to the last that ended. A run whose AI summary has been written carries `ai_status` `ready`, `ai_headline` (the summary in one sentence) and `ai_category` (why it failed).',
     params: [{ name: 'batchId', in: 'path', required: true, schema: ID, description: 'The batch.' }],
-    example: { ok: true, batch: { id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', environment_name: 'staging', status: 'running', created_at: '2026-11-13T03:24:43.767Z', completed_at: null, device_profile: 'desktop' }, runs: [{ id: '448a3aeb-8629-4dc7-bace-55c9be827851', session_id: 'a07f0795-8535-4c72-a6b6-17dd2bac4474', status: 'queued', expected_steps: 2, failure_reason: null, session_title: 'Checkout', project_name: 'Shop' }], skipped: [] },
+    example: { ok: true, batch: { id: 'bfdd1d7a-1176-4f5e-a2b2-c971207bf8e5', tag: 'smoke', environment_name: 'staging', status: 'running', created_at: '2026-11-13T03:24:43.767Z', completed_at: null, took_ms: null, device_profile: 'desktop' }, runs: [{ id: '448a3aeb-8629-4dc7-bace-55c9be827851', session_id: 'a07f0795-8535-4c72-a6b6-17dd2bac4474', status: 'queued', expected_steps: 2, failure_reason: null, session_title: 'Checkout', project_name: 'Shop' }], skipped: [] },
     compact: (d, ctx) => ({
-      batch: d.batch && { id: d.batch.id, tag: d.batch.tag ?? undefined, story: d.batch.story ?? undefined, environment: d.batch.environment_name, status: d.batch.status, createdAt: d.batch.created_at, completedAt: d.batch.completed_at, url: link(ctx, `/batches/${d.batch.id}`) },
+      batch: d.batch && { id: d.batch.id, tag: d.batch.tag ?? undefined, story: d.batch.story ?? undefined, environment: d.batch.environment_name, status: d.batch.status, createdAt: d.batch.created_at, completedAt: d.batch.completed_at, tookMs: d.batch.took_ms ?? undefined, url: link(ctx, `/batches/${d.batch.id}`) },
       finished: d.batch ? d.batch.status !== 'running' : undefined,
       runs: (d.runs || []).map((r) => runSummary(r, ctx)), skipped: d.skipped,
     }),
