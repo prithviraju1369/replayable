@@ -1,5 +1,5 @@
 # Built from the repository root (docker-compose.yml): the backend also serves site/ (the
-# practice shop at /demo and the docs page at /docs).
+# docs page at /docs, and the practice shop where it has no address of its own).
 FROM node:20-slim
 WORKDIR /app
 COPY backend/package.json ./

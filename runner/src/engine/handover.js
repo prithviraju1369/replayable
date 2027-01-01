@@ -1,4 +1,4 @@
-// What one run hands to the next (helpers and batch order, part 2, owner 2026-12-12): the
+// What one run hands to the next (helpers and batch order, part 2): the
 // values it remembered (`remember` steps) and the site's sign-in state, its cookies and the
 // values it stored in the browser (localStorage), so that a test that runs after a "Sign in"
 // helper starts signed in and can use {{ORDER_ID}}. Only what belongs to the tested sites is

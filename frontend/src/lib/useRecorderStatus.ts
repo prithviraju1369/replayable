@@ -93,7 +93,7 @@ export function useConnectRecorder({ orgId, isUser, onConnected }: { orgId: stri
     const found = await detectExtension(true).catch(() => null);
     if (!found) return fail('missing', 'The recorder is not answering on this page. Check that it is installed and turned on in chrome://extensions, then reload this page.');
     if (found.signedIn === true) { setPhase('already'); onConnected?.(); return; }
-    if (!found.features.includes('connect')) return fail('outdated', 'This version of the recorder cannot be connected from here. Update it in chrome://extensions (or reinstall it from the Chrome Web Store), or sign in from the recorder’s own window.');
+    if (!found.features.includes('connect')) return fail('outdated', 'This version of the recorder cannot be connected from here. Build the current version and press Reload on its card in chrome://extensions, or sign in from the recorder’s own window.');
     let started;
     try { started = await startExtensionConnect(); }
     catch (e: any) { return fail('failed', e.message || 'The recorder could not start signing in.'); }

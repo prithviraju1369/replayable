@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install
 COPY . .
+ARG VITE_DESKTOP_DOWNLOAD_URL=
+ARG VITE_RECORDER_INSTALL_URL=
 RUN npm run build
 
 FROM nginx:alpine

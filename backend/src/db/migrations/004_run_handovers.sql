@@ -1,4 +1,4 @@
--- Helpers and batch order, part 2 (owner 2026-12-12): what one run hands to the next, its
+-- Helpers and batch order, part 2: what one run hands to the next, its
 -- remembered values and the tested site's cookies and stored values, kept ENCRYPTED for the
 -- next run only, and removed when it is no longer needed (a day at most).
 CREATE TABLE IF NOT EXISTS run_handovers (

@@ -12,7 +12,7 @@
     "desktop"
   ],
   "scripts": {
-    "dev": "concurrently -n backend,runner,frontend -c blue,green,yellow --kill-others-on-fail \"npm run dev -w @replayable/backend\" \"npm run dev -w @replayable/runner\" \"npm run dev -w @replayable/frontend\"",
+    "dev": "concurrently -n backend,runner,frontend,shop -c blue,green,yellow,magenta --kill-others-on-fail \"npm run dev -w @replayable/backend\" \"npm run dev -w @replayable/runner\" \"npm run dev -w @replayable/frontend\" \"npm run shop\"",
     "db:up": "docker compose up postgres -d",
     "db:down": "docker compose stop postgres",
     "setup": "npm install && npm run setup -w @replayable/runner",
@@ -20,9 +20,11 @@
     "docker:up:build": "docker compose up -d --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
+    "shop": "node site/demo/serve.mjs",
+    "build:runner": "node scripts/build-runner-package.mjs",
+    "docs:build": "node scripts/build-api-docs.mjs",
     "design:build": "node shared/design/build.js",
-    "design:check": "scripts/check-design-tokens.sh",
-    "design:shots": "node frontend/scripts/ui-shots.mjs ./ui-review && node frontend/scripts/overlay-shot.mjs ./ui-review"
+    "design:check": "scripts/check-design-tokens.sh"
   },
   "devDependencies": {
     "concurrently": "^9.2.4",

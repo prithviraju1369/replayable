@@ -39,7 +39,7 @@ export function batchCounts(runs) {
  */
 export function batchVerdict({ total = 0, passed = 0, failed = 0, unchecked = 0, knownIssue = 0, skipped = 0, stopped = 0 } = {}) {
   const base = unchecked ? ranWithoutChecksLine(passed + unchecked, total, unchecked) : testsPassedLine(passed, total);
-  // A skipped test fails the batch (owner 2026-12-12): it says how many, after the count.
+  // A skipped test fails the batch: it says how many, after the count.
   const said = skipped ? `${base.replace(/\.$/, '')}; ${skipped} skipped because ${skipped === 1 ? 'the test it starts from' : 'the tests they start from'} did not pass.` : base;
   // Stopped by a person: neither passed nor failed, so amber when nothing failed.
   const line = stopped ? `${said.replace(/\.$/, '')}; ${stopped} stopped` : said;

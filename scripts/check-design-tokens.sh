@@ -8,7 +8,6 @@ if [ ${#PATHS[@]} -eq 0 ]; then
   PATHS=(
     "$ROOT/frontend/src"
     "$ROOT/desktop/src/renderer"
-    "$ROOT/../browser-agent/browser-agent/ui"
     "$ROOT/../replayable-recorder/src/overlay"
     "$ROOT/../replayable-recorder/src/popup"
     "$ROOT/../replayable-recorder/src/content"

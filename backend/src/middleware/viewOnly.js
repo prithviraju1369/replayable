@@ -2,8 +2,7 @@
 // requireAuth: any request of a signed-in viewer that is not a read is refused, apart from
 // what a person needs for their own account and for asking for help.
 //
-// Viewers are free on plans with the `viewers` feature (lib/plans.js); this is what makes
-// that safe: the role cannot start a run, edit a test, change settings or spend anything.
+// The role cannot start a run, edit a test, change settings or spend anything.
 import { canonicalPath } from './scope.js';
 
 // Paths relative to /api.

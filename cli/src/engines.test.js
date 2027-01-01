@@ -77,14 +77,14 @@ test('prepareEngine: a download that leaves nothing launchable is a failure too'
   assert.equal(reporter.calls[0].status, 'failed');
 });
 
-test('qa-runner browsers lists every engine, with the command for a missing one and Safari named honestly', () => {
+test('replayable-runner browsers lists every engine, with the command for a missing one and Safari named honestly', () => {
   const lines = browserListLines(['chromium']);
   assert.match(lines[1], /Chromium\s+installed$/);
-  assert.match(lines[2], /Firefox\s+not installed\s+qa-runner browsers install firefox$/);
+  assert.match(lines[2], /Firefox\s+not installed\s+replayable-runner browsers install firefox$/);
   assert.match(lines[3], /^ {2}WebKit \(Safari's engine\)\s+not installed/);
 });
 
-test('qa-runner browsers install: each engine in turn; exit 1 when one fails, the others still installed', async () => {
+test('replayable-runner browsers install: each engine in turn; exit 1 when one fails, the others still installed', async () => {
   const out = recorder();
   const have = new Set(['chromium']);
   const download = async (engine, { onProgress }) => { if (engine === 'webkit') throw new Error('no space left on device'); onProgress({ percent: 50, total: '95 MiB' }); have.add(engine); };

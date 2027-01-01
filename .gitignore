@@ -42,7 +42,5 @@ desktop/out/
 desktop/release/
 *.sql.gz
 .claude/settings.local.json
-mcp-registry-key.pem
-reviewer-account.txt
 # Isolated working copies made for parallel work: never part of the repository.
 .claude/worktrees/

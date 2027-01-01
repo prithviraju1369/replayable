@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import { shopAddress } from './lib/practiceShop.js';
 import { plainErrors, bodyError } from './lib/plainErrors.js';
 import { noteNul, cleanBody } from './lib/withoutNul.js';
 import express from 'express';
@@ -85,12 +86,14 @@ app.use((req, res, next) => {
 });
 // The live view's pictures (ten a second per agent run) are not worth a log line each.
 app.use(requestLogger({ skip: (req) => req.path === '/health' || (req.method === 'POST' && isFramePath(req.path.replace(/^\/api/, ''))) }));
-// The practice shop (/demo, with its small API) and the docs page (/docs) from site/: pages
-// anybody may open, served here so a server on its own has them (the dashboard's dev server
-// and its container pass these paths on to this process).
+// The practice shop (/demo) and the docs page (/docs) from site/: pages anybody may open (the
+// dashboard's dev server and its container pass these paths on to this process). The shop has an
+// address of its own, where it can be recorded: /demo sends people there (lib/practiceShop.js).
 const SITE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'site');
 const shop = fs.existsSync(path.join(SITE, 'demo', 'serve.mjs')) ? import(path.join(SITE, 'demo', 'serve.mjs')) : null;
 app.use((req, res, next) => {
+  const elsewhere = shopAddress(req.originalUrl);
+  if (elsewhere) return res.redirect(307, elsewhere);
   if (!shop || !/^\/demo(\/|$)/.test(req.path)) return next();
   shop.then(m => m.answer(req, res)).catch(next);
 });

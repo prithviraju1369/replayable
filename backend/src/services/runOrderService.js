@@ -1,4 +1,4 @@
-// Helpers and batch order, part 3 (owner 2026-12-12): one run after another.
+// Helpers and batch order, part 3: one run after another.
 //   - A test that starts with a helper (its first step runs a helper test's steps) is run as two
 //     runs when a computer or the cloud runs it: the helper's own run first, then the test's,
 //     without that first step, starting from what the helper handed on (handoverService.js).
@@ -19,10 +19,10 @@ export const withHandoverApp = (minApp) => (!minApp || olderThan(minApp, HANDOVE
 /** The first app that runs a batch plan's group in one browser kept open (runner engine/groupSession.js). */
 export const GROUP_APP = '1.1.44';
 export const withGroupApp = (minApp) => (!minApp || olderThan(minApp, GROUP_APP) ? GROUP_APP : minApp);
-/** What the rest of a group says when the computer running it went away (owner 2026-12-14). */
+/** What the rest of a group says when the computer running it went away. */
 export const CANNOT_RUN_HERE = 'Skipped: the computer running this group cannot run this test (it needs a newer app, another browser, or a site only another computer reaches). Put it in a group of its own, or run the group on a computer that can run all its tests.';
 export const COMPUTER_GONE = 'Skipped: the computer running this group stopped responding. Use "Run this group again" on the batch.';
-// The same for a batch a pipeline runs on its own machine (`qa-runner run-batch --here`): no group.
+// The same for a batch a pipeline runs on its own machine (`replayable-runner run-batch --here`): no group.
 export const PIPELINE_GONE = 'Skipped: the pipeline computer running this batch stopped responding (the job was stopped or the machine went away). Start the pipeline again.';
 
 /** The helper a test starts with: its first step runs the steps of a helper test of the same
@@ -54,7 +54,7 @@ export async function settleAfter(sourceRunId) {
   const { rows: waiting } = await query(
     `SELECT r.id, r.batch_id, r.group_key FROM runs r JOIN jobs j ON j.run_id = r.id AND j.status = 'waiting' WHERE r.handover_from = $1`, [sourceRunId]);
   if (!waiting.length) { await forgetIfDone(sourceRunId); return { queued: 0, skipped: 0 }; }
-  // A test of a group goes on after the one before it whatever that one's verdict (owner 2026-12-14),
+  // A test of a group goes on after the one before it whatever that one's verdict,
   // on the same computer (pinned at lease). Only a group whose computer went away is skipped.
   const grouped = waiting.filter(w => w.group_key && w.group_key === src.group_key);
   if (grouped.length) {

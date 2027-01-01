@@ -1,4 +1,4 @@
-// What one run hands to the next (helpers and batch order, part 2, owner 2026-12-12): the
+// What one run hands to the next (helpers and batch order, part 2): the
 // values it remembered and the tested site's cookies and stored values (runner
 // engine/handover.js takes them, for the tested sites only). It is a sign-in, so:
 //   - kept encrypted (lib/crypto.js), never shown on a page or returned by the API;

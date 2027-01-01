@@ -1,4 +1,4 @@
-// Batch plans (services/savedBatchService.js, owner 2026-12-14), end to end against the real database:
+// Batch plans (services/savedBatchService.js), end to end against the real database:
 // a plan for a tag, its groups and the tag's other tests, steps left out, and a tag batch that runs
 // by its plan in the environment it is started in.
 
@@ -624,7 +624,7 @@ test('a tag by project: the smoke tests of one project are a plan of their own, 
   assert.equal(moved.status, 200, moved.text); assert.deepEqual(moved.data.savedBatch.loose.map(t => t.title), ['B one']);
 });
 
-// Owner 2026-12-16: "create copies for current plan for other env's as tabs and let that be edited".
+// A plan has a copy of its own for another environment, as a tab, and that copy is edited by itself.
 test('a tab per environment: the plan\'s groups, with data and settings of its own; a run in that environment uses it', async () => {
   const staging = (await api('/environments', { token: A.token })).data.environments.find(e => e.name === 'Staging').id;
   const uat = (await api('/environments', { method: 'POST', token: A.token, body: { name: `UAT ${stamp}` } })).data.environment.id;
@@ -763,7 +763,7 @@ test('a tag\'s plan with a tab: a tag batch in that environment runs by the tab,
   assert.equal((await api(`/saved-batches/${tab.id}`, { token: A.token })).status, 404, 'the plan goes with its tabs');
 });
 
-// Owner 2026-12-16 ("complete everything", after "should a group with a dataset run only its rows?"):
+// A group with a dataset runs only its rows:
 // with data, once per row and no extra run; a test that cannot be sent out keeps its place in its group.
 test('a group with data runs its rows only; asked for, once without data too; a test whose value is missing is passed by', async () => {
   const D = await workspace('rows-only');

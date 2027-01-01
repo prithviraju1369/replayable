@@ -209,7 +209,7 @@ export async function issueUserToken(userId, requestedOrgId = null, { ssoOrgId =
   const wanted = requestedOrgId ? all.find(o => o.id === requestedOrgId) : null;
   if (requestedOrgId && !wanted) throw Object.assign(new Error('You are not a member of that workspace'), { code: 'FORBIDDEN' });
   if (ssoOrgId && (!open.length || (wanted && wanted.id !== ssoOrgId))) {
-    throw Object.assign(new Error('You signed in with single sign-on, which is for one workspace. To use another workspace, sign out and sign in with your own password or Google account.'), { code: 'SSO_SESSION_ORG_ONLY' });
+    throw Object.assign(new Error('You signed in with single sign-on, which is for one workspace. To use another workspace, sign out and sign in with your own password.'), { code: 'SSO_SESSION_ORG_ONLY' });
   }
   if (wanted && !open.includes(wanted)) throw ssoRequired(wanted);
   if (!open.length) throw ssoRequired(all[0]);
@@ -367,7 +367,7 @@ export async function acceptInvitation(token, { userId = null, password = null, 
       }
     }
     // Somebody who is already in keeps the role they have: an invitation lets a person in, it
-    // never changes what they may do (an owner was made a viewer by one; review, 2026-11-29).
+    // never changes what they may do (an owner was once made a viewer by one).
     await client.query(
       `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)
        ON CONFLICT (org_id, user_id) DO NOTHING`,

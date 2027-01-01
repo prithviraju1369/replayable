@@ -1,10 +1,10 @@
-// Jira bugs for the failed tests of a batch, only when the person who starts it asks for them (owner's
-// decision 2026-12-03: "create a defect if user gives permission before the run"). They tick it in the
+// Jira bugs for the failed tests of a batch, only when the person who starts it asks for
+// them before the run. They tick it in the
 // batch form and choose the space and kind of issue; each test of that batch that really fails gets a
 // bug in Jira, made as them, related to its test's stories, as "Report a bug" makes one
 // (services/jiraBugService.js createBug), in words nobody has to read first (lib/bugWords.js).
 // Replayable does not follow the bug in Jira afterwards: its state is Jira's.
-// The same for a scheduled test : a schedule
+// The same for a scheduled test: a schedule
 // lives in the desktop app, the choice here, for each person and test (schedule_jira_bugs); only the
 // failed runs that person's schedule started after the choice was made, at most MOST.perScheduleDay
 // bugs a day from one test's schedules.

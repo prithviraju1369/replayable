@@ -17,19 +17,19 @@ export const ACTION_STEP_COLUMNS = [
   'click_point',
   // Of what kind its element is, for a page that shows other data (migration 020, lib/byKind.js).
   'by_kind',
-  // Run the step only when its element shows up (migration 094).
+  // Run the step only when its element shows up.
   'only_if_shown',
-  // A fill whose text was entered with the keyboard: replayed key by key (migration 102).
+  // A fill whose text was entered with the keyboard: replayed key by key.
   'typed',
-  // A typed fill that types over what the field holds instead of emptying it first (migration 130).
+  // A typed fill that types over what the field holds instead of emptying it first.
   'typed_over',
-  // A step a run leaves out until it is switched on again (migration 131, runner engine/turnedOff.js).
+  // A step a run leaves out until it is switched on again (runner engine/turnedOff.js).
   'turned_off',
   // Found by its first selector or not at all (migration 021, lib/firstSelectorOnly.js).
   'first_selector_only',
-  // What the code a step came from says about it (migration 108, lib/codeImport/stepCode.js).
+  // What the code a step came from says about it (lib/codeImport/stepCode.js).
   'code',
-  // A known fault: the run passes while this step fails (migration 128, lib/expectedFailure.js).
+  // A known fault: the run passes while this step fails (lib/expectedFailure.js).
   'known_fault',
 ];
 

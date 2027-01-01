@@ -458,7 +458,7 @@ export async function maybeCompleteBatch(batchId) {
   const { rows } = await query(`SELECT status FROM runs WHERE batch_id = $1`, [batchId]);
   if (rows.length === 0 || rows.some(r => r.status === 'queued' || r.status === 'running')) return;
 
-  // A skipped run (what it starts from did not pass) fails the batch too (owner 2026-12-12).
+  // A skipped run (what it starts from did not pass) fails the batch too.
   const overall = rows.some(r => r.status === 'failed' || r.status === 'skipped') ? 'failed' : 'completed';
   const { rowCount } = await query(
     `UPDATE run_batches SET status = $2, completed_at = NOW() WHERE id = $1 AND status = 'running'`,

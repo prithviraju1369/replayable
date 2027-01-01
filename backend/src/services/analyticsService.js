@@ -69,7 +69,7 @@ export const ACTIVATION_STEPS = [
 ];
 export const ACQUISITION_STEPS = [
   { key: 'visit', label: 'Visited the site', names: ['site_view'] },
-  { key: 'cta', label: 'Clicked Start free or Sign in', names: ['site_cta'] },
+  { key: 'cta', label: 'Clicked Sign up or Sign in', names: ['site_cta'] },
   { key: 'app', label: 'Opened the sign-in page', names: ['app_view'] },
   { key: 'signed_up', label: 'Signed up', names: ['signed_up'] },
 ];

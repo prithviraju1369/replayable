@@ -1,5 +1,5 @@
 // The recorder's next step, wherever the dashboard asks for one (Home, the Record menu,
-// /welcome): add it to Chrome, connect it in one click, or go and record. Status comes from
+// /welcome): get it, connect it in one click, or go and record. Status comes from
 // lib/useRecorderStatus.ts; the connect itself is useConnectRecorder there.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -15,7 +15,7 @@ const LINK_BTN = 'inline-flex items-center justify-center gap-2 h-9 px-3.5 round
 export const LINK_PRIMARY = cx(LINK_BTN, 'bg-brand-600 text-white hover:bg-brand-hover qa-btn-primary');
 export const LINK_SECONDARY = cx(LINK_BTN, 'bg-card text-ink border border-line hover:bg-raised hover:border-line-strong shadow-sm');
 
-export function AddToChromeLink({ className, children = 'Add to Chrome' }: { className?: string; children?: ReactNode }) {
+export function AddToChromeLink({ className, children = 'Get the recorder' }: { className?: string; children?: ReactNode }) {
   return <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className={cx(LINK_PRIMARY, className)}><Chrome aria-hidden /> {children}</a>;
 }
 
@@ -23,7 +23,7 @@ export function AddToChromeLink({ className, children = 'Add to Chrome' }: { cla
 export function ChromeOnlyNote({ className }: { className?: string }) {
   if (onPhone()) return (
     <Callout tone="info" title="Recording needs a computer" className={className}>
-      Tests are recorded in Chrome, Edge or Brave on a computer. Open localhost:3000 there and sign in with the same account. On this phone you can look at your tests and their results.
+      Tests are recorded in Chrome, Edge or Brave on a computer. Open {window.location.host} there and sign in with the same account. On this phone you can look at your tests and their results.
     </Callout>
   );
   return (
@@ -55,7 +55,7 @@ export function ConnectRecorderButton({ status, className, size = 'md', onConnec
       {error && (
         <div role="alert" className="text-[13px] leading-snug text-danger-fg bg-danger-bg border border-danger-border rounded-md px-3 py-2 space-y-1">
           <div>{error.message}</div>
-          {error.kind === 'missing' && <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium underline">Add to Chrome <ExternalLink className="w-3 h-3" aria-hidden /></a>}
+          {error.kind === 'missing' && <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium underline">Get the recorder <ExternalLink className="w-3 h-3" aria-hidden /></a>}
         </div>
       )}
     </div>

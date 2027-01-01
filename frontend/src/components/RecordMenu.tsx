@@ -60,7 +60,7 @@ export function RecordMenu({ projectName, variant = 'primary', align = 'right', 
           ) : status.state === 'missing' || status.state === 'checking' ? (
             <>
               <p className="text-xs text-muted mt-0.5">The Replayable Recorder for Chrome turns what you click and type into a test.</p>
-              <Steps items={['Press Add to Chrome below (free).', 'Connect it to this workspace in one click.', 'Type your site’s address here, open it and press Record.']} />
+              <Steps items={['Get the recorder: the button below says how.', 'Connect it to this workspace in one click.', 'Type your site’s address here, open it and press Record.']} />
               <AddToChromeLink className="mt-4 w-full" />
             </>
           ) : status.state === 'signedOut' ? (

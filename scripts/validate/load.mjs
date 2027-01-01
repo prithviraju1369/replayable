@@ -24,7 +24,7 @@ const ORGS = Number(process.env.LOAD_ORGS || 10), stamp = Date.now().toString(36
 for (let i = 0; i < ORGS; i++) {
   const r = await call('POST', '/auth/register', { email: `load+${stamp}${i}@example.com`, password: `Load-${stamp}-${i}!9`, name: 'Load', orgName: `Load test ${stamp} ${i}` }, '');
   const token = r.data.token;
-  const p = await call('POST', '/projects', { name: 'load' }, token); orgs.push({ token, orgId: r.data.org.id, plan: i % 2 ? 'pro' : 'enterprise', projectId: (p.data.project || p.data).id, sessions: [] });
+  const p = await call('POST', '/projects', { name: 'load' }, token); orgs.push({ token, orgId: r.data.org.id, projectId: (p.data.project || p.data).id, sessions: [] });
 }
 lat.length = 0;
 
@@ -84,8 +84,8 @@ const res = db(`select count(distinct run_id), count(*), max(c) from (select run
 check('every run has exactly its 5 reported results, none duplicated or attributed to another run', res[0] === String(runIds.length) && res[2] === '5', res.join('|'));
 const dup = db(`select count(*) from (select run_id, sequence from run_results where run_id in (${ids}) group by 1,2 having count(*) > 1) d`); check('no duplicate result rows', dup === '0', dup);
 const st = db(`select status, count(*) from runs where id in (${ids}) group by 1`).replace(/\n/g, ' '); check('every run has a final status', !/queued|running/.test(st) && st.length > 0, st);
-const caps = { pro: 3, enterprise: 10 }; const over = orgs.filter(o => (peakByOrg[o.orgId] || 0) > caps[o.plan]);
-check(`per-organization concurrency caps held under the race (peaks: ${orgs.map(o => `${o.plan[0]}${peakByOrg[o.orgId] || 0}`).join(' ')})`, over.length === 0, JSON.stringify(over.map(o => [o.plan, peakByOrg[o.orgId]])));
+const CAP = Number(process.env.CLOUD_RUNS_AT_ONCE) || Infinity; const over = orgs.filter(o => (peakByOrg[o.orgId] || 0) > CAP);   // the same value the backend was started with
+check(`the limit per organization (CLOUD_RUNS_AT_ONCE) held under the race (peaks: ${orgs.map(o => `${peakByOrg[o.orgId] || 0}`).join(' ')})`, over.length === 0, JSON.stringify(over.map(o => peakByOrg[o.orgId])));
 check('no attempt was ever superseded (no stale-attempt refusals in a healthy run)', staleSeen === 0, staleSeen);
 console.log(`   throughput: ${(runIds.length / ((performance.now() - started) / 1000)).toFixed(1)} jobs/s with ${WORKERS} workers; empty polls ${emptyPolls}`);
 const pool = db(`select count(*) from pg_stat_activity where datname='${DB}'`); console.log(`   database connections open now: ${pool}`);

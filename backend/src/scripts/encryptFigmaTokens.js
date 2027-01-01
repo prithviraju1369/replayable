@@ -1,4 +1,4 @@
-// One-off: Figma tokens saved before migration 088 sit in projects.figma_token as plain
+// One-off: Figma tokens from before they were encrypted sit in projects.figma_token as plain
 // text. This encrypts each into projects.figma_token_encrypted and empties the plain
 // column. The backend does the same when it starts, so this is for doing it at once, or
 // for checking that nothing is left. Safe to run again. --dry-run only counts.

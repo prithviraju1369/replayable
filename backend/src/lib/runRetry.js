@@ -1,4 +1,4 @@
-// A failed test is tried again . The rules, in
+// A failed test is tried again. The rules, in
 // words, and nothing that touches the database:
 //
 //   - The TEST says how many more times (0 to 3, `sessions.retries`; the job carries the

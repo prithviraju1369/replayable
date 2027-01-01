@@ -104,8 +104,8 @@ export function toolList(operations = MCP_OPERATIONS, { cards = CARDS_FOR_EVERYB
   });
 }
 
-// Starting a run only acknowledges it (owner's decision 2026-11-14, after trying a version
-// in which the tools waited for the result): run_test and run_batch answer at once with the
+// Starting a run only acknowledges it (a version in which the tools
+// waited for the result was tried and given up): run_test and run_batch answer at once with the
 // id and a link, and say to check later. Nothing here waits or polls. What IS done for the
 // assistant: a status read of a FINISHED run comes with the verdict and the steps that did
 // not simply pass, so "how did it go?" is one call, not two.

@@ -1,4 +1,4 @@
-// "qa-runner run --file" and what Export writes about a test beside its steps: a known fault on a step,
+// "replayable-runner run --file" and what Export writes about a test beside its steps: a known fault on a step,
 // and the test's "Fail a step when the page…". Both were dropped when the file was read, so the same
 // test came out red here and amber (a pass) on the platform, and the page going wrong was not watched.
 import { test } from 'node:test';

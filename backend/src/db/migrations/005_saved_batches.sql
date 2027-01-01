@@ -1,4 +1,4 @@
--- Helpers and batch order, part 4 (owner 2026-12-12): a saved batch: a name, an environment and its
+-- Helpers and batch order, part 4: a saved batch: a name, an environment and its
 -- tests in lines. The tests of one line run one after another, each starting from the one before it
 -- (services/runOrderService.js); the lines run side by side.
 CREATE TABLE IF NOT EXISTS saved_batches (

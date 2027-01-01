@@ -161,7 +161,7 @@ export function Welcome() {
             ) : (
               <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_13rem] items-start">
                 <div className="space-y-4">
-                  <p className="text-sm text-muted">The Replayable Recorder is a small free add-on for Chrome. It watches what you do on your site and turns it into a test. Press Add to Chrome; the Chrome Web Store opens in a new tab.</p>
+                  <p className="text-sm text-muted">The Replayable Recorder is a small add-on for Chrome. It watches what you do on your site and turns it into a test. It is not in the Chrome Web Store: the page below says how to build it and load it.</p>
                   <AddToChromeLink />
                   <div className="flex items-center gap-2 text-xs text-muted" role="status"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> This step ticks itself off when the recorder is added.</div>
                   <p className="text-xs text-subtle">Added already? Reload this page.</p>
@@ -177,10 +177,10 @@ export function Welcome() {
 
           {/* 2. An account */}
           <StepCard n={2} title={titles[1]} state={stateOf(1)}
-            summary={authed ? <>Signed in as {user?.email || 'API key'}{org ? <> · {org.name}</> : null}</> : inviteOnly ? 'Free, no card needed. New accounts are approved by us first.' : 'Free, no card needed'}>
+            summary={authed ? <>Signed in as {user?.email || 'API key'}{org ? <> · {org.name}</> : null}</> : inviteOnly ? 'New accounts are approved by the people who run this server.' : 'An email address and a password'}>
             {!authed ? (
               <div className="max-w-sm">
-                <p className="text-sm text-muted mb-4">Free, no card needed. {inviteOnly && 'Replayable is invite only for now: we approve each new account and email you when you can start. '}Already have an account? Pick Sign in.</p>
+                <p className="text-sm text-muted mb-4">{inviteOnly && 'This server is invite only: the people who run it approve each new account. '}Already have an account? Pick Sign in.</p>
                 <Login onAuthed={refresh} initialMode={params.get('mode') === 'signin' ? 'signin' : 'signup'} embedded />
               </div>
             ) : mustVerify ? (
@@ -199,7 +199,7 @@ export function Welcome() {
                   <p className="text-sm text-muted">This page is signed in with an API key. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={signOutHere}>Sign in with your account</button> to connect the recorder.</p>
                 ) : rs === 'missing' ? (
                   <div className="space-y-3">
-                    <p className="text-sm text-muted">The recorder is not in this browser yet, or it is switched off. Press Add to Chrome (or switch it back on under Extensions in Chrome's menu); this step continues by itself.</p>
+                    <p className="text-sm text-muted">The recorder is not in this browser yet, or it is switched off. Build it and load it (or switch it back on under Extensions in Chrome's menu); this step continues by itself.</p>
                     <AddToChromeLink />
                   </div>
                 ) : rs === 'legacy' ? (

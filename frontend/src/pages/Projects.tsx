@@ -104,7 +104,7 @@ export function Projects() {
             action={
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Button disabled={viewOnly} title={viewOnly ? VIEW_ONLY_WHY : undefined} onClick={() => setShowForm(true)}><Plus className="w-4 h-4" /> New project</Button>
-                <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="text-sm text-brand-600 hover:text-brand-800">Add to Chrome</a>
+                <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="text-sm text-brand-600 hover:text-brand-800">Get the recorder</a>
               </div>
             }
           />

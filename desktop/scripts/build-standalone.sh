@@ -4,9 +4,10 @@
 # into tarballs, install them as real dependencies in a temp dir, run electron-builder there,
 # and copy the installers back to desktop/release.
 #
-#   desktop/scripts/build-standalone.sh [--mac|--win|--linux]   (default: current platform)
+#   desktop/scripts/build-standalone.sh [--mac|--win|--linux]   (default: this computer's own kind)
 set -euo pipefail
-TARGET="${1:---mac}"; shift || true   # further arguments go to electron-builder (e.g. --arm64 --x64)
+case "$(uname -s)" in Darwin) OWN=--mac ;; Linux) OWN=--linux ;; *) OWN=--win ;; esac
+TARGET="${1:-$OWN}"; shift || true   # further arguments go to electron-builder (e.g. --arm64 --x64)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STAGE="$(mktemp -d /tmp/qa-desktop-build.XXXXXX)"
 CACHE="${NPM_CACHE_DIR:-/tmp/npm-cache-qa}"

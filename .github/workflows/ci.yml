@@ -29,8 +29,8 @@ jobs:
       - run: npm test -w @replayable/cli
       - run: npm test -w @replayable/desktop
       - run: npm run build -w @replayable/frontend
-      # The token check also scans the extension and agent when they sit next to this
-      # repo; here it checks the dashboard and desktop sources.
+      # The token check also scans the recorder when it sits next to this repository;
+      # here it checks the dashboard and desktop sources.
       - run: npm run design:check
       - name: Known vulnerabilities in production dependencies
         run: npm audit --omit=dev --audit-level=critical

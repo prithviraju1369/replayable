@@ -1,4 +1,4 @@
--- Page elements (owner 2026-12-16): one place for the selectors of a workspace. An element (its name and
+-- Page elements: one place for the selectors of a workspace. An element (its name and
 -- up to seven ways to find it) is used by the steps of any project, on any website; changed here, it is
 -- changed in every step that uses it. Each step keeps its own copy of the selectors (actions.locator_value_1…7):
 -- a run, an export and an installed app read that copy as before (services/pageElementService.js).

@@ -1,12 +1,12 @@
 // Local / CI worker: runs the real runner engine on this machine for one organization.
 //
-//   qa-runner worker --worker-key qa_worker_… [--api-url http://localhost:5001]
-//                    [--name "Pritu's laptop"] [--kind local|desktop|ci]
+//   replayable-runner worker --worker-key qa_worker_… [--api-url http://localhost:5001]
+//                    [--name "Build machine"] [--kind local|desktop|ci]
 //                    [--evidence device|cloud] [--serve-port 4711] [--headed]
 //
-// evidence=device (Free): screenshots stay in ~/.replayable/screenshots and are served
+// evidence=device: screenshots stay in ~/.replayable/screenshots and are served
 //   to the dashboard over http://localhost:<serve-port>; nothing is uploaded.
-// evidence=cloud (paid): each screenshot is uploaded to the platform after the step.
+// evidence=cloud: each screenshot is uploaded to the platform after the step.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

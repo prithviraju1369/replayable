@@ -1,4 +1,4 @@
-// Page elements (migration 151; the rules in words: lib/pageElements.js). An element belongs to one
+// Page elements (the rules in words: lib/pageElements.js). An element belongs to one
 // workspace and is used by the steps of any project, on any website (`site` is where it was first seen). Each step keeps its own copy of the
 // selectors, which is what a run, an export and an installed app read. So:
 //   linkSteps   gives every step that has selectors its element: one with exactly the same selectors,

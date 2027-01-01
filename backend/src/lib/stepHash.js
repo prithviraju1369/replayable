@@ -11,14 +11,14 @@ const SAID = `a.action_type, a.url, a.input_type, a.warn_only, a.only_if_shown, 
 // noted: any other were chosen by a person (here, or for every test that has the step).
 const CHOSEN = `(a.code ? 'learned' AND a.code->'learned' IS DISTINCT FROM to_jsonb(array_remove(ARRAY[a.locator_value_1, a.locator_value_2, a.locator_value_3, a.locator_value_4, a.locator_value_5, a.locator_value_6, a.locator_value_7], NULL)))`;
 // What came later is added only when it is set, so the hash of every step without it stays what it
-// was (an earlier run does not read as outdated): typed over what the field holds (migration 130).
-// A step that is turned off (migration 131) is left out of a run: a changed test.
+// was (an earlier run does not read as outdated): typed over what the field holds.
+// A step that is turned off is left out of a run: a changed test.
 const LATER = `CASE WHEN a.typed_over THEN '["over"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.turned_off THEN '["off"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.by_kind->>'only' = 'true' THEN '["only"]'::jsonb ELSE '[]'::jsonb END || CASE WHEN a.first_selector_only THEN '["first"]'::jsonb ELSE '[]'::jsonb END`;
 const STEP = `(CASE WHEN a.code ? 'locator'
   THEN jsonb_build_array(${SAID}, a.code - 'learned' - 'learnedTo', CASE WHEN a.action_type = 'drag' AND (NOT (a.code ? 'learned') OR a.value IS NOT DISTINCT FROM a.code->>'learnedTo') THEN NULL ELSE a.value END,
          CASE WHEN ${CHOSEN} THEN jsonb_build_array(${LOCATORS}) END)
   ELSE jsonb_build_array(${SAID}, a.value, a.code, ${LOCATORS}) END) || ${LATER}`;
-// A known fault on a step (migration 128, lib/expectedFailure.js) decides how a run of it is judged: a
+// A known fault on a step (lib/expectedFailure.js) decides how a run of it is judged: a
 // test whose step takes one, or gives it up, is a changed test. Added only to a step that has one, so
 // that no hash stored before moves.
 const JUDGED = `(${STEP}) || CASE WHEN a.known_fault IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('knownFault', a.known_fault)) END`;

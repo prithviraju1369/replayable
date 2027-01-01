@@ -1,4 +1,4 @@
-// What `qa-runner run --file` runs: the tests of a file, as the engine takes them. Three
+// What `replayable-runner run --file` runs: the tests of a file, as the engine takes them. Three
 // files are read: the one Export writes (projects and tests), one test's steps as JSON
 // (the test page's download), and a list of steps as the database holds them. A test that
 // runs another test's steps finds it in the same file, and blocks are unrolled, by the

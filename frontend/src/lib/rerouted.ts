@@ -7,7 +7,7 @@ export function reroutedSaying(r: Rerouted | null | undefined, { running = false
   if (!r || !r.from) return null;
   const by = r.vendor || 'the site\'s bot protection';
   const title = `Run again in the cloud: ${by} refused it on ${r.from}`;
-  if (running) return { title, detail: 'A site can judge a visit by where it comes from, so Replayable is trying once more from its own computers. This uses cloud minutes.' };
+  if (running) return { title, detail: 'A site can judge a visit by where it comes from, so Replayable is trying once more from its own computers.' };
   if (blockedAgain) return { title, detail: 'The cloud was refused too, so this is the answer for both places. What to do is on the step that was blocked.' };
-  return { title, detail: 'A site can judge a visit by where it comes from, so Replayable tried once more from its own computers, and what you see here is that run. It used cloud minutes.' };
+  return { title, detail: 'A site can judge a visit by where it comes from, so Replayable tried once more from its own computers, and what you see here is that run.' };
 }

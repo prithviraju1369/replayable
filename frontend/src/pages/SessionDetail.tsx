@@ -2684,7 +2684,7 @@ export function SessionDetail() {
                   <option value="2">Try up to 2 more times</option>
                   <option value="3">Try up to 3 more times</option>
                 </Select>
-                <p className="mt-1 text-xs text-subtle">Each try is the whole test from its first step. The run says when it passed only on a later try. A try in the cloud uses cloud minutes; a run in your own browser is not tried again.</p>
+                <p className="mt-1 text-xs text-subtle">Each try is the whole test from its first step. The run says when it passed only on a later try. A run in your own browser is not tried again.</p>
               </div>
               {/* What the page does by itself fails the step in which it happens (lib/failWhen.ts). */}
               <FailWhenSetting sessionId={session.id} value={session.fail_when} readOnly={viewOnly || session.status !== 'completed'}

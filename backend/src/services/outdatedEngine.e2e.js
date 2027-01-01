@@ -46,7 +46,7 @@ test('a run on a computer with an older app: the step says the app is too old, a
   await addRunResult(run.id, { sequence: 2, actionId: listStep.id, status: 'failed', errorMessage: OLD });
   const said = await saidOf(run.id);
   assert.match(said, /^The Replayable app on that computer is older than this step needs/);
-  assert.match(said, /Restart to update/);
+  assert.match(said, /Install the current version of the app there/);
   assert.ok(said.endsWith(`(The app said: ${OLD})`));
 });
 

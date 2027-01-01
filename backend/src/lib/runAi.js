@@ -199,7 +199,7 @@ export function errorMeaning(message) {
   return best ? best.words : null;
 }
 // How a fill enters its text, in both engines (runner actionHandlers.handleFill, the
-// extension's stepExecutor): a fill the recorder saw typed (`typed`, migration 102) has its
+// extension's stepExecutor): a fill the recorder saw typed (`typed`) has its
 // keys pressed one by one; any other has the whole text set at once. A page can tell.
 export const FILL_NOTE = 'a fill that is not marked as typed sets the whole text at once, and the page is told with one "input" and one "change" event; no key is pressed. A page whose script reacts only to key presses (keyup, keydown) does not notice the text';
 

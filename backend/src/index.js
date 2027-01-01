@@ -24,7 +24,7 @@ const server = app.listen(config.port, async () => {
   if (process.env.RETENTION_SWEEPER !== 'off') startRetentionSweeper();
   // AI summaries of runs are written in the background (services/runAiService.js).
   import('./services/runAiService.js').then(m => m.startAiWorker()).catch(err => logger.warn('ai worker not started', { error: err.message }));
-  // Figma tokens saved before migration 088 are plain text; encrypt them now (idempotent).
+  // A Figma token that stands in the database as plain text is encrypted now (idempotent).
   import('./services/projectService.js').then(m => m.encryptPlainFigmaTokens()).then(r => r.found && logger.info('figma tokens encrypted', { encrypted: r.encrypted, cleared: r.cleared })).catch(err => logger.warn('figma token encryption failed', { error: err.message }));
   // Tests recorded before page elements existed get theirs (services/pageElementService.js; nothing to do after the first time).
   import('./services/pageElementService.js').then(m => m.linkEveryWorkspace()).then(n => n && logger.info('page elements linked', { steps: n })).catch(err => logger.warn('page elements not linked', { error: err.message }));

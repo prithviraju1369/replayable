@@ -1,4 +1,4 @@
-// A step recorded inside an iframe says where: `frame_chain` (migration 080), the frames
+// A step recorded inside an iframe says where: `frame_chain`, the frames
 // from the top page down to the one holding the element. Each hop:
 //   { selectors: string[] (≤7, the chain that finds the <iframe> in its parent document),
 //     url: string|null (the frame's address when recorded: the fallback identity),

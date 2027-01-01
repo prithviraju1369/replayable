@@ -5,7 +5,8 @@
 //                                         http://staging.localhost:4400/demo   (a STAGING copy)
 //   PORT=5050 node site/demo/serve.mjs
 //
-// The API answers the same as production's nginx; serve.test.mjs holds the two to the same list.
+// `npm run dev` and docker-compose.yml start it. It has a port of its own because the recorder does
+// not record the dashboard's own address.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
@@ -15,7 +16,7 @@ const SITE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 4400);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8' };
 
-// The shop's API: [method, path pattern, status, body]. The same answers as nginx.prod.conf.
+// The shop's API: [method, path pattern, status, body].
 export const API = [
   ['GET', /^\/demo\/api\/products$/, 200, 'file:/demo/api/products.json'],
   ['GET', /^\/demo\/api\/products\/([1-6])$/, 200, 'file:/demo/api/products/$1.json'],
@@ -77,7 +78,7 @@ async function answer(req, res) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   createServer((req, res) => answer(req, res).catch(() => { res.writeHead(500); res.end(); })).listen(PORT, () => {
-    console.log(`Practice shop: http://localhost:${PORT}/demo (staging copy), http://live.localhost:${PORT}/demo (live copy)`);
+    console.log(`Practice shop: http://localhost:${PORT}/demo (live copy), http://staging.localhost:${PORT}/demo (staging copy)`);
   });
 }
 export { answer };

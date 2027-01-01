@@ -1,4 +1,4 @@
-// The network log of a run (migration 050). The runner builds and scrubs it
+// The network log of a run. The runner builds and scrubs it
 // (runner/src/engine/networkInspector.js); what arrives here is still checked field by
 // field and bounded, since any worker key of the organization can call the route.
 import zlib from 'node:zlib';
@@ -7,7 +7,7 @@ import { isS3Configured, putObject, getObject } from './storageService.js';
 
 export const deps = {
   isS3Configured: () => isS3Configured(), putObject: (...a) => putObject(...a), getObject: (...a) => getObject(...a),
-  // Counted as storage the organization keeps (usageService.keepForRun, migration 084).
+  // Counted as storage the organization keeps (usageService.keepForRun).
   keepForRun: (...a) => import('./usageService.js').then(m => m.keepForRun(...a)),
 };
 export const storageKeyFor = (runId) => `network-logs/${runId}.json.gz`;

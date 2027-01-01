@@ -110,7 +110,7 @@ export function RunResults() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [expectedAll, setExpectedSteps] = useState<number | null>(null);
   // A helper its group ran already (batch plans, "once in this group"): its steps were not done in this
-  // run, so they are not listed (owner 2026-12-14); the note above the steps says which and where it ran.
+  // run, so they are not listed; the note above the steps says which and where it ran.
   // A step the plan or the test turns off stays listed as "Left out".
   const helperAt = useMemo(() => new Set((planLeftOut?.helpers || []).map(h => Number(h.sequence))), [planLeftOut]);
   const results = useMemo(() => withRemembered(helperAt.size ? allResults.filter(r => !(isLeftOut(r) && r.from_test?.at != null && helperAt.has(Number(r.from_test.at)))) : allResults), [allResults, helperAt]);

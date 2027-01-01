@@ -77,31 +77,7 @@ async function atProvider(page, email) {
 
 try {
   const owner = await register('Acme owner', `owner-${stamp}@people.test`);
-  await query(`UPDATE organizations SET plan = 'enterprise' WHERE id = $1`, [owner.org.id]);
-  const free = await register('Free owner', `free-${stamp}@people.test`);
-
-  // ── A plan without single sign-on sees the upgrade explanation ────────────────────────
-  {
-    const ctx = await browser.newContext();
-    const page = await ctx.newPage();
-    await page.goto(dashboard);
-    await page.fill('input[type="email"]', free.user.email);
-    await page.fill('input[type="password"]', PASSWORD);
-    await page.click('button[type="submit"]');
-    await page.waitForFunction(() => !!localStorage.getItem('qa_auth_token'));
-    await page.goto(`${dashboard}/settings`);
-    const section = page.locator('section#sso');
-    await section.waitFor();
-    check('Free: the section explains that single sign-on is part of Enterprise', await section.getByText('Single sign-on is part of Enterprise.').isVisible());
-    check('Free: no provider form is offered', await section.getByText('Issuer address').count() === 0);
-    await page.goto(`${dashboard}/plan`);
-    const row = page.locator('tr', { hasText: 'Single sign-on with your identity provider' });
-    await row.waitFor();
-    const cells = await row.locator('td').allInnerTexts();
-    check('Plan page: single sign-on is listed, for Enterprise only', cells.slice(1).join('|') === '—|—|✓', cells.join('|'));
-    await shot(page, '1-plan');
-    await ctx.close();
-  }
+  const other = await register('Other owner', `other-${stamp}@people.test`);
 
   // ── The owner sets it up in Settings ─────────────────────────────────────────────────
   const ownerCtx = await browser.newContext();
@@ -192,7 +168,7 @@ try {
     await p.getByRole('button', { name: 'Sign in with SSO' }).click();
     await p.getByLabel('Work email').fill(`mallory@${domain}`);
     await p.getByRole('button', { name: 'Continue with SSO' }).click();
-    await atProvider(p, free.user.email);                  // the provider vouches for somebody else's address
+    await atProvider(p, other.user.email);                  // the provider vouches for somebody else's address
     await p.getByText('You are not signed in').waitFor({ timeout: 15000 });
     check('An address outside the verified domain is refused', await p.getByText(/outside the email domains/).isVisible() && !(await tokenOf(p)));
     await shot(p, '7-refused');

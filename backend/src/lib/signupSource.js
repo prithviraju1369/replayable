@@ -13,13 +13,15 @@ export const HEARD = {
   other: 'Somewhere else',
 };
 
-const OWN = /^localhost$|^127\.0\.0\.1$/;
+// This server's own address (DASHBOARD_URL): a visit from one of its own pages says nothing.
+const LOCAL = /^localhost$|^127\.0\.0\.1$/;
+const isOwn = (h) => { if (LOCAL.test(h)) return true; try { return h === new URL(process.env.DASHBOARD_URL || '').hostname.toLowerCase().replace(/^www\./, ''); } catch { return false; } };
 const host = (v) => {
   let h = String(v || '').trim().toLowerCase();
   if (!h) return null;
   if (/^[a-z][a-z0-9+.-]*:\/\//.test(h)) { try { h = new URL(h).hostname; } catch { return null; } }
   h = h.replace(/^www\./, '');
-  return /^[a-z0-9.-]{1,120}$/.test(h) && !OWN.test(h) ? h : null;
+  return /^[a-z0-9.-]{1,120}$/.test(h) && !isOwn(h) ? h : null;
 };
 const path = (v) => {
   const p = String(v || '').trim().split(/[?#]/)[0];

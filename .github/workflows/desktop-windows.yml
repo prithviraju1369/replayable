@@ -1,0 +1,44 @@
+# Builds the Windows desktop app on a Windows machine, starts the built app once to prove it
+# runs, and keeps the installer as a download of the workflow run.
+# Started by hand (Actions → Desktop app for Windows → Run workflow). The installer is NOT signed.
+name: Desktop app for Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Run from bash with node itself: `npm test` on Windows hands the quoted file pattern
+      # to cmd as it is, node finds no files, and the step "passes" having run nothing.
+      - name: Unit tests (desktop, command line)
+        shell: bash
+        run: |
+          (cd desktop && node --test 'src/**/*.test.js' | tee ../desktop-tests.txt)
+          (cd cli && node --test 'src/**/*.test.js' | tee ../cli-tests.txt)
+          grep -q '^# pass [1-9]' desktop-tests.txt && grep -q '^# fail 0' desktop-tests.txt
+          grep -q '^# pass [1-9]' cli-tests.txt && grep -q '^# fail 0' cli-tests.txt
+      - name: Build the installer
+        shell: bash
+        env:
+          NPM_CACHE_DIR: ${{ runner.temp }}/npm-cache
+        run: |
+          desktop/scripts/build-standalone.sh --win --x64
+          ls -la desktop/release
+      - name: Start the built app once
+        shell: bash
+        run: node desktop/scripts/smoke-windows.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replayable-windows
+          path: desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7

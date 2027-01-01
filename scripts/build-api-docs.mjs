@@ -105,14 +105,14 @@ export function render(operations = OPERATIONS) {
           <li>In Chrome, open <code>chrome://extensions</code>, turn on Developer mode, choose Load unpacked and pick <code>dist/</code>.</li>
           <li>Click its icon and sign in: it opens this dashboard, where you confirm the code it shows.</li>
         </ol>
-        <p>It talks to <code>http://localhost:5001</code> and a dashboard at <code>${DASHBOARD}</code>. For another server, build it with <code>REPLAY_API_URL=… REPLAY_DASHBOARD_URL=… npm run build</code>.</p>
+        <p>It talks to <code>http://localhost:5001</code> and a dashboard at <code>${DASHBOARD}</code>. For another server, build it with <code>REPLAY_API_URL=https://your-server npm run build</code> (and <code>REPLAY_DASHBOARD_URL=…</code> when the dashboard is at another address than the API).</p>
       </section>
 
       <section id="install-desktop">
         <h2>The desktop app</h2>
         <p>The desktop app runs tests on your own computer, keeps schedules and runs the AI agent. It is built from the <code>desktop</code> folder of this repository and is not signed by Apple or Microsoft.</p>
         <ol class="steps">
-          <li>From the repository's root: <code>npm install</code>, then <code>npm run dist -w @replayable/desktop</code>. The installers are written to <code>desktop/release/</code>.</li>
+          <li>From the repository's root: <code>npm install</code>, then <code>npm run dist:mac</code>, <code>dist:win</code> or <code>dist:linux</code> with <code>-w @replayable/desktop</code>, on that kind of computer. The installers are written to <code>desktop/release/</code>.</li>
           <li>macOS: the first time, right-click the app and choose Open (an unsigned app is otherwise refused). Windows: choose More info, then Run anyway.</li>
           <li>Sign in from the app: it opens this dashboard in your browser, where you confirm the code it shows.</li>
         </ol>

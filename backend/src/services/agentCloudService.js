@@ -1,4 +1,4 @@
-// The AI agent in the cloud (migration 043). A person in a browser tab asks for a run; a
+// The AI agent in the cloud. A person in a browser tab asks for a run; a
 // hosted runner takes it, does it headless behind the network guard, and reports here; the
 // dashboard reads what happened and writes commands (stop, a note, continue, save, discard).
 // Same events and same commands as the desktop app's agent, so the same screen shows both.
@@ -68,7 +68,7 @@ export async function start({ orgId, userId, instruction, targetUrl, projectId, 
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
       [orgId, userId, c.projectId, c.instruction, c.targetUrl || '', names, names.length ? encrypt(JSON.stringify(c.variables)) : null, c.startAfter || null]));
   } catch (err) {
-    // The unique index (migration 044) is the real limit; the check above only gives the
+    // The unique index is the real limit; the check above only gives the
     // usual case its message without an error in the log.
     if (err.code === '23505') throw bad('Your workspace already has an Ask Replayable run going in the cloud. Finish or stop that one first.', 'RUN_ACTIVE');
     throw err;

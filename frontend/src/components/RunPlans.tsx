@@ -1,4 +1,4 @@
-// Batch plans on the Batches page (owner 2026-12-14): the one way to run several tests. The list of
+// Batch plans on the Batches page: the one way to run several tests. The list of
 // plans, making one (for every test of a project, a tag, a story, a Jira sprint or version, or tests
 // picked by hand), and starting one. A plan is opened and changed on its own page (pages/RunPlan.tsx).
 import { PickMany } from '../ui/Picker';

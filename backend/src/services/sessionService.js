@@ -21,7 +21,7 @@ export function typedFill(action) {
   return (action?.actionType ?? action?.action_type) === 'fill' && action?.typed === true;
 }
 // A typed fill that types over what the field holds instead of emptying it first (`typedOver` on
-// the action, `typed_over` on a row; migration 130). Only a typed fill can be: on anything else the
+// the action, `typed_over` on a row). Only a typed fill can be: on anything else the
 // mark is dropped, whatever was sent.
 export function typedOverFill(action) {
   return typedFill(action) && (action?.typedOver === true || action?.typed_over === true);
@@ -345,7 +345,7 @@ export async function getActionsBySession(sessionId) {
      ORDER BY sequence ASC`,
     [sessionId]
   );
-  // A design check once kept a Figma token in its own data. Migration 088 removed those;
+  // A design check once kept a Figma token in its own data. Those were removed;
   // this is the second line, so no answer and no job can carry one.
   return withRecordedWaits(stepsWithoutTokens(result.rows));
 }
@@ -415,9 +415,9 @@ export async function deleteAction(actionId) {
 }
 
 // How a step's change sets `typed` and `typed_over` (pure; adds to `sets` and `params`, gives the
-// next parameter number). A fill entered key by key (migration 102): only a fill can be, the flag
+// next parameter number). A fill entered key by key: only a fill can be, the flag
 // of any other step stays false. Typed over what the field holds instead of emptied first
-// (migration 130): only on a fill typed key by key, after this change as well, so "Enter the text
+//: only on a fill typed key by key, after this change as well, so "Enter the text
 // in one go" takes the mark away too. (The right-hand sides read the row as it was.)
 export function typedSets(fields, sets, params, idx) {
   let typedNow = 'typed';

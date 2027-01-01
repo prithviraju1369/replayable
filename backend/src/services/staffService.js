@@ -21,7 +21,7 @@ const daily = (inner) => `
 
 export async function overview() {
   const q = (sql, params) => deps.query(sql, params).then(r => r.rows);
-  const [totals, signups, runsDaily, runs24h, mail, undelivered, mailFailures, failedRuns, stuck, cloudQueue, agentCloud, orgs, people, metrics] = await Promise.all([
+  const [totals, signups, runsDaily, runs24h, mail, undelivered, mailFailures, support, supportCount, failedRuns, stuck, cloudQueue, agentCloud, orgs, people, metrics] = await Promise.all([
     q(`SELECT (SELECT COUNT(*) FROM users)::int AS users,
               (SELECT COUNT(*) FROM users WHERE email_verified_at IS NULL)::int AS users_unverified,
               (SELECT COUNT(*) FROM users WHERE created_at > NOW() - interval '24 hours')::int AS users_24h,
@@ -43,12 +43,18 @@ export async function overview() {
     q(`SELECT status, COUNT(*)::int AS n FROM email_outbox WHERE created_at > NOW() - interval '7 days' GROUP BY status`),
     q(`SELECT COUNT(*) FILTER (WHERE e.created_at > NOW() - interval '7 days')::int AS n,
               COUNT(DISTINCT lower(e.to_email)) FILTER (WHERE e.kind = 'verify' AND e.created_at > NOW() - interval '60 days'
-                AND EXISTS (SELECT 1 FROM users u WHERE u.email = lower(e.to_email) AND u.email_verified_at IS NULL))::int AS waiting
+                AND EXISTS (SELECT 1 FROM users u WHERE u.email = lower(e.to_email) AND u.email_verified_at IS NULL))::int AS waiting,
+              COUNT(*) FILTER (WHERE e.kind = 'support-new' AND e.created_at > NOW() - interval '7 days')::int AS support
          FROM email_outbox e WHERE e.delivery = ANY('{bounced,suppressed,failed,complained,canceled}')`),
     q(`SELECT e.id, e.to_email, e.kind, e.subject, e.error, e.delivery, e.created_at,
               -- a confirmation that never came: is the account still waiting for it
               (e.kind = 'verify' AND EXISTS (SELECT 1 FROM users u WHERE u.email = lower(e.to_email) AND u.email_verified_at IS NULL)) AS waiting
          FROM email_outbox e WHERE e.status = 'failed' OR e.delivery = ANY('{bounced,suppressed,failed,complained,canceled}') ORDER BY e.created_at DESC LIMIT 20`),
+    // What people asked of you: an account to be deleted, a message sent through the API.
+    q(`SELECT sr.id, sr.user_email, sr.subject, sr.message, sr.page_url, sr.status, sr.created_at, sr.notified_at, o.name AS org_name
+       FROM support_requests sr LEFT JOIN organizations o ON o.id = sr.org_id ORDER BY sr.created_at DESC LIMIT 50`),
+    q(`SELECT COUNT(*) FILTER (WHERE created_at > NOW() - interval '7 days')::int AS last_7d,
+              COUNT(*) FILTER (WHERE notified_at IS NULL AND created_at > NOW() - interval '7 days')::int AS not_emailed, COUNT(*)::int AS total FROM support_requests`),
     q(`SELECT r.id, r.started_at, r.completed_at, r.execution, LEFT(r.failure_reason, 300) AS failure_reason, o.name AS org_name
        FROM ${RUN_ORG} JOIN organizations o ON o.id = p.org_id
        WHERE r.status = 'failed' AND r.started_at > NOW() - interval '7 days' ORDER BY r.started_at DESC LIMIT 25`),
@@ -98,6 +104,9 @@ export async function overview() {
   if (undelivered[0].n) attention.push({ level: 'warning', text: `${undelivered[0].n} email${undelivered[0].n === 1 ? ' was' : 's were'} not delivered in the last 7 days` });
   if (undelivered[0].waiting) attention.push({ level: 'warning', text: `${undelivered[0].waiting} ${undelivered[0].waiting === 1 ? 'person' : 'people'} signed up and never got the confirmation email` });
 
+  if (undelivered[0].support) attention.push({ level: 'danger', text: 'A request was emailed to SUPPORT_EMAIL and did not arrive: check that mailbox' });
+  if (supportCount[0].not_emailed) attention.push({ level: 'warning', text: `${supportCount[0].not_emailed} ${supportCount[0].not_emailed === 1 ? 'request' : 'requests'} came in this week and nobody was emailed: see “Requests” below` });
+
   return {
     at: new Date().toISOString(),
     attention,
@@ -105,6 +114,7 @@ export async function overview() {
     signupsDaily: signups,
     runsDaily,
     health: { cloudQueue: cloud, agentCloud: { queued: ac.queued, running: ac.running, last24h: ac.last_24h, errors24h: ac.errors_24h }, jobs: m.jobs, workers: m.workers, runs24h: byStatus(runs24h), stuckRuns: stuck[0].n, email: { sent: email.sent || 0, failed: email.failed || 0, logged: email.logged || 0 } },
+    support: { ...supportCount[0], requests: support },
     failedRuns,
     emailFailures: mailFailures,
     organizations: orgs,

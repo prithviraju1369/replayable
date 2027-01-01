@@ -1,5 +1,5 @@
 // Downloading Playwright's own Firefox and WebKit to a computer of the customer's: the
-// command-line runner (`qa-runner browsers install`), a local worker that was started with
+// command-line runner (`replayable-runner browsers install`), a local worker that was started with
 // --install-browsers, and the desktop app's "Browsers on this computer".
 //
 // No Playwright import here on purpose: the desktop app's main process uses this file and
@@ -85,6 +85,6 @@ export function installEngine(engine, { cliPath, execPath = process.execPath, en
 // workers always had.
 export function installHint(engine, where = process.env.QA_BROWSER_INSTALL_HINT) {
   if (where === 'desktop') return `Install it in the desktop app under Where tests run → Browsers on this computer, or run it in the cloud.`;
-  if (where === 'cli') return `Install it with "${process.env.QA_CLI_NAME || 'qa-runner'} browsers install ${engine}", or run it in the cloud.`;
+  if (where === 'cli') return `Install it with "${process.env.QA_CLI_NAME || 'replayable-runner'} browsers install ${engine}", or run it in the cloud.`;
   return `Run it in the cloud, or install it with "npx playwright install ${engine}".`;
 }

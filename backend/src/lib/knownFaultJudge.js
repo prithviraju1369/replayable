@@ -1,7 +1,7 @@
 // How a run with known faults on its steps is judged, and the sentences it is given. What the mark
 // is, and the list of rules in words, are in lib/expectedFailure.js; this is the part of it that
 // decides. Pure, and it imports nothing: the command line judges a run it makes itself with this very
-// file (cli/src/mirror/knownFaultJudge.js, compared by a test), so "qa-runner run --file" and the
+// file (cli/src/mirror/knownFaultJudge.js, compared by a test), so "replayable-runner run --file" and the
 // platform say the same of the same results.
 
 // ── The marks of a run ───────────────────────────────────────────────────────

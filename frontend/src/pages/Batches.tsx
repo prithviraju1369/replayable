@@ -17,8 +17,7 @@ type BatchStatusFilter = 'all' | 'running' | 'completed' | 'unchecked' | 'failed
 // A finished batch in which some tests ran and check nothing: amber, with the sentence of its own page, never "Passed" (round three, D2).
 const checksNothing = (b: RunBatchSummary) => b.status === 'completed' && (b.unchecked_count ?? 0) > 0;
 
-// Batches: the batch plans (the one way to run several tests, owner 2026-12-14: "if we can create plans
-// correctly there is no batch separately required") and, under them, the result of every run.
+// Batches: the batch plans (the one way to run several tests) and, under them, the result of every run.
 const PHONE_LINE = 'max-sm:block max-sm:py-0.5!';
 export function Batches() {
   usePageTitle('Batches');

@@ -17,7 +17,7 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:5001',
         changeOrigin: true,
       },
-      // The practice shop and the docs page are served by the backend too.
+      // The docs page is served by the backend too, and /demo is sent on to the practice shop.
       '/demo': { target: process.env.VITE_PROXY_TARGET || 'http://localhost:5001', changeOrigin: false },
       '/docs': { target: process.env.VITE_PROXY_TARGET || 'http://localhost:5001', changeOrigin: false },
       // The sign-in metadata apps look for at the site root (backend routes/oauth.js).

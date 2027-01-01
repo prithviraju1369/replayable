@@ -56,7 +56,7 @@ test('record-into: a secret becomes the session secret, a re-sent step is not in
   assert.equal(second.sequence, 3);
 });
 
-// A fill the recorder saw typed is replayed key by key (migration 102). The flag has to
+// A fill the recorder saw typed is replayed key by key. The flag has to
 // arrive at the engine from every way a step gets into a test, and belong to fills only.
 test('a typed fill keeps its flag from the recorder to the engine; nothing else is ever typed', async () => {
   const id = await session(1);

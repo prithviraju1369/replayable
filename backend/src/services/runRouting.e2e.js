@@ -1,4 +1,4 @@
-// Who takes a run, against the real database (migration 095, lib/runRoute.js): the
+// Who takes a run, against the real database (lib/runRoute.js): the
 // asker's own computer first, a teammate's after its grace, the cloud when no computer
 // can, and the rules that keep a run off a computer or out of the cloud altogether.
 import { test, after } from 'node:test';

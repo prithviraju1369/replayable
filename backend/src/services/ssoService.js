@@ -10,7 +10,7 @@
 //  2. A sign-in through the provider gives a session for THAT organization and no other
 //     (the session carries `sso`; identityService.issueUserToken and middleware/auth.js
 //     hold it there). A person with the same address in another workspace keeps reaching
-//     that one with their own password or Google account, and the provider cannot.
+//     that one with their own password, and the provider cannot.
 //  3. An existing account is linked by its address. If nobody ever confirmed that address,
 //     its password is removed and its sessions ended first (the same rule as a first
 //     Google sign-in): whoever typed the address at registration does not get to keep a

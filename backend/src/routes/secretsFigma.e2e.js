@@ -3,7 +3,7 @@
 //     a private value is only for the people allowed to read it (lib/browserRunSecrets.js).
 //  2. A project's Figma token is a project setting that any member may save: checked with
 //     Figma, stored encrypted, never returned, never part of a step (lib/figma.js, migration
-//     088). The file is not the project's: each design check names its own (migration 153).
+//     088). The file is not the project's: each design check names its own.
 // Figma is stood in for at the network boundary (globalThis.fetch for api.figma.com).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';

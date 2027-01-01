@@ -1,4 +1,4 @@
-// The command line of `qa-runner`: what was asked for, the help texts and the exit codes.
+// The command line of `replayable-runner`: what was asked for, the help texts and the exit codes.
 // Pure (no network, no process.exit), so it tests; index.js does what `resolve` answers.
 //
 // Exit codes, the contract with build pipelines:
@@ -13,12 +13,11 @@ export const EXIT = { ok: 0, failed: 1, usage: 2 };
 // The local server. `--api-url` or QA_API_URL point the runner at another server.
 export const DEFAULT_API_URL = 'http://localhost:5001';
 
-// The command's name as people type it: `replayable` from the npm package (bin/replayable.js says so),
-// `qa-runner` inside the Replayable repository and the desktop app.
-export const NAME = /^[a-z][a-z0-9-]{0,30}$/.test(process.env.QA_CLI_NAME || '') ? process.env.QA_CLI_NAME : 'qa-runner';
+// The command's name as people type it (scripts/build-runner-package.mjs builds it for other computers).
+export const NAME = /^[a-z][a-z0-9-]{0,30}$/.test(process.env.QA_CLI_NAME || '') ? process.env.QA_CLI_NAME : 'replayable-runner';
 export const COMMANDS = ['worker', 'run', 'run-batch', 'browsers'];
 
-// The browser engines `qa-runner browsers install` knows.
+// The browser engines `replayable-runner browsers install` knows.
 export const BROWSERS = ['chromium', 'firefox', 'webkit'];
 
 const GENERAL = `${NAME}: run Replayable tests on this computer or in a build pipeline.
@@ -57,7 +56,7 @@ Options
   --name <name>           The name shown in the dashboard (default: this computer's name)
   --evidence device|cloud Where screenshots are kept (default device, or QA_EVIDENCE)
                           device: on this computer, shown in reports while the runner is on
-                          cloud:  uploaded and kept with the report (part of Pro)
+                          cloud:  uploaded and kept with the report
   --serve-port <port>     Local port the dashboard loads device screenshots from
                           (default 4711, or QA_EVIDENCE_PORT)
   --headed                Show the browser window while tests run
@@ -106,7 +105,7 @@ Usage
   ${NAME} run-batch --plan <name> [--env <environment name>] --api-key <key> [options]
 
 Without --here the tests run where your organization's runs normally go (a connected
-computer, or the cloud on plans that include it); this command only starts the batch and
+computer, or the server's own runner); this command only starts the batch and
 waits. With --here they run on this computer, two at a time (--parallel), and nowhere else: the
 build machine of your pipeline (it needs Chromium: npx playwright@1.62.1 install --with-deps chromium).
 

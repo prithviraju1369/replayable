@@ -1,5 +1,5 @@
 // The accepted look of a "Looks the same as last time" step, and the pictures runs offer
-// (migration 105 has the two tables in words). A picture is a PNG; its size is read from
+// (tables step_looks and run_look_offers). A picture is a PNG; its size is read from
 // its own header here, never taken on a caller's word.
 import { query } from '../db/connection.js';
 import * as usageService from './usageService.js';

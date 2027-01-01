@@ -67,14 +67,14 @@ test('installEngine refuses anything that is not one of the three engines, befor
 });
 
 test('the missing-browser sentence says where THIS kind of worker gets the browser', () => {
-  assert.match(installHint('firefox', 'cli'), /qa-runner browsers install firefox/);
+  assert.match(installHint('firefox', 'cli'), /replayable-runner browsers install firefox/);
   assert.match(installHint('webkit', 'desktop'), /Browsers on this computer/);
   assert.match(installHint('firefox', undefined), /npx playwright install firefox/);
   const missing = new Error("browserType.launch: Executable doesn't exist at /x/firefox");
   const before = process.env.QA_BROWSER_INSTALL_HINT;
   try {
     process.env.QA_BROWSER_INSTALL_HINT = 'cli';
-    assert.equal(startFailureReason(missing, { engine: 'firefox' }), 'Firefox is not installed on this computer. Install it with "qa-runner browsers install firefox", or run it in the cloud.');
+    assert.equal(startFailureReason(missing, { engine: 'firefox' }), 'Firefox is not installed on this computer. Install it with "replayable-runner browsers install firefox", or run it in the cloud.');
   } finally { if (before === undefined) delete process.env.QA_BROWSER_INSTALL_HINT; else process.env.QA_BROWSER_INSTALL_HINT = before; }
 });
 

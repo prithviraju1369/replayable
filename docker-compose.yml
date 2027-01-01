@@ -1,7 +1,8 @@
 # Everything on this computer: the database, the server, one runner and the dashboard.
-#   cp .env.example .env    then fill in the four secrets (openssl rand -hex 32 for each)
+#   cp .env.example .env    then fill in the three keys (openssl rand -hex 32 for each)
 #   docker compose up -d --build
-#   open http://localhost:3000    (practice shop: /demo, docs: /docs)
+#   open http://localhost:3000    (docs: /docs; practice shop: http://localhost:4400/demo)
+# Every setting of .env reaches the server; what is listed under `environment` is fixed here.
 services:
   postgres:
     image: postgres:16
@@ -25,24 +26,15 @@ services:
       dockerfile: backend/Dockerfile
     ports:
       - "5001:5001"
+    env_file: .env
     environment:
       DATABASE_URL: postgresql://qa:qa@postgres:5432/replayable
       BACKEND_PORT: "5001"
       EXECUTION_MODE: queue
       SCREENSHOTS_DIR: /app/screenshots
-      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?set SECRET_ENCRYPTION_KEY in .env}
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET in .env}
       RUNNER_KEY: ${RUNNER_KEY:?set RUNNER_KEY in .env}
-      QA_DASHBOARD_KEY: ${QA_DASHBOARD_KEY:-}
-      QA_CI_KEY: ${QA_CI_KEY:-}
-      STAFF_EMAILS: ${STAFF_EMAILS:-}
-      ACCESS_MODE: ${ACCESS_MODE:-open}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      JIRA_CLIENT_ID: ${JIRA_CLIENT_ID:-}
-      JIRA_CLIENT_SECRET: ${JIRA_CLIENT_SECRET:-}
-      CLOUD_RUNS_AT_ONCE: ${CLOUD_RUNS_AT_ONCE:-}
     volumes:
       - screenshots:/app/screenshots
     depends_on:
@@ -58,7 +50,12 @@ services:
       HEADLESS: "true"
       RUNNER_KEY: ${RUNNER_KEY:?set RUNNER_KEY in .env}
       BACKEND_URL: http://backend:5001
-      WORKER_CONCURRENCY: "2"
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-}
+      DRAIN_TIMEOUT_SECONDS: ${DRAIN_TIMEOUT_SECONDS:-}
+      NODE_ENV: ${NODE_ENV:-}
+      EGRESS_GUARD: ${EGRESS_GUARD:-}
+      AGENT_LIVE_VIEW: ${AGENT_LIVE_VIEW:-}
     volumes:
       - screenshots:/app/screenshots
     depends_on:
@@ -67,10 +64,22 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        VITE_DESKTOP_DOWNLOAD_URL: ${VITE_DESKTOP_DOWNLOAD_URL:-}
+        VITE_RECORDER_INSTALL_URL: ${VITE_RECORDER_INSTALL_URL:-}
     ports:
       - "3000:3000"
     depends_on:
       - backend
+
+  # The practice shop, on an address of its own: the recorder never records the dashboard's.
+  shop:
+    image: node:20-slim
+    command: node /site/demo/serve.mjs
+    ports:
+      - "4400:4400"
+    volumes:
+      - ./site:/site:ro
 
 volumes:
   pgdata:

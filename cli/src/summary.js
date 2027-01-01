@@ -70,7 +70,7 @@ export async function leaseRun(api, workerId, runId, { timeoutMs = 60_000, pollM
       if (leased.job.run_id === runId) return leased.job;
       // Only a backend from before run-scoped leases does this. The job is somebody
       // else's: leave it untouched (its lease expires and it is queued again) and stop.
-      throw new Error('The platform leased a different run to this one-shot worker. Update the platform (lease by run id) before using `qa-runner run`.');
+      throw new Error('The platform leased a different run to this one-shot worker. Update the platform (lease by run id) before using `replayable-runner run`.');
     }
     await sleep(pollMs);
   }

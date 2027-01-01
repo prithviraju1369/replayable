@@ -1,13 +1,11 @@
 // Retention sweeper. A TEST is never removed by age: only what its runs left behind, each
-// on its own period from the organization's plan (lib/plans.js `keep`, days; null = kept):
+// on its own period (lib/capabilities.js `keep`: the KEEP_…_DAYS settings; null = kept):
 //   results      the runs themselves, with their steps, errors and everything hanging off them
 //   networkLogs  a run's network log (about 0.6 MB a run, in the database)
 //   screenshots  a run's pictures: files on disk or in S3, and the pictures a run in the
 //                browser stored inline in its results
 //   audit log    its entries, for as long as results are kept and never under a year
-//                (lib/audit.js auditKeepDays), on every plan
-// Until 2026-11-14 the sweep deleted whole tests by the date they were recorded, so a
-// customer's suite disappeared after 30 days on Free and a year on Pro.
+//                (lib/audit.js auditKeepDays)
 //
 // Runs daily from the backend process and on demand via `npm run sweep -w @replayable/backend`.
 import { query } from '../db/connection.js';
@@ -31,10 +29,11 @@ export function periodsFor(plan) {
   return { results, networkLogs: within(keep.networkLogs ?? null), screenshots: within(keep.screenshots ?? null) };
 }
 
-export async function sweepRetention({ dryRun = false, log = console } = {}) {
+// `only`: the ids of the workspaces to sweep (the tests'); without it, every workspace.
+export async function sweepRetention({ dryRun = false, log = console, only = null } = {}) {
   // What one run handed to the next (services/handoverService.js) is kept a day at most.
   if (!dryRun) await removeExpiredHandovers().catch(err => log.error?.('[retention] handovers:', err.message));
-  const { rows: orgs } = await query('SELECT id, name FROM organizations');
+  const { rows: orgs } = await query('SELECT id, name FROM organizations WHERE $1::uuid[] IS NULL OR id = ANY($1)', [only]);
   const plan = capabilities();
   const summary = [];
   for (const org of orgs) {

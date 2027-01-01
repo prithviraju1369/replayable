@@ -8,7 +8,7 @@ const ERROR = {
   properties: {
     ok: { const: false },
     error: { type: 'string', description: 'What went wrong, in words.' },
-    code: { type: 'string', description: 'A stable code when there is one: PLAN_REQUIRED, CAP_REACHED, CREDITS_REQUIRED, NO_WORKER, KEY_SCOPE, VARIABLES_UNRESOLVED.' },
+    code: { type: 'string', description: 'A stable code when there is one: NO_WORKER, KEY_SCOPE, VARIABLES_UNRESOLVED.' },
     hint: { type: 'string' },
   },
 };

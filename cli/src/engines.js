@@ -61,17 +61,17 @@ export async function prepareEngine(payload, { installOnDemand = false, isInstal
   return { engine, downloaded: true };
 }
 
-// `qa-runner browsers`: one line per engine.
+// `replayable-runner browsers`: one line per engine.
 export function browserListLines(installed) {
   const lines = ['Browsers on this computer'];
   for (const id of ALL) {
     const label = id === 'webkit' ? "WebKit (Safari's engine)" : NAMES[id];
-    lines.push(`  ${label.padEnd(26)}${installed.includes(id) ? 'installed' : `not installed   ${process.env.QA_CLI_NAME || 'qa-runner'} browsers install ${id}`}`);
+    lines.push(`  ${label.padEnd(26)}${installed.includes(id) ? 'installed' : `not installed   ${process.env.QA_CLI_NAME || 'replayable-runner'} browsers install ${id}`}`);
   }
   return lines;
 }
 
-// `qa-runner browsers install firefox webkit`: each in turn. → exit code (0 all installed, 1 not).
+// `replayable-runner browsers install firefox webkit`: each in turn. → exit code (0 all installed, 1 not).
 export async function installBrowsers(engines, { isInstalled, download, out = console } = {}) {
   let failed = 0;
   for (const engine of engines) {

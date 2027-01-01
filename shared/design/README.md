@@ -37,7 +37,6 @@ releases, in the manner of today's best developer tools.
 2. `node shared/design/build.js` — regenerates `tokens.css` and `tokens.js` and copies them to:
    - `frontend/src/design/` (dashboard, imported by `index.css` and mapped into Tailwind)
    - `desktop/src/renderer/tokens.css`
-   - `../browser-agent/browser-agent/ui/tokens.css`
    - `../replayable-recorder/src/design/` (overlay inline styles import `tokens.js`)
 3. Commit the JSON and all generated copies together.
 

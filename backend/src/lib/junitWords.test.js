@@ -156,7 +156,7 @@ test('a test that ran and checks nothing is a passed test with checks="0", never
   assert.ok(junitXml({ name: 'x', cases: [{ title: 'n', outcome: 'notChecked' }] }).includes('<property name="checks" value="0"/>'));
 });
 
-// Harness and other CI servers show this text and no pictures (owner 2026-12-17): each failed step links to its screenshot.
+// Harness and other CI servers show this text and no pictures: each failed step links to its screenshot.
 test('a failed step in the file links to the run page opened at that step, where its screenshot is', () => {
   const url = 'http://localhost:3000/runs/r1/results';
   const problems = [{ step: 9, text: 'Click “New York”', error: 'Covered' }, { step: 11, text: 'Click “Done”', error: 'Not found' }];

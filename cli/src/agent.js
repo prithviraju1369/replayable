@@ -1,4 +1,4 @@
-// `qa-runner agent`: one run of the AI agent on this machine, driven over stdin / stdout by
+// `replayable-runner agent`: one run of the AI agent on this machine, driven over stdin / stdout by
 // whatever started it (the desktop app). Not a command for people to type.
 //
 //   stdin, first line   { apiUrl, token, instruction, targetUrl, projectId, variables?, headless?, proxy? }

@@ -1,4 +1,10 @@
-name: Run QA Session(s)
+# A workflow you start by hand, with a choice of test, tag or story. It runs the tests on GitHub's
+# machine. Put it in .github/workflows/ of YOUR repository, with two things beside it:
+#   - the runner's file, replayable-runner-1.0.0.tgz, at the root (built once with
+#     `npm run build:runner` in the Replayable repository; it is not on npm)
+#   - two secrets: QA_API_URL (the address of your Replayable server, reachable from GitHub)
+#     and QA_CI_KEY (a Pipeline key from Settings → API keys)
+name: Run Replayable tests
 
 on:
   workflow_dispatch:
@@ -12,7 +18,7 @@ on:
           - tag
           - story
       session_id:
-        description: 'Session ID (mode=session only)'
+        description: 'Test ID: the last part of the address of the test’s page (mode=session only)'
         required: false
         type: string
       tag:
@@ -24,7 +30,7 @@ on:
         required: false
         type: string
       environment:
-        description: 'Environment name (mode=tag/story only, e.g. prod, staging)'
+        description: 'Environment name (required with tag and story, e.g. Staging)'
         required: false
         type: string
       project_ids:
@@ -35,58 +41,42 @@ on:
 jobs:
   run-qa:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: cli
+    env:
+      QA_API_URL: ${{ secrets.QA_API_URL }}
+      QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install CLI dependencies
-        run: npm install
+      - name: Install the runner from its file
+        run: npm install -g ./replayable-runner-1.0.0.tgz
 
-      - name: Install Playwright browser (mode=session only)
-        if: inputs.mode == 'session'
-        run: npx playwright install --with-deps chromium
+      - name: Install the browser
+        run: npx playwright@1.62.1 install --with-deps chromium
 
-      - name: Validate inputs
-        run: |
-          if [ "${{ inputs.mode }}" = "session" ] && [ -z "${{ inputs.session_id }}" ]; then
-            echo "::error::mode=session requires session_id"
-            exit 1
-          fi
-          if [ "${{ inputs.mode }}" = "tag" ] && { [ -z "${{ inputs.tag }}" ] || [ -z "${{ inputs.environment }}" ]; }; then
-            echo "::error::mode=tag requires tag and environment"
-            exit 1
-          fi
-          if [ "${{ inputs.mode }}" = "story" ] && { [ -z "${{ inputs.story }}" ] || [ -z "${{ inputs.environment }}" ]; }; then
-            echo "::error::mode=story requires story and environment"
-            exit 1
-          fi
-
-      - name: Run individual session
-        if: inputs.mode == 'session'
+      - name: Run
+        # What was typed into the form reaches the script as variables, never as part of it.
         env:
-          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
-        run: node src/index.js run "${{ inputs.session_id }}" --api-url "${{ secrets.QA_API_URL }}" --sync
-
-      - name: Run by tag
-        if: inputs.mode == 'tag'
-        env:
-          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
+          MODE: ${{ inputs.mode }}
+          TEST_ID: ${{ inputs.session_id }}
+          TAG: ${{ inputs.tag }}
+          STORY: ${{ inputs.story }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          PROJECT_IDS: ${{ inputs.project_ids }}
         run: |
-          node src/index.js run-batch --tag "${{ inputs.tag }}" --env "${{ inputs.environment }}" \
-            --api-url "${{ secrets.QA_API_URL }}" \
-            ${{ inputs.project_ids != '' && format('--project-ids {0}', inputs.project_ids) || '' }}
+          case "$MODE" in
+            session) replayable-runner run "$TEST_ID" ${ENVIRONMENT:+--env "$ENVIRONMENT"} ;;
+            tag)     replayable-runner run-batch --here --tag "$TAG" --env "$ENVIRONMENT" ${PROJECT_IDS:+--project-ids "$PROJECT_IDS"} --junit results.xml ;;
+            story)   replayable-runner run-batch --here --story "$STORY" --env "$ENVIRONMENT" ${PROJECT_IDS:+--project-ids "$PROJECT_IDS"} --junit results.xml ;;
+          esac
 
-      - name: Run by story
-        if: inputs.mode == 'story'
-        env:
-          QA_CI_KEY: ${{ secrets.QA_CI_KEY }}
-        run: |
-          node src/index.js run-batch --story "${{ inputs.story }}" --env "${{ inputs.environment }}" \
-            --api-url "${{ secrets.QA_API_URL }}" \
-            ${{ inputs.project_ids != '' && format('--project-ids {0}', inputs.project_ids) || '' }}
+      - name: Keep the results
+        if: always() && inputs.mode != 'session'
+        uses: actions/upload-artifact@v4
+        with:
+          name: replayable-results
+          path: results.xml
+          if-no-files-found: ignore

@@ -26,7 +26,7 @@ export async function record(orgId, kind, quantity, { runId = null, meta = {} } 
   return rows[0];
 }
 
-// ---- What the organization keeps on our side (migration 084, table run_storage) ----
+// ---- What the organization keeps on our side (table run_storage) ----
 // Pictures and network logs, per run. One indexed sum per organization: no walk through
 // runs and no listing of the bucket. The rows go with their runs; the retention sweep
 // zeroes a part when it removes only that part (releaseForRuns).

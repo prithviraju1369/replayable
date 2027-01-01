@@ -22,7 +22,7 @@
     <section class="card">
       <h2 style="margin-top:0">Start here</h2>
       <ol style="padding-left:20px;margin:0">
-        <li>Add the <a href="/extension">Replayable Recorder</a> to Chrome and sign in to <a href="http://localhost:3000">Replayable</a>.</li>
+        <li>Add the <a href="http://localhost:3000/docs#install-recorder">Replayable Recorder</a> to Chrome and sign in to <a href="http://localhost:3000">Replayable</a>.</li>
         <li>Make a project called “Practice shop”.</li>
         <li>Open <a href="/demo/login">Sign in</a>, click the recorder’s icon and press “Record this site”.</li>
         <li>Every page has a closed panel, “How to use this page with Replayable”, with the tests to record there.</li>
@@ -44,7 +44,7 @@
   <div class="grid" id="areas"></div>
 
   <h2 id="copies">A live copy and a staging copy</h2>
-  <p class="lead">This shop at <code>http://localhost:3000/demo</code> is the <b>live</b> copy. The same files served from any other address are a <b>staging</b> copy: a yellow ribbon says so, and three things differ on purpose: sorting by price is wrong, the Page health lab’s banner looks different, and the Design system’s card and button are off by a few pixels. Run a copy on your own computer with <code>node site/demo/serve.mjs</code>: <code>http://localhost:4400/demo</code> is staging and <code>http://live.localhost:4400/demo</code> is live. In Replayable make two environments, one for each website address, and run the same test in both. Your own computer (the desktop app) reaches a copy on localhost; the cloud does not.</p>
+  <p class="lead">This shop at <code>http://localhost:4400/demo</code> is the <b>live</b> copy. The same shop at <code>http://staging.localhost:4400/demo</code> is a <b>staging</b> copy: a yellow ribbon says so, and three things differ on purpose: sorting by price is wrong, the Page health lab’s banner looks different, and the Design system’s card and button are off by a few pixels. In Replayable make two environments, one for each website address, and run the same test in both. Both addresses are on your own computer, so the desktop app or the recorder in this browser runs these tests; the server’s own runner does not reach them.</p>
 
   <h2 id="features">Where each feature can be shown</h2>
   <p class="lead">Every feature of a test, and of the platform around it, with the place in this shop to show it.</p>

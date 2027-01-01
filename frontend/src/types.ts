@@ -216,31 +216,31 @@ export interface Action {
   value: string | null;
   visual_check_data: any | null;
   warn_only: boolean;
-  /** Run only when the element shows up; skipped (not failed) otherwise (migration 094). */
+  /** Run only when the element shows up; skipped (not failed) otherwise. */
   only_if_shown?: boolean;
   /** A run finds its element with its first selector, or fails. */
   first_selector_only?: boolean;
   /** How to find another one of its kind when the page shows other data (migration 020, lib/anotherItem.ts). */
   by_kind?: unknown;
-  /** A fill entered with the keyboard: replayed key by key (migration 102). */
+  /** A fill entered with the keyboard: replayed key by key. */
   typed?: boolean;
-  /** A typed fill that types over what the field holds, never emptying it (migration 130). */
+  /** A typed fill that types over what the field holds, never emptying it. */
   typed_over?: boolean;
-  /** "Turn this step off": a run leaves the step out until it is switched on again (migration 131). */
+  /** "Turn this step off": a run leaves the step out until it is switched on again. */
   turned_off?: boolean;
   extra_headers: Record<string, string> | null;
   /** Where the step happened when it was recorded inside an iframe: the frames from the page down. */
   frame_chain?: { selectors: string[]; url: string | null; name: string | null }[] | null;
   /** What the code this step came from says about it (tests brought over from code). */
   code?: import('./lib/stepWords.js').StepCode | null;
-  /** A known fault: the run passes while this step fails, and turns red the day it passes (migration 128). */
+  /** A known fault: the run passes while this step fails, and turns red the day it passes. */
   known_fault?: import('./lib/knownFault').KnownFault | null;
   /** A network check without a time of its own whose request came late in the recording: how long a run waits (backend lib/recordedWait.js). */
   recorded_wait_ms?: number;
   created_at: string;
 }
 
-/** The browser of a cross-browser run (backend lib/browserstack.js, migration 034): either a
+/** The browser of a cross-browser run (backend lib/browserstack.js): either a
  *  BrowserStack target chosen at creation plus the remote session the runner reported
  *  (`provider: 'browserstack'`), or one of the built-in engines our own runner launched
  *  (`provider: 'local'`, `engine`: chromium | firefox | webkit; no os, no session). */
@@ -308,7 +308,7 @@ export interface Run {
   failure_line?: string | null;
   /** In lists of runs: the step a failed run is said to have failed at, as its page says it ("Failed at step 7"); null when no step failed. */
   first_failed_step?: number | null;
-  /** Steps the run was dispatched with (null on runs from before migration 035). */
+  /** Steps the run was dispatched with (null on old runs). */
   expected_steps?: number | null;
   /** Why the run failed when no step result says so (lease lost, variables, missing results). */
   failure_reason?: string | null;
@@ -348,11 +348,11 @@ export interface RunResult {
   only_if_shown?: boolean;
   /** A run finds its element with its first selector, or fails. */
   first_selector_only?: boolean;
-  /** A fill entered with the keyboard: replayed key by key (migration 102). */
+  /** A fill entered with the keyboard: replayed key by key. */
   typed?: boolean;
-  /** A typed fill that types over what the field holds, never emptying it (migration 130). */
+  /** A typed fill that types over what the field holds, never emptying it. */
   typed_over?: boolean;
-  /** "Turn this step off": a run leaves the step out until it is switched on again (migration 131). */
+  /** "Turn this step off": a run leaves the step out until it is switched on again. */
   turned_off?: boolean;
   /** The step came from another test this one uses: its id and name, and the number of the
    *  step of THIS test that brought it (backend lib/includedTests.js). */
@@ -370,7 +370,7 @@ export interface RunResult {
   screenshot_link?: string | null;
   error_message: string | null;
   selector_used: string | null;
-  /** Which locator of the chain matched and what happened to the others (runs after migration 029). */
+  /** Which locator of the chain matched and what happened to the others. */
   locator_log?: any | null;
   visual_comparison: any | null;
   execution_time_ms: number | null;

@@ -1,4 +1,4 @@
--- Run plans, part 2 (owner 2026-12-14): the tests of a group run one after another on ONE computer,
+-- Run plans, part 2: the tests of a group run one after another on ONE computer,
 -- in one browser kept open between them (runner engine/groupSession.js).
 --   runs.group_key / group_pos : the group a run belongs to in its batch, and its place in it
 --   jobs.pinned_worker_id      : only this computer may take the job (the one that ran the group so far)

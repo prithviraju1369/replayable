@@ -13,7 +13,7 @@ const WEB = { extension: false };
 test('my own idle computer: said by name, and that it costs nothing', () => {
   const s = describeRoute(route(), WEB);
   assert.equal(s.title, 'Runs on your computer');
-  assert.match(s.detail, /MacBook-Pro is online and idle/); assert.match(s.detail, /free and unlimited/);
+  assert.match(s.detail, /MacBook-Pro is online and idle/); assert.match(s.detail, /as many tests there as you like/);
   assert.deepEqual([s.place, s.canRun, s.execution, s.tone], ['computer', true, 'auto', 'ok']);
 });
 
@@ -38,8 +38,8 @@ test('the cloud: at once when no computer is online, after the grace when they a
   const off = describeRoute(route({ place: 'cloud', reason: 'no-computer', computer: null, computersOnline: 0 }), WEB);
   assert.equal(off.title, 'Runs in the cloud'); assert.match(off.detail, /None of your computers is online/); assert.deepEqual(off.actions, ['open-app']);
   const never = describeRoute(route({ place: 'cloud', reason: 'no-computer', computer: null, computers: 0, computersOnline: 0 }), WEB);
-  assert.match(never.detail, /To run for free instead, open the desktop app/);
-  assert.equal(describeRoute(route({ place: 'cloud', reason: 'cloud', computer: null, kind: 'hosted' }), WEB).detail, "On Replayable's servers.");
+  assert.match(never.detail, /To run it on a computer of yours instead, open the desktop app/);
+  assert.equal(describeRoute(route({ place: 'cloud', reason: 'cloud', computer: null, kind: 'hosted' }), WEB).detail, "On the server's own runner.");
   // The computer is online: what is missing is the browser, and the sentence says that.
   const fox = describeRoute(route({ place: 'cloud', reason: 'engine-missing', computer: null }), WEB);
   assert.match(fox.detail, /not installed on a computer of yours that is online/); assert.doesNotMatch(fox.detail, /None of your computers/);
@@ -60,7 +60,7 @@ test('nothing can run: says so and asks for the desktop app, by what is missing'
   const noComputer = describeRoute(none({ computers: 0, registered: 0 }), WEB);
   assert.equal(noComputer.title, 'One step left: choose where to run this test');
   assert.equal(describeRoute(none({ computers: 0, registered: 0 }), { ...WEB, general: true }).title, 'One step left: choose where to run your tests');
-  assert.match(noComputer.detail, /download the Replayable app, open it and sign in/); assert.match(noComputer.detail, /free and unlimited/);
+  assert.match(noComputer.detail, /get the Replayable app, open it and sign in/); assert.doesNotMatch(noComputer.detail, /free|minutes/);
   assert.deepEqual(noComputer.actions, ['get-app', 'open-app', 'get-extension']);
   const offline = describeRoute(none(), WEB);
   assert.equal(offline.title, 'Open the app to run this test'); assert.match(offline.detail, /not connected right now\. Open the Replayable app on it/); assert.equal(offline.actions[0], 'open-app');
@@ -105,7 +105,7 @@ test('inside the desktop app, a run the cloud takes says why this computer does 
   assert.equal(describeRoute(toCloud, w('starting')).title, 'Runs in the cloud while this computer gets ready');
   assert.match(describeRoute(toCloud, w('crashed')).detail, /stopped unexpectedly/);
   const failed = describeRoute(toCloud, w('stopped', 'Could not prepare the browser (code 1)'));
-  assert.match(failed.detail, /^This computer cannot run it yet\. Could not prepare the browser \(code 1\)\. Until that is solved, this run goes to Replayable's servers/);
+  assert.match(failed.detail, /^This computer cannot run it yet\. Could not prepare the browser \(code 1\)\. Until that is solved, this run goes to the server's own runner/);
   assert.match(describeRoute(toCloud, w('stopped', null, 'Only an owner or admin can allow this computer.')).detail, /allow this computer\. Until that is solved/);
   // A failure is never waited for, whatever the moment.
   assert.equal(describeRoute(toCloud, w('running', 'x', null, true)).place, 'cloud');
@@ -123,7 +123,7 @@ test('inside the desktop app, one person with several computers: this one is "th
   // The platform sends it to the computer the person is at.
   const here = describeRoute(route({ computer: pc({ name: 'cpc-pc' }) }), w('running'));
   assert.equal(here.title, 'Runs on this computer');
-  assert.match(here.detail, /free and unlimited/);
+  assert.match(here.detail, /as many tests there as you like/);
   // It sends it to their other computer: said by name, with why this one is not taking it
   // and what happens to the screenshots.
   const other = describeRoute(route({ computer: pc({ name: 'MacBook-Pro' }) }), w('stopped', 'Could not prepare the browser (code 1)'));
@@ -148,7 +148,7 @@ test('inside the desktop app while this computer is getting ready: the run waits
   assert.equal(other.detail, 'This computer is getting ready: the first start downloads the test browser, which takes about a minute. The run waits for it. If it is not ready after 90 seconds, the run goes to your other computer, MacBook-Pro.');
   assert.deepEqual([other.place, other.canRun, other.execution, other.tone], ['computer', true, 'auto', 'ok']);
   // So would the cloud, or a teammate's computer.
-  assert.match(describeRoute(route({ place: 'cloud', reason: 'no-computer', computer: null, online: 0, computersOnline: 0, hold: 90 }), w('starting')).detail, /after 90 seconds, the run goes to the cloud and uses cloud minutes\.$/);
+  assert.match(describeRoute(route({ place: 'cloud', reason: 'no-computer', computer: null, online: 0, computersOnline: 0, hold: 90 }), w('starting')).detail, /after 90 seconds, the run goes to the cloud \(the server’s own runner\)\.$/);
   assert.match(describeRoute(route({ reason: 'teammate', computer: pc({ mine: false, ownerName: 'Asha', name: 'asha-mbp' }), hold: 90 }), w('starting')).detail, /the run goes to Asha's computer \(asha-mbp\)\.$/);
   // The server does not hold it (an older server, a run only the cloud takes, Firefox): what was said before stands.
   assert.equal(describeRoute(route({ computer: pc({ name: 'MacBook-Pro' }) }), w('starting')).title, 'Runs on your other computer, MacBook-Pro');

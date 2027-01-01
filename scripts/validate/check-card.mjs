@@ -44,7 +44,7 @@ const card = (p) => p.locator(`${O} [role=dialog]`);
 const lines = async (p) => (await card(p).locator('label').allInnerTexts()).map(t => t.split('\n')[0].trim());
 const tick = async (p, text) => { await card(p).locator('label').filter({ hasText: text }).first().locator('input[type=checkbox]').check(); await sleep(250); };
 const press = async (p, name) => { await card(p).locator('button').filter({ hasText: name }).last().click(); await sleep(800); };
-const recording = async (p) => /Recording \d+ steps? \+ Add check/.test((await p.locator(O).innerText()).replace(/\s+/g, ' ')) && await card(p).count() === 0;
+const recording = async (p) => /Rec(ording)? \d+ steps? \+ Add check/.test((await p.locator(O).innerText()).replace(/\s+/g, ' ')) && await card(p).count() === 0;
 const spec = (a) => { try { return JSON.parse(a.value); } catch { return {}; } };
 const want = (process.argv[2] || 'hosted').split(',');
 
@@ -89,7 +89,7 @@ try {
   await p.locator('.card:nth-child(2) .price').click(); await sleep(700);
   const several = await lines(p);
   const subjectSaid = (await card(p).locator('[data-testid=values-subject]').innerText()).replace(/\s+/g, ' ');
-  check(/^You clicked 2 prices\. There are 3 like them on (the|this) page\./.test(subjectSaid) && /All 3 like the 2 you clicked/.test(await card(p).innerText()) && /You clicked a second value: now checking 2 values together/.test(await card(p).innerText()), `a second value turns the card into several values, and the card says so: all three prices (${subjectSaid})`);
+  check(/^You clicked 2 prices\. There are 3 like them on (the|this) page\./.test(subjectSaid) && /All 3 like the 2 you clicked/.test(await card(p).innerText()), `a second value turns the card into several values, and the card says so: all three prices (${subjectSaid})`);
   check(several.length <= 4 && several.includes('They are sorted low to high') && several.includes('There are 3 of them') && several.some(l => /^They add up to 63/.test(l)), `at most four lines that could be true of them (${several.join(' | ')})`);
   check(!/More checks|In sequence|Exactly these|Leave one out|next pages/i.test(await card(p).innerText().then(t => t.replace(/Other rules \(.*?\)/, ''))), 'no further lists of rules in the recorder');
   await tick(p, 'They are sorted low to high'); await press(p, /^Add check$/);

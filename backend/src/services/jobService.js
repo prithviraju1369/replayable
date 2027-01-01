@@ -119,7 +119,7 @@ export async function hasOnlineLocalWorker(orgId) {
   return rows.length > 0;
 }
 
-// ---- Whose computer a worker is, and whether it takes teammates' runs (migration 095) ----
+// ---- Whose computer a worker is, and whether it takes teammates' runs ----
 // The desktop app says who is signed in on its computer (POST /workers/claim) with the two
 // things only that app holds together: the person's own sign-in (who) and the worker key
 // that computer registered with (which computer). A name is no proof, a teammate can read
@@ -236,7 +236,7 @@ const mayTakeSql = (w, j) => `(
 // included) leaves the job to such a computer while one is online, and takes it only when
 // there is none, so that the run ends with "Firefox is not installed on this computer"
 // instead of waiting for ever. Chromium jobs, BrowserStack jobs and a lease for one named
-// run (`qa-runner run`, $5) are not affected; `w.id = $1` is the leasing worker.
+// run (`replayable-runner run`, $5) are not affected; `w.id = $1` is the leasing worker.
 // A computer whose app is too old leaves the job alone. When only computers may take it and
 // none that is new enough is online, it does take it, so that the run ends with "update the
 // app there" instead of waiting for ever.
@@ -265,7 +265,7 @@ export const ENGINE_CAPABLE_SQL = `(
 // ---- Who takes a job (lib/runRoute.js has the rules in words) ----
 // The asker's own computer takes their job at once. Any other computer that may take it
 // does so when the asker has no computer online, or once the asker's computer has had
-// its chance. A lease for one named run (`qa-runner run`, $5) is not affected; `me` = $1.
+// its chance. A lease for one named run (`replayable-runner run`, $5) is not affected; `me` = $1.
 // Among the asker's own computers, the one the run was started from goes first: the others
 // take it when that one is not online, or has had its chance (it is busy with another test).
 const fromComputerTurn = `(
@@ -352,7 +352,7 @@ export async function hasComputerOnlineFor(orgId, { requestedBy = null, ownOnly 
 //                     { name, state: 'starting' } (lib/runRoute.js startedOn).
 // `waiting`: the run waits for another (services/runOrderService.js): nothing takes the job until it is queued.
 // `pinnedWorkerId`: only that computer may take the job (a pipeline's machine running its own batch:
-// `qa-runner run-batch --here`, routes/runs.js `onWorker`).
+// `replayable-runner run-batch --here`, routes/runs.js `onWorker`).
 export async function enqueue({ orgId, runId, payload, kindRequired = 'any', requestedBy = null, ownOnly = false, fromComputer = null, waiting = false, pinnedWorkerId = null }) {
   if (!['any', 'local', 'hosted'].includes(kindRequired)) throw new Error('kindRequired must be any, local or hosted');
   const started = fromComputerOf(fromComputer);
@@ -384,7 +384,7 @@ export async function enqueue({ orgId, runId, payload, kindRequired = 'any', req
 // An org-bound worker takes its org's jobs marked any/local; the hosted pool
 // (worker.org_id NULL) takes any org's jobs marked any/hosted, skipping an org that
 // already has as many hosted jobs in flight as its plan allows (caps.concurrentHostedRuns).
-// `runId` narrows the lease to one run's job: the one-shot CLI (`qa-runner run <session>`)
+// `runId` narrows the lease to one run's job: the one-shot CLI (`replayable-runner run <session>`)
 // must only ever take the job it queued, never another run waiting for a local worker.
 const HOSTED_LEASE_LOCK = 471100021; // arbitrary constant naming the hosted-lease critical section
 
@@ -406,7 +406,7 @@ export const GRID_PARALLEL_SQL = `(
         FROM organizations o WHERE o.id = jobs.org_id)
 )`;
 
-// `pinnedOnly`: only a job held for this worker (`qa-runner run-batch --here` takes its own batch's
+// `pinnedOnly`: only a job held for this worker (`replayable-runner run-batch --here` takes its own batch's
 // runs and nothing else of the organization's).
 export async function leaseNext(worker, { runId = null, pinnedOnly = false } = {}) {
   // The hosted pool checks each organization's concurrency cap inside this statement. Two
@@ -516,7 +516,7 @@ export async function heartbeat(jobId, workerId, attempt = null) {
 // organization's BrowserStack username and access key. Removed in EVERY way a job ends:
 // completed or failed by its worker (complete), failed by the reaper, never taken by any
 // worker (expireStaleQueuedJobs), or left behind by a run that was failed some other way
-// (failRunIfUnfinished: could not be queued, cancelled). Migration 070 did the same once
+// (failRunIfUnfinished: could not be queued, cancelled). It was done once
 // for the jobs that had already ended.
 export const PAYLOAD_SECRETS = ['variables', 'basicAuth', 'requestHeaders', 'figmaConfig', 'proxy'];
 export const SCRUBBED_SQL = (names) => `(payload - ${names}::text[]) || CASE WHEN payload ? 'grid' THEN jsonb_build_object('grid', (payload->'grid') - 'accessKey' - 'username') ELSE '{}'::jsonb END`;
@@ -733,7 +733,7 @@ export async function skipGroupsOfGoneComputers() {
     `SELECT j.run_id, r.group_key FROM jobs j JOIN workers w ON w.id = j.pinned_worker_id JOIN runs r ON r.id = j.run_id
       WHERE j.status = 'queued' AND w.last_seen_at < NOW() - make_interval(secs => $1::int)`, [GROUP_GONE_SECONDS]);
   const order = await import('./runOrderService.js');
-  // A run of a group, or of a batch held for a pipeline's machine (`qa-runner run-batch --here`).
+  // A run of a group, or of a batch held for a pipeline's machine (`replayable-runner run-batch --here`).
   for (const r of rows) await order.skipRun(r.run_id, r.group_key ? order.COMPUTER_GONE : order.PIPELINE_GONE).catch(() => {});
   // A group's next test its computer may never take (a newer app, a browser it lacks, an address
   // only another computer reaches, a cloud runner and a test only computers may run): skipped,

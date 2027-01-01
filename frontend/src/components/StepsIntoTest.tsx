@@ -325,7 +325,7 @@ export function RecordIntoDialog({ session, orgId, afterSequence, suggestedUrl, 
         </div>
       )}
       {status.state === 'connected' && !canRecordInto && (
-        <Callout tone="warning" title="Update the recorder">This version of the Replayable Recorder cannot add steps to an existing test. Update it in chrome://extensions (or reinstall it from the Chrome Web Store), then reload this page.</Callout>
+        <Callout tone="warning" title="Update the recorder">This version of the Replayable Recorder cannot add steps to an existing test. Build the current version, press Reload on its card in chrome://extensions, then reload this page.</Callout>
       )}
       {ready && (
         <>

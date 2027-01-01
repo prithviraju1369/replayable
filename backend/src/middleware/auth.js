@@ -133,13 +133,13 @@ export async function resolveAuth(token) {
 export async function requireAuth(req, res, next) {
   try {
     const auth = await resolveAuth(bearer(req));
+    const dashboard = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
     // `hint` is for a program or an agent reading the answer: how to authenticate, in words.
     // An MCP app reads this header to find out how a person signs in (RFC 9728).
     if (!auth && String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') === '/api/mcp') {
-      const base = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
-      res.set('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/api/mcp"${bearer(req) ? ', error="invalid_token"' : ''}`);
+      res.set('WWW-Authenticate', `Bearer resource_metadata="${dashboard}/.well-known/oauth-protected-resource/api/mcp"${bearer(req) ? ', error="invalid_token"' : ''}`);
     }
-    if (!auth) return res.status(401).json({ ok: false, error: 'Unauthorized', hint: 'Send "Authorization: Bearer <API key or session token>". Keys are created under Settings, API keys. See http://localhost:3000/docs' });
+    if (!auth) return res.status(401).json({ ok: false, error: 'Unauthorized', hint: `Send "Authorization: Bearer <API key or session token>". Keys are created under Settings, API keys. See ${dashboard}/docs` });
     req.auth = auth;
     req.orgId = auth.orgId;
     return next();

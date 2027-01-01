@@ -1,4 +1,4 @@
-// Auth, tenancy, plan gates, hand-off, ingestion idempotency, history integrity — API level.
+// Auth, tenancy, hand-off, ingestion idempotency, history integrity — API level.
 import { call, must, state, sleep, API } from './lib.mjs';
 const s=state(); const ok=[], bad=[]; const check=(name,cond,info='')=>{(cond?ok:bad).push(name+(cond?'':' :: '+info)); };
 // second org
@@ -11,14 +11,13 @@ const list2=await call('GET','/sessions?projectId='+s.projectId,undefined,t2); c
 // no token / bad token
 check('no token → 401',(await call('GET','/projects')).status===401); check('bad token → 401',(await call('GET','/projects',undefined,'nope')).status===401);
 check('worker key cannot read org members',[401,403].includes((await call('GET','/orgs/current/members',undefined,s.workerKey)).status));
-// free plan gates (other org is free)
+// a new workspace may do everything at once
 const p2=await must('POST','/projects',{name:'p'},t2); const sid2=(await must('POST','/sessions',{projectId:(p2.project||p2).id,title:'t'},t2)).session.id;
 await must('PUT',`/sessions/${sid2}/actions`,{actions:[{sequence:1,actionType:'navigate',url:'http://localhost:8940/login',locatorValues:[],capturedAt:Date.now(),arrivalIndex:1,clientId:crypto.randomUUID()}]},t2); await must('PUT',`/sessions/${sid2}/complete`,{},t2);
-let r=await call('POST',`/sessions/${sid2}/run`,{execution:'hosted'},t2); check(`free: hosted run refused (${r.status} ${r.code})`, r.status===403&&r.code==='PLAN_REQUIRED');
-r=await call('POST',`/sessions/${sid2}/run`,{execution:'auto'},t2); check(`free: auto without worker → ${r.status} ${r.code}`, r.status===409&&r.code==='NO_WORKER');
-r=await call('POST',`/sessions/${sid2}/run`,{execution:'browser'},t2); check(`free: run in browser allowed (${r.status})`, r.ok&&Array.isArray(r.job?.steps||r.job?.actions));
-await must('POST','/projects',{name:'p2'},t2); r=await call('POST','/projects',{name:'p3'},t2); check(`free: third project capped (${r.status} ${r.code})`, r.status===403&&r.code==='CAP_REACHED');
-r=await call('POST','/orgs/current/api-keys',{name:'ci',kind:'ci'},t2); check('free: CI key refused', r.status===403);
+let r=await call('POST',`/sessions/${sid2}/run`,{execution:'auto'},t2); check(`auto without worker → ${r.status} ${r.code}`, r.status===409&&r.code==='NO_WORKER');
+r=await call('POST',`/sessions/${sid2}/run`,{execution:'browser'},t2); check(`run in this browser allowed (${r.status})`, r.ok&&Array.isArray(r.job?.steps||r.job?.actions));
+await must('POST','/projects',{name:'p2'},t2); r=await call('POST','/projects',{name:'p3'},t2); check(`a third project is allowed (${r.status})`, r.ok);
+r=await call('POST','/orgs/current/api-keys',{name:'ci',kind:'ci'},t2); check(`a pipeline key is allowed (${r.status})`, r.ok);
 // hand-off (extension/desktop sign-in)
 const h=await must('POST','/auth/handoff/start',{client:'extension'}); const code=h.code, secret=h.secret;
 r=await call('POST',`/auth/handoff/${code}/claim`,{secret}); check(`handoff claim before approval → ${r.status}`, r.status===202);

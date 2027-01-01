@@ -1,4 +1,4 @@
-// A batch plan on its own page (owner 2026-12-14: "UI is looking bad … flow is completely unclear").
+// A batch plan on its own page.
 // Two parts, top to bottom: the groups (tests in order, in one browser) and the tests on their own.
 // Tests are put in a group by ticking them in the order they run. Every change is saved at once
 // (no draft): what you see is what runs, here, in CI and on schedules.
@@ -13,6 +13,7 @@ import { Check, ChevronDown, ChevronUp, Database, ListChecks, Pencil, Play, Plus
 import { Page, PageHeader, usePageTitle, Button, IconButton, Field, Input, Select, Callout, Badge, cx } from '../ui';
 import { useConfirm } from '../ui/confirm';
 import { useApp } from '../context/AppContext';
+import { CLI_COMMAND, onlyOnServer, serverOption } from '../lib/commandLine';
 import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, addPlanEnvironment, readJiraForPlan, fetchSession, fetchDatasets, fetchEnvironments, fetchDevices, fetchGridBrowsers, type SavedBatch, type SavedBatchTest, type SavedBatchInput, type PlanCopy, type OwnRow, fetchDatasetRows, type DeviceProfile, type LocalEngine, type GridBrowser , apiFetch } from '../lib/api';
 import { EntryEditor } from '../components/TestDataList';
 import { CopyButton, Prompt } from '../components/fromCode/parts';
@@ -91,7 +92,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
   // Which list of tests to tick is open: for a new group, for a group (its place), or for the plan itself.
   const [picking, setPicking] = useState<'new' | 'plan' | number | null>(null);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
-  // How many tests one batch may have on this workspace's plan (null = no limit, or not known: the server decides).
+  // How many tests one batch may have on this server (null = no limit, or not known: the server decides).
   const [batchLimit, setBatchLimit] = useState<number | null>(null);
   useEffect(() => { apiFetch<{ entitlements: { caps: { batchSize?: number | null } } }>('/orgs/current/entitlements').then(r => setBatchLimit(r.entitlements.caps.batchSize ?? null)).catch(() => {}); }, []);
   useEffect(() => setName(plan.name), [plan.name]);
@@ -307,7 +308,7 @@ function PlanEditor({ plan, environments, onSaved }: { plan: SavedBatch; environ
           </>}
         </p>
         {batchLimit != null && inAll > batchLimit && (
-          <Callout tone="warning" className="mb-5">This cannot start as it is: your workspace’s plan runs up to {batchLimit} tests in one batch, and this would be {inAll}. Choose fewer rows or tests, or <Link to="/plan" className="underline">see the plans</Link>.</Callout>
+          <Callout tone="warning" className="mb-5">This cannot start as it is: this server runs up to {batchLimit} tests in one batch, and this would be {inAll}. Choose fewer rows or tests.</Callout>
         )}
 
         {found && projects.length > 1 && (
@@ -525,8 +526,8 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
       )}
       <div className="mt-3 pt-3 border-t border-line" data-testid="run-plan-pipeline">
         <p className="text-xs font-medium text-ink mb-1">From your pipeline, on the pipeline’s own machine</p>
-        <Prompt>{`npx qa-runner run-batch --here --plan ${shellWord(plan.name)}${plan.parent_id && plan.environment_name ? ` --env ${shellWord(plan.environment_name)}` : ''} --junit results.xml`}</Prompt>
-        <p className="text-xs text-muted mt-1">Run it from a checkout of the Replayable repository (after npm install at its root). That machine needs Node.js 20 and the test browser (npx playwright@1.62.1 install --with-deps chromium), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.{remote.length > 0 && ' The BrowserStack browsers are opened from the server’s runner, not from that machine.'}</p>
+        <Prompt>{`${CLI_COMMAND} run-batch --here ${serverOption(window.location.origin)} --plan ${shellWord(plan.name)}${plan.parent_id && plan.environment_name ? ` --env ${shellWord(plan.environment_name)}` : ''} --junit results.xml`}</Prompt>
+        <p className="text-xs text-muted mt-1">That machine needs Node.js 20, the command-line runner and its test browser (<Link to="/workers" className="underline">Where tests run</Link> says how to install them, under “Advanced”), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.{remote.length > 0 && ' The BrowserStack browsers are opened from the server’s runner, not from that machine.'}{onlyOnServer(window.location.origin) && ' The address in the command is this computer’s own: for another machine, put the address under which it reaches this server.'}</p>
       </div>
       <p className="text-xs text-muted mt-3" data-testid="run-plan-elsewhere">
         {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}”{only} started from your pipeline, the command line or a schedule runs by this plan.</>

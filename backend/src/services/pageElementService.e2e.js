@@ -1,4 +1,4 @@
-// Page elements against the real database: every case the owner was told of on 2026-12-16.
+// Page elements against the real database: every case described in lib/pageElements.js.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { query, closePool } from '../db/connection.js';

@@ -38,7 +38,7 @@ export const locatorsOf = (row) => LOCATOR_COLUMNS.map((c) => row?.[c]).filter((
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
 export const sameFrame = (a, b) => JSON.stringify(stable(a ?? null)) === JSON.stringify(stable(b ?? null));
 // What a new step is matched by. Not the website: the same selectors are one element on every website
-// (owner, 2026-12-16), which also joins a staging site that has a name of its own with the live one.
+// which also joins a staging site that has a name of its own with the live one.
 export function fingerprintOf(locators, frameChain = null) {
   return crypto.createHash('sha256').update(JSON.stringify([locators, stable(frameChain ?? null)])).digest('hex');
 }
@@ -112,8 +112,7 @@ export function cleanName(name) {
 // A step keeps the words its element had when it was recorded or checked: what a click says ({ label,
 // within } in visual_check_data), what a check says it looks at (`target` in its value). A repaired
 // selector still finds the same thing, so they stay; when a person gives the element another name while
-// changing it, the steps say that name, or a step would say “Add to cart” and look at “Remove”
-//.
+// changing it, the steps say that name, or a step would say “Add to cart” and look at “Remove”.
 const SAYS_LABEL = new Set(['click', 'dblclick', 'rightclick', 'hover']);
 const SAYS_TARGET = new Set(['assert-element-has', 'remember', 'assert-accessible', 'assert-looks-same']);
 // "It is shown": the text is its name and is not compared, unless it checks that too (`validate`).

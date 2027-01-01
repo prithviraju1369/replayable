@@ -1064,7 +1064,7 @@ async function runJob(job, { reporter, signal, launchBrowser, allowStepDelay = t
         return Object.defineProperty({ failed: true }, 'page', { value: page, enumerable: false });
       }
     }
-    // The group's next test goes on from here, passed or failed (it runs in any case: owner 2026-12-14).
+    // The group's next test goes on from here, passed or failed (it runs in any case).
     if (group && !group.last && !sessionEnded && hung == null) {
       try { keepNext = { browser, engine, ...(grid ? { failed: hasFailure || gridFailed } : {}), state: await stateToKeep({ context, page, remembered }) }; }
       catch (err) { console.error(`[run ${runId}] what the next test of the group starts from could not be kept: ${String(err?.message || err).split('\n')[0]}`); }

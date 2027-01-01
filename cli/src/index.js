@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// qa-runner: run Replayable tests on this computer with the same engine the hosted runners
+// replayable-runner: run Replayable tests on this computer with the same engine the hosted runners
 // use. Commands: worker | run <test id> | run --file | run-batch (and `agent`, which the
 // desktop app drives). The command line, the help texts and the exit codes are in args.js;
 // README.md is the guide for people.
@@ -45,7 +45,7 @@ async function cmdRunFile({ file: filePath, headed, output: outputDir, test: wan
     // all its steps, also those another test brought in.
     plans.push({ title: t.title, actions, failWhen: t.failWhen });
   }
-  process.env.SCREENSHOTS_DIR = outputDir ? path.join(outputDir, 'screenshots') : path.join(os.tmpdir(), 'qa-runner');
+  process.env.SCREENSHOTS_DIR = outputDir ? path.join(outputDir, 'screenshots') : path.join(os.tmpdir(), 'replayable-runner');
   if (headed) process.env.HEADLESS = 'false';
   const { executeJob } = await import('@replayable/runner/src/engine/testExecutor.js');
   const { summarizeRun, checksNothing, NOTHING_CHECKED } = await import('./summary.js');

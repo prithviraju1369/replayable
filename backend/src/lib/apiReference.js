@@ -261,7 +261,7 @@ export const OPERATIONS = [
       { name: 'asRecorded', in: 'body', schema: { type: 'boolean', default: false }, description: '`true`, sent without `environmentName`, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers `As recorded` as its `environment_name`.' },
       { name: 'projectIds', in: 'body', schema: { type: 'array', items: ID }, description: 'Only tests of these projects. Default: every project.' },
       { name: 'device', in: 'body', schema: { type: 'string', default: 'desktop' }, description: 'A device profile id: every test of the batch runs as that device. Left out, each test runs at the screen size it was recorded at ("as recorded"), and a test that has no recorded size runs as `desktop`. Each run of the batch says the screen it had in `screen` (`{ width, height }`).' },
-      { name: 'aiAnalysis', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` has an AI summary written for every run of the batch once it finishes, on plans with automatic AI summaries and with the workspace\'s own Claude, OpenAI or Gemini key saved. A test whose own setting is "off" gets none.' },
+      { name: 'aiAnalysis', in: 'body', schema: { type: 'boolean', default: false }, description: '`true` has an AI summary written for every run of the batch once it finishes, with the workspace\'s own Claude, OpenAI or Gemini key saved. A test whose own setting is "off" gets none.' },
     ],
     oneOf: ['tag', 'story', 'all', 'savedBatch'],
     // The call the docs page shows (no single field is required by itself).

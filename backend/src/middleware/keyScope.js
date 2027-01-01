@@ -1,7 +1,7 @@
 // Least privilege for machine keys. A worker key sits on laptops and CI machines and a CI
 // key in pipeline settings; neither should be able to do more than its job if it leaks:
 //   worker — register, lease and report (the /workers routes, run results and status),
-//            start a run of a session (`qa-runner run`), read environments and its runs;
+//            start a run of a session (`replayable-runner run`), read environments and its runs;
 //   ci     — everything a worker key may do, start batches, and read the product's data
 //            (projects, sessions, runs, reports). Never organization management or billing,
 //            and never a change to projects, sessions or steps.

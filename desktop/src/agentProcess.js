@@ -1,4 +1,4 @@
-// One run of the AI agent as a child process (`qa-runner agent`, cli/src/agent.js), and
+// One run of the AI agent as a child process (`replayable-runner agent`, cli/src/agent.js), and
 // what a dashboard page needs to show it: every event so far, the latest picture, the
 // picture of each turn. A run outlives the page: reload the window and it is still there.
 // One run at a time.

@@ -33,7 +33,7 @@ test('--help and -h answer with help and exit code 0, for the tool and for each 
       const r = resolve(argv);
       assert.equal(r.kind, 'help', argv.join(' ')); assert.equal(r.exitCode, 0);
     }
-    assert.match(resolve([c, '--help']).text, new RegExp(`^qa-runner ${c}:`));
+    assert.match(resolve([c, '--help']).text, new RegExp(`^replayable-runner ${c}:`));
     // `browsers` is about this computer only and never contacts a server.
     if (c !== 'browsers') assert.match(helpFor(c), /--api-url/);
   }
@@ -98,7 +98,7 @@ test('run: a test id with a key, or a file with nothing else', () => {
   for (const argv of [['run'], ['run', '--headed'], ['run', 'sess-1']]) {
     const bad = resolve(argv, {});
     assert.equal(bad.kind, 'usage', argv.join(' ')); assert.equal(bad.exitCode, 2);
-    assert.match(bad.text, /^qa-runner run:/);
+    assert.match(bad.text, /^replayable-runner run:/);
   }
 });
 
@@ -130,7 +130,7 @@ test('the program: help on stdout with 0, a wrong command line on stderr with 2'
   const help = run('--help');
   assert.equal(help.status, 0); assert.match(help.stdout, /Usage/); assert.equal(help.stderr, '');
   const sub = run('run-batch', '-h');
-  assert.equal(sub.status, 0); assert.match(sub.stdout, /^qa-runner run-batch:/);
+  assert.equal(sub.status, 0); assert.match(sub.stdout, /^replayable-runner run-batch:/);
   const unknown = run('nonsense');
   assert.equal(unknown.status, 2); assert.match(unknown.stderr, /Unknown command "nonsense"/); assert.match(unknown.stderr, /Usage/); assert.equal(unknown.stdout, '');
   assert.equal(run().status, 2);
@@ -163,7 +163,7 @@ test('every place that says how to get the browser names the version the engine 
   // Without a version npx fetches the newest Playwright, whose browser the engine cannot start.
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const version = JSON.parse(readFileSync(`${root}runner/package.json`, 'utf8')).dependencies.playwright;
-  for (const file of ['cli/README.md', 'cli/src/args.js', 'frontend/src/pages/Workers.tsx', 'frontend/src/pages/RunPlan.tsx']) {
+  for (const file of ['cli/README.md', 'cli/src/args.js', 'frontend/src/lib/commandLine.ts']) {
     const said = readFileSync(root + file, 'utf8').match(/npx playwright(@[\d.]+)? install /g) || [];
     assert.ok(said.length, file);
     for (const words of said) assert.equal(words, `npx playwright@${version} install `, file);

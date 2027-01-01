@@ -159,8 +159,8 @@ test('the parts: recorder, web app, desktop app, command line, Ask Replayable, A
   const all = JSON.stringify([GUIDE_PARTS, WORKS_WITH, SET_UP, FEATURE_GUIDE, HOW_IT_WORKS]);
   // this copy has no package on npm: the command runs from a checkout
   assert.doesNotMatch(all, /npx replayable/);
-  assert.ok(read('../pages/Workers.tsx').includes("const CLI_COMMAND = 'npx qa-runner';"));
-  assert.match(GUIDE_PARTS.find(p => p.id === 'cli')!.name, /npx qa-runner/);
+  assert.ok(read('./commandLine.ts').includes("export const CLI_COMMAND = 'replayable-runner';"));
+  assert.match(GUIDE_PARTS.find(p => p.id === 'cli')!.name, /replayable-runner/);
   // and no plans
   assert.doesNotMatch(all, /\bPro\b|Enterprise|Billing/);
 });

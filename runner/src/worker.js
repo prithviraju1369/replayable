@@ -78,7 +78,7 @@ export function createApi(apiUrl, token, fetchImpl = fetch, { retryBaseMs = REPO
     // Removes the worker's row when it stops for good (refused while it still holds a job).
     deregister: (workerId) => call('POST', `/workers/${workerId}/deregister`),
     // `runId` leases that run's job only (the one-shot CLI); without it, the oldest eligible job.
-    // `pinnedOnly`: only a job held for this worker (`qa-runner run-batch --here`).
+    // `pinnedOnly`: only a job held for this worker (`replayable-runner run-batch --here`).
     lease: (workerId, { runId = null, pinnedOnly = false } = {}) => call('POST', `/workers/${workerId}/lease`, runId || pinnedOnly ? { ...(runId ? { runId } : {}), ...(pinnedOnly ? { pinnedOnly: true } : {}) } : undefined),
     start: (jobId) => callWithRetry('POST', `/workers/jobs/${jobId}/start`, undefined, fence),
     heartbeatJob: (jobId) => call('POST', `/workers/jobs/${jobId}/heartbeat`, undefined, fence),

@@ -77,7 +77,7 @@ export function SsoSettingsSection() {
   async function toggleRequire(on: boolean) {
     if (on && !(await confirm({
       title: 'Require single sign-on?',
-      message: 'Members and admins will no longer get into this workspace with a password or a Google account, including sessions that are open now. People whose address is not in a verified domain will not be able to sign in at all. Owners can still sign in the usual way, so a broken identity provider can be repaired.',
+      message: 'Members and admins will no longer get into this workspace with a password, including sessions that are open now. People whose address is not in a verified domain will not be able to sign in at all. Owners can still sign in the usual way, so a broken identity provider can be repaired.',
       confirmLabel: 'Require SSO',
     }))) return;
     await act('require', () => setSsoRequired(on), on ? 'Single sign-on is now required' : 'Single sign-on is no longer required')();
@@ -125,7 +125,7 @@ export function SsoSettingsSection() {
             </Button>
             {s.configured && (
               <Button variant="ghost" disabled={!!busy} onClick={async () => {
-                if (!(await confirm({ title: 'Remove single sign-on?', message: 'Nobody will be able to sign in through your identity provider any more. People who have no password or Google sign-in will need an invitation or a password reset to get back in.', confirmLabel: 'Remove', danger: true }))) return;
+                if (!(await confirm({ title: 'Remove single sign-on?', message: 'Nobody will be able to sign in through your identity provider any more. People who have no password will need an invitation or a password reset to get back in.', confirmLabel: 'Remove', danger: true }))) return;
                 await act('remove', removeSsoProvider, 'Single sign-on removed')();
               }}>Remove</Button>
             )}
@@ -192,7 +192,7 @@ export function SsoSettingsSection() {
           <label className="flex items-start gap-2 text-sm text-ink">
             <input type="checkbox" className="mt-0.5" checked={s.requireSso} disabled={!!busy || (!s.requireSso && !s.canRequire)} onChange={e => toggleRequire(e.target.checked)} />
             <span>Members and admins must sign in through the identity provider
-              <span className="block text-xs text-muted">Passwords and Google accounts then no longer open this workspace. Owners can still sign in the usual way to repair a broken provider. API keys and connected apps keep working.</span>
+              <span className="block text-xs text-muted">Passwords then no longer open this workspace. Owners can still sign in the usual way to repair a broken provider. API keys and connected apps keep working.</span>
             </span>
           </label>
           {!s.requireSso && !s.canRequire && s.cannotRequireReason && <p className="text-xs text-subtle">{s.cannotRequireReason}</p>}

@@ -3,7 +3,7 @@
 //   1. run the local worker (the hosted runner's engine) on this machine,
 //   2. keep on-device schedules that trigger runs on an interval or at a time of day,
 //   3. sign in through the browser hand-off when the user picks single sign-on,
-//   4. live in the tray and auto-update.
+//   4. live in the tray.
 // There is no native UI of its own: the dashboard is the UI. The pages learn they are
 // inside the app through `window.qaDesktop` (dashboardPreload.cjs) and show the machine's
 // state where it belongs (Workers page, sign-in page). The worker is the CLI worker from

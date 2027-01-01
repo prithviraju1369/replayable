@@ -1,4 +1,4 @@
-// Batch plans (saved batches, helpers and batch order part 4, owner 2026-12-12; batch plans 2026-12-14):
+// Batch plans (saved batches, helpers and batch order part 4; batch plans 2026-12-14):
 // a name, an environment and the tests in lines (groups). A group runs its tests in order on ONE
 // computer, in one browser kept open between them, each going on where the one before it ended,
 // also after a failure; groups run side by side on whatever computers are free, sharing nothing.
@@ -9,7 +9,7 @@
 //   - `left_out`: { testId: [stepId] }: the test's own steps that do not run in this plan. A test run
 //     alone, or in another plan, runs every step.
 //   - A tag (or story) may have a plan per set of projects (migration 012): "smoke" of one project.
-//   - A plan is the one way to run several tests (owner 2026-12-14, migration 145). Besides a tag or
+//   - A plan is the one way to run several tests (migration 011). Besides a tag or
 //     picked tests it may be for every test of some projects, the tests of a story, or the stories of
 //     a Jira sprint or version (`scope`), limited to `project_ids`; and it says how it runs: `device`
 //     (null = each test at its recorded size), `engines` (every test and group once per browser) and
@@ -160,7 +160,7 @@ const cleanGroupNames = (raw, lines) => {
   });
 };
 /** Per group (same place as its line): { helperTestId: 'once' | 'each' }. A helper with no choice runs
- * as each test is written (owner 2026-12-14: nothing is chosen for you). */
+ * as each test is written (nothing is chosen for you). */
 const cleanGroupHelpers = (raw, lines) => {
   const list = Array.isArray(raw) ? raw : [];
   return lines.map((_, i) => {

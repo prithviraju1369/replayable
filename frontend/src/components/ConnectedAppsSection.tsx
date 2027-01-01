@@ -39,7 +39,6 @@ export function ConnectedAppsSection() {
           <code className="text-xs bg-raised border border-line rounded px-2 py-1.5 break-all flex-1">{address}</code>
           <button onClick={() => navigator.clipboard.writeText(address).then(() => toast.success('Address copied'))} className="px-3 py-1.5 rounded text-sm font-medium border border-line-strong text-ink hover:bg-raised">Copy</button>
         </div>
-        <p className="text-sm text-muted mt-2">Using Claude? Replayable is in Claude's connector directory: <a href="https://claude.ai/directory/replayable" target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 hover:underline">Add Replayable to Claude</a> and sign in when asked.</p>
       </div>
       {apps && apps.length > 0 ? (
         <div className="overflow-x-auto">

@@ -319,7 +319,7 @@ protectedAuthRouter.post('/invitations/:token/join', async (req, res) => {
     // A single sign-on session is one organization's: it cannot be used to join another.
     if (req.auth.ssoOrgId) {
       const inv = await identity.previewInvitation(req.params.token);
-      if (inv && inv.org_id !== req.auth.ssoOrgId) return res.status(403).json({ ok: false, code: 'SSO_SESSION_ORG_ONLY', error: 'You signed in with single sign-on, which is for one workspace. Sign out and sign in with your own password or Google account to accept this invitation.' });
+      if (inv && inv.org_id !== req.auth.ssoOrgId) return res.status(403).json({ ok: false, code: 'SSO_SESSION_ORG_ONLY', error: 'You signed in with single sign-on, which is for one workspace. Sign out and sign in with your own password to accept this invitation.' });
     }
     const { orgId, email, role } = await identity.acceptInvitation(req.params.token, { userId: req.auth.userId });
     const session = await identity.issueUserToken(req.auth.userId, orgId, { ssoOrgId: req.auth.ssoOrgId || null });

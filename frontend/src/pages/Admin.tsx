@@ -1,7 +1,7 @@
 // The admin page: the whole service at a glance, for the people who run it (STAFF_EMAILS on
 // the server; everyone else gets "page not found" from the API and from this page).
 // Read only. Order: what needs a person, the headline numbers, the two trends, then the lists.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { apiFetch } from '../lib/api';
@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 
 interface Org { id: string; name: string; slug: string; created_at: string; owner_email: string | null; members: number; projects: number; recordings: number; runs_7d: number; failed_7d: number; last_run_at: string | null; workers_online: number }
 interface Person { id: string; email: string; name: string | null; created_at: string; last_login_at: string | null; verified: boolean; method: string; org_name: string | null }
+interface RequestRow { id: string; user_email: string | null; subject: string; message: string; page_url: string | null; created_at: string; notified_at: string | null; org_name: string | null }
 interface Overview {
   at: string;
   attention: { level: 'danger' | 'warning'; text: string }[];
@@ -24,6 +25,7 @@ interface Overview {
   signupsDaily: { day: string; n: number }[];
   runsDaily: { day: string; passed: number; failed: number; other: number }[];
   health: { cloudQueue: { queued: number; oldestSeconds: number }; agentCloud?: { queued: number; running: number; last24h: number; errors24h: number }; jobs: { queued: number; leased: number; running: number; failed7d: number; completed7d: number; oldestQueuedSeconds: number }; workers: Record<string, { total: number; online: number }>; runs24h: Record<string, number>; stuckRuns: number; email: { sent: number; failed: number; logged: number } };
+  support: { last_7d: number; not_emailed: number; total: number; requests: RequestRow[] };
   failedRuns: { id: string; started_at: string | null; execution: string | null; failure_reason: string | null; org_name: string }[];
   emailFailures: { id: string; to_email: string; kind: string; subject: string; error: string | null; delivery?: string | null; waiting?: boolean; created_at: string }[];
   organizations: Org[];
@@ -134,6 +136,7 @@ export function Admin() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [find, setFind] = useState('');
+  const [openRequest, setOpenRequest] = useState<string | null>(null);
   const [activeOnly, setActiveOnly] = useState<'all' | 'active'>('all');
 
   async function load() {
@@ -236,6 +239,28 @@ export function Admin() {
           </dl>
         </Section>
       </div>
+
+      <Section className="mb-4" title={`Requests (${data.support.requests.length})`} description="What people asked of you, newest first: an account to be deleted, or a message sent through the API. Answer from your own mailbox.">
+        {data.support.requests.length === 0 ? <EmptyState title="No requests yet" /> : (
+          <Table>
+            <THead><tr><TH>When</TH><TH>From</TH><TH>Organization</TH><TH>Subject</TH><TH>Emailed to you</TH></tr></THead>
+            <tbody>
+              {data.support.requests.map(s => (
+                <Fragment key={s.id}>
+                  <TR>
+                    <TD className="whitespace-nowrap"><DateTime value={s.created_at} /></TD>
+                    <TD className="whitespace-nowrap">{s.user_email || '—'}</TD>
+                    <TD className="whitespace-nowrap">{s.org_name || '—'}</TD>
+                    <TD className="min-w-[14rem]"><button type="button" className="text-left text-brand-700 hover:underline" aria-expanded={openRequest === s.id} onClick={() => setOpenRequest(openRequest === s.id ? null : s.id)}>{s.subject}</button></TD>
+                    <TD>{s.notified_at ? <Badge tone="success">Yes</Badge> : <Badge tone="warning" title="Stored here, but no email went out (SUPPORT_EMAIL, and a mail provider)">No</Badge>}</TD>
+                  </TR>
+                  {openRequest === s.id && <tr className="border-t border-line bg-raised/60"><td colSpan={5} className="px-3 py-3 text-sm text-ink whitespace-pre-wrap break-words">{s.message}{s.page_url && <div className="text-xs text-subtle mt-2 break-all">Sent from {s.page_url}</div>}</td></tr>}
+                </Fragment>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Section>
 
       <Section className="mb-4" title={`Organizations (${orgs.length}${orgs.length !== data.organizations.length ? ` of ${data.organizations.length}` : ''})`} description="Newest first"
         actions={<div className="flex flex-wrap items-center gap-2 justify-end">

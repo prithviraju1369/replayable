@@ -17,7 +17,7 @@ test('a computer whose app is older than the step: recognised by the sentence an
 test('the sentence names the computer and what to do, and keeps what the app said', () => {
   const s = outdatedEngineMessage('assert-list does not say which items to look at', { computer: 'my-MacBook-Pro.local' });
   assert.match(s, /^The Replayable app on “my-MacBook-Pro\.local” is older than this step needs/);
-  assert.match(s, /Restart to update/);
+  assert.match(s, /Install the current version of the app there/);
   assert.match(s, /\(The app said: assert-list does not say which items to look at\)$/);
   assert.match(outdatedEngineMessage('x'), /on that computer/);
 });

@@ -33,8 +33,6 @@ import { DESKTOP_DOWNLOAD_URL } from '../lib/links';
 import { Page, PageHeader, Section, Callout, Badge, Button, IconButton, Input, Select, Textarea, Field, Segmented, EmptyState, StatusDot, usePageTitle, type Tone } from '../ui';
 import { Duration } from '../ui/format';
 
-// Read from the browser itself: a desktop app old enough to need this message reports no platform.
-const ON_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
 const PHASE_TONE: Record<Phase, Tone> = { starting: 'info', working: 'info', paused: 'warning', review: 'brand', saving: 'info', saved: 'success', discarded: 'neutral', error: 'danger' };
 const ENDED: Record<string, string> = { done: 'Ask Replayable finished what you asked.', stopped: 'You stopped the run.', step_limit: 'Ask Replayable used all the actions a run may take.', time: 'The run reached its time limit.' };
 
@@ -53,8 +51,8 @@ function NotHere({ outdated }: { outdated: boolean }) {
       <PageHeader title="Ask Replayable" meta="Describe what to test in plain words. Ask Replayable does it in a real browser and records each step as a normal test." />
       {outdated ? (
         <Callout tone="info" title="Update the desktop app to use this">
-          <p>{ON_WINDOWS ? 'Your desktop app is an older version. On Windows it does not update itself yet: download the current version and install it over this one. Your sign-in and schedules are kept.' : 'Your desktop app is an older version. Quit it from its menu bar icon and open it again: it updates itself when a newer version has been downloaded. If it still says this, download the current version.'}</p>
-          <p className="mt-2"><a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Download the current version</a></p>
+          <p>Your desktop app is an older version. Install the current one over it: your sign-in and schedules are kept.</p>
+          <p className="mt-2"><a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>How to get the current version</a></p>
         </Callout>
       ) : (
         <Callout tone="info" title={hasKey ? 'One thing left to do' : 'Two things to do first'}>
@@ -66,8 +64,8 @@ function NotHere({ outdated }: { outdated: boolean }) {
                 : <>Ask an owner or admin of this workspace to add it under Settings → Ask Replayable. Ask Replayable runs on your workspace’s own Claude, OpenAI or Gemini key: you pay Anthropic, OpenAI or Google for what a run uses.</>}
             </li>
             <li>
-              <b>Run it on your computer with the desktop app</b>, a small free program that opens the browser Ask Replayable works in, so it can reach every site you can, also ones only your company can open.{' '}
-              <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Download the desktop app</a>, sign in, and open this page there. Already installed? <a href="replayable://open" className={link}>Open the desktop app</a>.
+              <b>Run it on your computer with the desktop app</b>, a small program that opens the browser Ask Replayable works in, so it can reach every site you can, also ones only your company can open.{' '}
+              <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Get the desktop app</a>, sign in, and open this page there. Already installed? <a href="replayable://open" className={link}>Open the desktop app</a>.
             </li>
           </ol>
         </Callout>

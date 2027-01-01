@@ -64,7 +64,7 @@ export const SETTINGS_SECTIONS: { id: string; label: string; keywords: string }[
 
 const guideParts = ({ FEATURE_GUIDE, FIRST_TESTS }: GuideLists): SearchEntry[] => [
   { id: 'guide-how', label: 'Guide: How it works', group: 'Guide', to: '/guide#how', keywords: 'how to use start begin overview order record check run result getting started' },
-  { id: 'guide-parts', label: 'Guide: The parts of Replayable', group: 'Guide', to: '/guide#parts', keywords: 'recorder chrome extension web app dashboard desktop app windows mac command line npx npm cli ask replayable ai assistants claude chatgpt cursor which do i need install' },
+  { id: 'guide-parts', label: 'Guide: The parts of Replayable', group: 'Guide', to: '/guide#parts', keywords: 'recorder chrome extension web app dashboard desktop app windows mac command line npm cli ask replayable ai assistants claude chatgpt cursor which do i need install' },
   { id: 'guide-can-test', label: 'Guide: What you can test', group: 'Guide', to: '/guide#can-test', keywords: 'what can i test be tested check sorted list email api database download accessibility figma browsers phone staging' },
   { id: 'guide-tools', label: 'Guide: Works with your other tools', group: 'Guide', to: '/guide#tools', keywords: 'integrations integrate jira zephyr xray testrail slack figma browserstack pipeline jenkins github actions gitlab harness claude chatgpt cursor sso okta' },
   { id: 'guide-set-up', label: 'Guide: Where things are set up', group: 'Guide', to: '/guide#set-up', keywords: 'configure configuration settings where set up options change' },

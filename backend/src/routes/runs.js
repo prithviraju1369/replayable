@@ -385,7 +385,7 @@ async function pipelineWorkerOf(req, id) {
   if (req.auth?.type !== 'apikey' || !req.auth.keyId) return no(403, 'KEY_ONLY', 'Only a pipeline key runs a batch on its own computer');
   const { rows: [w] } = await query(
     `SELECT id, org_id, kind, api_key_id, last_seen_at > NOW() - interval '2 minutes' AS online FROM workers WHERE id = $1`, [id]);
-  if (!w || w.org_id !== req.orgId || w.kind !== 'ci' || w.api_key_id !== req.auth.keyId) return no(404, 'WORKER_NOT_FOUND', 'There is no pipeline computer of this key with that id. Register it first (qa-runner run-batch --here does).');
+  if (!w || w.org_id !== req.orgId || w.kind !== 'ci' || w.api_key_id !== req.auth.keyId) return no(404, 'WORKER_NOT_FOUND', 'There is no pipeline computer of this key with that id. Register it first (replayable-runner run-batch --here does).');
   if (!w.online) return no(409, 'WORKER_OFFLINE', 'That computer has not been heard from in the last 2 minutes.');
   return { id: w.id };
 }
@@ -403,7 +403,7 @@ router.post('/runs/batch', async (req, res) => {
     }
     const device = requireDeviceProfile(req.body.device || DEFAULT_DEVICE);
     // `onWorker`: every run of the batch on that one computer, and nowhere else (no other computer,
-    // never the cloud): a pipeline's own machine (`qa-runner run-batch --here`). Only a pipeline
+    // never the cloud): a pipeline's own machine (`replayable-runner run-batch --here`). Only a pipeline
     // computer this same key registered: a key cannot send its batch to somebody's desktop app.
     const onWorker = req.body.onWorker != null ? await pipelineWorkerOf(req, req.body.onWorker) : null;
     if (onWorker && onWorker.refused) return res.status(onWorker.status).json({ ok: false, code: onWorker.code, error: onWorker.error });
@@ -701,7 +701,7 @@ router.put('/runs/:id/handover', async (req, res) => {
   } catch (err) { res.status(err.status || 500).json({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message }); }
 });
 
-// The run's network log (migration 050), sent once by the worker when the run ends and
+// The run's network log, sent once by the worker when the run ends and
 // read by the run page's Network tab. Fenced like results: a superseded attempt's log does
 // not replace the current one's.
 router.put('/runs/:id/network-log', async (req, res) => {

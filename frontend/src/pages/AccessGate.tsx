@@ -4,7 +4,7 @@ import { apiFetch } from '../lib/api';
 import { signOut } from '../lib/auth';
 import { Button, Input, Select, Textarea } from '../ui';
 
-// "How did you hear about Replayable?" (owner 2026-12-16); the keys are the server's (backend lib/signupSource.js HEARD).
+// "How did you hear about Replayable?"; the keys are the server's (backend lib/signupSource.js HEARD).
 const HEARD: [string, string, string][] = [
   ['search', 'A search engine', 'Which words did you search for?'],
   ['ai', 'An AI assistant (ChatGPT, Claude, …)', 'Which one?'],

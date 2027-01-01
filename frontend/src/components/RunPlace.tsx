@@ -21,9 +21,9 @@ export function RouteActionLink({ action, onNavigate, beside = [] }: { action: R
   const cls = 'font-medium underline underline-offset-2';
   switch (action) {
     case 'open-app': return <a href="replayable://open" className={cls}>{beside.includes('get-app') ? 'I have it: open the app' : 'Open the app'}</a>;
-    case 'get-app': return <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className={cls}>Download the app</a>;
+    case 'get-app': return <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className={cls}>Get the app</a>;
     case 'where-tests-run': return <Link to="/workers" className={cls} onClick={onNavigate}>Where tests run</Link>;
-    case 'get-extension': return <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noreferrer" className={cls}>Run in this browser instead: Add to Chrome</a>;
+    case 'get-extension': return <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noreferrer" className={cls}>Run in this browser instead: get the recorder</a>;
     default: return null;
   }
 }

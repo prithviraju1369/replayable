@@ -81,7 +81,7 @@ test('updateAction: can set input_type, used to toggle assert-element-visible be
   assert.equal(rows[0].input_type, 'validate');
 });
 
-// The owner, 2026-12-16: every one of a step's seven locators can be changed, not the first alone.
+// Every one of a step's seven locators can be changed, not the first alone.
 test('updateAction: each of the seven locators is saved, emptied and given back', async () => {
   const proj = await query(`INSERT INTO projects (name) VALUES ('Seven locators') RETURNING id`);
   cleanupProjectIds.push(proj.rows[0].id);

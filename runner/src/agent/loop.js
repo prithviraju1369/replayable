@@ -241,7 +241,7 @@ export async function runAgent({
   // recording (undo, rewind), for the platform's copy; `stepShots`: each recorded step's event
   // carries a small picture of the page right after it.
   control = null, onRemove = null, stepShots = true,
-  // "Start after a test" (owner 2026-12-14): { sessionId, title, steps, variables, privateNames } from
+  // "Start after a test": { sessionId, title, steps, variables, privateNames } from
   // the platform. Its steps are run first in this browser by the replay engine and the run goes on
   // from the page they end on; the test keeps ONE step for it (`run-test`), then only its own steps.
   startAfter = null,

@@ -1,4 +1,4 @@
-// Where the visit that makes an account came from (owner 2026-12-16): the site that linked to
+// Where the visit that makes an account came from: the site that linked to
 // us, a campaign, the first page read on a site of your own and the page of the sign-up link.
 // Such a site carries these in the link (came_ref, came_land, came_page and
 // utm_*); a link straight to the dashboard gives its referrer. Kept in memory only, never in
@@ -8,14 +8,15 @@
 export interface CameFrom { ref?: string; land?: string; page?: string; utm_source?: string; utm_medium?: string; utm_campaign?: string }
 
 const KEYS = ['came_ref', 'came_land', 'came_page', 'utm_source', 'utm_medium', 'utm_campaign'];
-const OWN = /^localhost$|^127\.0\.0\.1$/;
+// This dashboard's own address counts as no referrer, and so does a page on this computer.
+const LOCAL = /^localhost$|^127\.0\.0\.1$/;
 
 /** The address's parameters and the referrer → what to send, or null. */
-export function readCameFrom(search: string, referrer: string, path: string): CameFrom | null {
+export function readCameFrom(search: string, referrer: string, path: string, own = ''): CameFrom | null {
   const q = new URLSearchParams(search);
   const get = (k: string) => (q.get(k) || '').trim().slice(0, 120) || undefined;
   let refHost: string | undefined;
-  try { const h = referrer ? new URL(referrer).hostname.toLowerCase() : ''; refHost = h && !OWN.test(h) ? h : undefined; } catch { /* not an address */ }
+  try { const h = referrer ? new URL(referrer).hostname.toLowerCase() : ''; refHost = h && h !== own.toLowerCase() && !LOCAL.test(h) ? h : undefined; } catch { /* not an address */ }
   const fromSite = !!(get('came_ref') || get('came_land') || get('came_page'));
   const out: CameFrom = fromSite
     ? { ref: get('came_ref'), land: get('came_land'), page: get('came_page') }
@@ -31,7 +32,7 @@ let kept: CameFrom | null = null;
 export function noteCameFrom() {
   const nav = navigator as any;
   if (nav.doNotTrack === '1' || (window as any).doNotTrack === '1' || nav.globalPrivacyControl === true) return;
-  kept = readCameFrom(window.location.search, document.referrer, window.location.pathname);
+  kept = readCameFrom(window.location.search, document.referrer, window.location.pathname, window.location.hostname);
   const url = new URL(window.location.href);
   if (KEYS.some(k => url.searchParams.has(k))) {
     for (const k of KEYS) url.searchParams.delete(k);

@@ -1,5 +1,5 @@
 // "Fail a step when the page…" (test page → More settings; corpus/app-side-2026-12-05/APP-SIDE.md,
-// feature 9): the test's own setting, kept on the test (`sessions.fail_when`, migration 126).
+// feature 9): the test's own setting, kept on the test (`sessions.fail_when`).
 //   errorPage    the page shows an error page: a load of a window ended on an answer of 400 or more
 //   scriptError  the page's scripts have an error that nothing catches (scripts of other sites too)
 //   question     the page asks a question (an alert, a confirm, a prompt) that no step answers

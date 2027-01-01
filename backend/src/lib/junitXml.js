@@ -64,7 +64,7 @@ export function junitXml({ name, cases, timestamp = new Date(), strict = false }
     // The one line most tools show: the run's first cause (`headline`, when the page did not move on after an
     // earlier step), else the first failed step.
     const headline = (c.headline || (first ? line(first) : c.reason || 'A step failed')).split('\n')[0];
-    // A CI server shows this text and no pictures (Harness, owner 2026-12-17): each failed step links to the run
+    // A CI server shows this text and no pictures (Harness): each failed step links to the run
     // page opened at that step (#step-N), where its screenshot is. The page asks for sign-in, so nothing is exposed.
     const shot = (n) => (c.url && Number.isInteger(n) ? `Screenshot: ${c.url}#step-${n}` : null);
     const told = (p) => [line(p), ...(p.expected ? [`Expected: ${p.expected}`] : []), ...(shot(p.step) ? [shot(p.step)] : [])].join('\n');

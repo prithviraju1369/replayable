@@ -1,11 +1,11 @@
-// "Start after a test" for Ask Replayable (owner 2026-12-14). A ticket such as "test the checkout
+// "Start after a test" for Ask Replayable. A ticket such as "test the checkout
 // page" does not say how to get there. So before the assistant starts, a test the project already has
 // (sign in, add to cart …) is run in the assistant's own browser, and the assistant goes on from the
 // page it ends on. The new test keeps that as ONE step, "Run the steps of <that test>" (a `run-test`
 // step, lib/includedTests.js), followed only by the steps of its own use case.
 //
 //   options()   the tests a run may start after: the chosen project's first, then those of the
-//               workspace's other projects (owner 2026-12-18); the person chooses one, or an address.
+//               workspace's other projects; the person chooses one, or an address.
 //   forRun()    that test's steps and values as a run of it gets them, for the assistant's browser.
 import { query } from '../db/connection.js';
 import { actionsForRun } from './includedTestsService.js';
@@ -43,7 +43,7 @@ export async function candidates(orgId, projectId) {
 }
 
 /** The tests a run may start after: the person chooses one, or starts at an address. (A first version
- * also asked the AI to recommend one; the owner did not like it and it was removed 2026-12-14.) → { tests } */
+ * also asked the AI to recommend one; it was of little use and was removed.) → { tests } */
 export async function options({ orgId, projectId }) {
   const { rows: project } = await query('SELECT 1 FROM projects WHERE id = $1 AND org_id = $2', [String(projectId || ''), orgId]).catch(() => ({ rows: [] }));
   if (!project.length) throw bad(404, 'NOT_FOUND', 'That project is not in this workspace');
@@ -52,7 +52,7 @@ export async function options({ orgId, projectId }) {
 
 /** The test a run starts after, as a run of it gets it: its steps (with the steps of the tests it uses
  * in their places), the values those steps need, and which of them are private (never shown to the
- * model or the person). A test of any project of the workspace may be chosen (owner 2026-12-18); one of
+ * model or the person). A test of any project of the workspace may be chosen; one of
  * another workspace is one that does not exist. `projectId` (where the new test is saved) is not a limit. */
 export async function forRun(orgId, sessionId, projectId = null, auth = null) {
   if (!UUID.test(String(sessionId || ''))) throw bad(422, 'START_AFTER_INVALID', 'The test to start after is not a test');

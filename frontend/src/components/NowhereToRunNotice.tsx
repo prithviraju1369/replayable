@@ -72,14 +72,14 @@ function WaysToRun({ title, actions, onHide }: { title: string; actions: RouteAc
     (has('get-app') || has('open-app')) && (
       <Way key="computer" icon={<Laptop />} name="Your own computer">
         The Replayable app runs tests on this computer, and can do so at set times.{' '}
-        {has('get-app') && <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Download the app</a>}{has('get-app') && has('open-app') && ' · '}
+        {has('get-app') && <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={link}>Get the app</a>}{has('get-app') && has('open-app') && ' · '}
         {has('open-app') && <a href="replayable://open" className={link}>{has('get-app') ? 'I have it: open the app' : 'Open the app'}</a>}
       </Way>
     ),
     has('get-extension') && (
       <Way key="browser" icon={<Globe />} name="This browser">
         The Replayable Recorder replays a test in a tab while you watch.{' '}
-        <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noreferrer" className={link}>Add to Chrome</a>
+        <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noreferrer" className={link}>Get the recorder</a>
       </Way>
     ),
     has('where-tests-run') && (

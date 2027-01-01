@@ -1,33 +1,46 @@
 # Replayable command-line runner
 
-`qa-runner` runs your recorded Replayable tests on a computer of yours: a server, a build
+`replayable-runner` runs your recorded Replayable tests on a computer of yours: a server, a build
 pipeline, or any machine without the desktop app. It is the same engine the desktop app and
-Replayable's own cloud use, so a test behaves the same wherever it runs.
+the server's own runner use, so a test behaves the same wherever it runs.
 
 Three things it does:
 
 | Command | What it is for |
 | --- | --- |
-| `qa-runner worker` | Stay connected and run the tests your organization sends to this computer |
-| `qa-runner run <test id>` | Run one test here and exit with its verdict (build pipelines) |
-| `qa-runner run-batch` | Start a batch by tag or story, wait for it, exit with its verdict |
+| `replayable-runner worker` | Stay connected and run the tests your organization sends to this computer |
+| `replayable-runner run <test id>` | Run one test here and exit with its verdict (build pipelines) |
+| `replayable-runner run-batch` | Start a batch by tag or story, wait for it, exit with its verdict |
 
-It talks to `http://localhost:5001/api` (your own server) unless you say otherwise: pass `--api-url http://localhost:5001` or set `QA_API_URL`. The runner adds `/api` itself.
+It talks to the Replayable server on the same computer (`http://localhost:5001`) unless you say
+otherwise. On any other machine name the server with `--api-url https://replayable.your-company.example`,
+or set `QA_API_URL` once: the address people open the dashboard at works, and the runner adds `/api`
+itself. The commands below leave it out where `QA_API_URL` is set.
 
 ## Install
 
-The command-line runner is part of this repository (`cli/`). Install the repository once with
-`npm install` at its root, then run `npx qa-runner …` from there.
-
-It needs Node.js 20 or later.
+It is not on npm. Build it once from this repository, into one file:
 
 ```bash
-npx qa-runner --help
-npx playwright@1.62.1 install chromium         # the browser tests run in (once per machine)
+npm install                # at the root of the repository
+npm run build:runner       # writes dist/npm/replayable-runner-1.0.0.tgz
 ```
 
-On a fresh Linux machine (most build machines) use `npx playwright@1.62.1 install --with-deps chromium`,
-which also installs the system libraries the browser needs.
+Copy that file to the computer that will run the tests (or keep it in the repository of your
+pipeline) and install it there, from the file:
+
+```bash
+npm install -g ./replayable-runner-1.0.0.tgz
+npx playwright@1.62.1 install chromium         # the browser tests run in (once per machine)
+replayable-runner --help
+```
+
+Never install it by its name alone: npm would look for a package somebody else may have put there.
+It needs Node.js 20 or later. On a fresh Linux machine (most build machines) use
+`npx playwright@1.62.1 install --with-deps chromium`, which also installs the system libraries the
+browser needs.
+
+To try it without installing anything, from a checkout: `node cli/src/index.js --help`.
 
 ## Keys
 
@@ -36,7 +49,7 @@ Create keys in the dashboard under **Settings → API keys**. A key is shown onc
 | Kind | Use it for | Notes |
 | --- | --- | --- |
 | `worker` | `worker`, `run` | May only register a runner, run tests and report results |
-| `ci` | `run`, `run-batch` | For pipelines; needs a plan that includes CI |
+| `ci` | `run`, `run-batch` | For pipelines |
 
 Pass a key with the option shown below or, better in a pipeline, through an environment
 variable so it never appears in a command line or a log.
@@ -44,12 +57,12 @@ variable so it never appears in a command line or a log.
 ## `worker`: run what your organization sends here
 
 ```bash
-qa-runner worker --worker-key qa_worker_…
+replayable-runner worker --worker-key qa_worker_…
 ```
 
 The computer appears under **Where tests run** in the dashboard and takes your
 organization's test runs until you stop it (Ctrl+C). Nobody picks it by hand: Replayable
-sends a run to a computer that is online and free before it uses the cloud. One test
+sends a run to a computer that is online and free before it uses the server's own runner. One test
 runs at a time.
 
 | Option | Meaning |
@@ -70,12 +83,12 @@ Tests run in Chromium unless a run asks for Firefox or WebKit. Those two are not
 installed until you ask:
 
 ```bash
-qa-runner browsers                           # what is installed on this computer
-qa-runner browsers install firefox webkit    # download one or both (chromium works too)
+replayable-runner browsers                           # what is installed on this computer
+replayable-runner browsers install firefox webkit    # download one or both (chromium works too)
 ```
 
 Each is about 100 MB to download and about 300 MB on disk. They are Playwright's own
-builds, the same ones Replayable's cloud runs, on Mac, Windows and Linux. WebKit is the
+builds, the same ones the server's own runner has, on Mac, Windows and Linux. WebKit is the
 engine Safari is built on; it is not Safari itself. On a fresh Linux machine WebKit and
 Firefox also need system libraries: `npx playwright install-deps firefox webkit` (asks
 for administrator rights).
@@ -83,7 +96,7 @@ for administrator rights).
 A running `worker` notices a newly installed browser within a few seconds and tells
 Replayable, which then sends runs in that browser to this computer. A test sent to a
 runner that does not have the browser ends at once with, for example, `Firefox is not
-installed on this computer. Install it with "qa-runner browsers install firefox", or run
+installed on this computer. Install it with "replayable-runner browsers install firefox", or run
 it in the cloud.` Start the worker with `--install-browsers` to have it download a
 missing browser when a test needs it instead: that test waits for the download, then runs.
 
@@ -93,7 +106,7 @@ checked), and phone and tablet sizes need Chromium.
 ## `run`: one test, one verdict
 
 ```bash
-qa-runner run 3f1c2a9e-… --worker-key qa_worker_… --env Staging
+replayable-runner run 3f1c2a9e-… --worker-key qa_worker_… --env Staging
 ```
 
 The test id is in the address of the test's page in the dashboard
@@ -112,9 +125,9 @@ The tests of an exported file run without the server at all, which is useful for
 out. The file is the one **Export** writes, or one test's steps downloaded as JSON:
 
 ```bash
-qa-runner run --file export.json                             # every test of the file
-qa-runner run --file export.json --test "Checkout" --headed --output ./out   # one of them; writes out/results.json and screenshots
-qa-runner run --file export.json --set PASSWORD=…            # the value of {{PASSWORD}}; secrets are never in the file
+replayable-runner run --file export.json                             # every test of the file
+replayable-runner run --file export.json --test "Checkout" --headed --output ./out   # one of them; writes out/results.json and screenshots
+replayable-runner run --file export.json --set PASSWORD=…            # the value of {{PASSWORD}}; secrets are never in the file
 ```
 
 A run of a file is judged as the same run is on the platform. A step with a **known fault**
@@ -126,12 +139,12 @@ so those boxes are not in it. A failed run is not tried again here, whatever the
 ## `run-batch`: many tests at once
 
 ```bash
-qa-runner run-batch --tag smoke --env Staging --api-key qa_ci_…
+replayable-runner run-batch --tag smoke --env Staging --api-key qa_ci_…
 ```
 
 Starts a batch of every finished test with the tag (or `--story <story>`), waits, and
 prints each run's result. Without `--here` the tests run where your organization's runs
-normally go: a connected computer, or Replayable's cloud on plans that include it, and the
+normally go: a connected computer, or the server's own runner, and the
 machine it runs on needs no browser. With `--here` they run on this machine only (see
 "Build pipelines" below).
 
@@ -153,13 +166,13 @@ machine it runs on needs no browser. With `--here` they run on this machine only
 - `device`: screenshots stay on the computer that ran the test, in
   `~/.replayable/screenshots`. A `worker` serves them to the dashboard from
   `http://localhost:4711`, so reports show them in a browser on that same computer while
-  the runner is on. Nothing is uploaded. This is the only choice on the Free plan.
-- `cloud`: each screenshot is uploaded and stays with the report for everyone. Part of Pro.
+  the runner is on. Nothing is uploaded.
+- `cloud`: each screenshot is uploaded and stays with the report for everyone.
   If an upload is refused, the run carries on and that screenshot stays on the computer.
 
 `run` defaults to `cloud` because a pipeline's computer is usually gone by the time
-someone opens the report. On the Free plan pass `--evidence device`: the steps, errors
-and network log are still in the report, the screenshots are not.
+someone opens the report. With `--evidence device` the steps, errors and network log are
+still in the report, the screenshots are not.
 
 Step results and the run's network log always go to the server, whatever the choice.
 
@@ -219,14 +232,16 @@ with a known fault, which the summary names.
 
 `run-batch --here` runs every test of a tag (or story, or batch plan) on the machine the pipeline
 step runs on, two at a time (`--parallel <n>`, like Playwright's `--workers`), and on no other
-computer and never in Replayable's cloud. A batch plan's group takes one of those places and runs
+computer and never on the server's own runner. A batch plan's group takes one of those places and runs
 its tests there in order, in one browser; groups and the tests outside groups run side by side. It
 waits, writes the JUnit file and exits with the verdict, so the step fails when a test fails.
 It needs a `ci` key (Settings → API keys), kept in the pipeline's secrets as `QA_CI_KEY`.
 
 ```bash
+export QA_API_URL=https://replayable.your-company.example
+npm install -g ./replayable-runner-1.0.0.tgz       # the file, kept in your repository
 npx playwright@1.62.1 install --with-deps chromium
-npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+replayable-runner run-batch --here --tag smoke --env Staging --junit results.xml
 ```
 
 While it runs, the machine is listed under **Where tests run** as "<machine> pipeline …", and it
@@ -248,13 +263,15 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4            # your repository, with the runner's file in it
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      # Check out the Replayable repository and run `npm install` at its root (see "Install").
+          node-version: 22
+      - run: npm install -g ./replayable-runner-1.0.0.tgz
       - run: npx playwright@1.62.1 install --with-deps chromium
-      - run: npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+      - run: replayable-runner run-batch --here --tag smoke --env Staging --junit results.xml
         env:
+          QA_API_URL: https://replayable.your-company.example
           QA_CI_KEY: ${{ secrets.REPLAYABLE_CI_KEY }}
 ```
 
@@ -263,10 +280,16 @@ jobs:
 ```groovy
 pipeline {
   agent { docker { image 'mcr.microsoft.com/playwright:v1.62.1-noble' } }
-  environment { QA_CI_KEY = credentials('replayable-ci-key') }
+  environment {
+    QA_API_URL = 'https://replayable.your-company.example'
+    QA_CI_KEY = credentials('replayable-ci-key')
+  }
   stages {
     stage('E2E') {
-      steps { sh 'npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml' }
+      steps {
+        sh 'npm install -g ./replayable-runner-1.0.0.tgz'
+        sh 'replayable-runner run-batch --here --tag smoke --env Staging --junit results.xml'
+      }
     }
   }
   post { always { junit 'results.xml' } }
@@ -288,8 +311,11 @@ A fuller workflow, run by hand with a choice of test, tag or story, is in `examp
       shell: Bash
       image: mcr.microsoft.com/playwright:v1.62.1-noble
       envVariables:
+        QA_API_URL: https://replayable.your-company.example
         QA_CI_KEY: <+secrets.getValue("replayable")>
-      command: npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+      command: |-
+        npm install -g ./replayable-runner-1.0.0.tgz
+        replayable-runner run-batch --here --tag smoke --env Staging --junit results.xml
       reports:
         type: JUnit
         spec:
@@ -302,8 +328,11 @@ A fuller workflow, run by hand with a choice of test, tag or story, is in `examp
 ```yaml
 e2e:
   image: mcr.microsoft.com/playwright:v1.62.1-noble
+  variables:
+    QA_API_URL: https://replayable.your-company.example
   script:
-    - npx qa-runner run-batch --here --tag smoke --env Staging --junit results.xml
+    - npm install -g ./replayable-runner-1.0.0.tgz
+    - replayable-runner run-batch --here --tag smoke --env Staging --junit results.xml
   artifacts:
     when: always
     reports:
@@ -318,8 +347,8 @@ A batch plan (dashboard, **Batches**) holds which tests run, in which groups, an
 Start it by its name; it runs in its own environment, or in the one you give:
 
 ```bash
-npx qa-runner run-batch --here --plan "Hotel search" --junit results.xml
-npx qa-runner run-batch --here --plan "Hotel search" --env UAT03 --junit results.xml
+replayable-runner run-batch --here --plan "Hotel search" --junit results.xml
+replayable-runner run-batch --here --plan "Hotel search" --env UAT03 --junit results.xml
 ```
 
 When the plan has a tab for that environment, the tab's tests, order and data run. An environment
@@ -341,7 +370,7 @@ A chosen row that was deleted since stops the plan before it starts, with the na
 
 ### One test
 
-`npx qa-runner run <test id> --env Staging` runs one test on the machine (the test id is in the
+`replayable-runner run <test id> --env Staging` runs one test on the machine (the test id is in the
 address of its page, `/sessions/<test id>`), with `QA_CI_KEY` or a `worker` key. A test with a
 dataset runs once for each row, one after another; the command fails when any of them fails.
 
@@ -352,4 +381,4 @@ dataset runs once for each row, one after another; the command fails when any of
   site's own team, set on the environment in the dashboard.
 - A test that uses `{{NAME}}` values needs them defined: on the environment you pass
   with `--env`, in the dataset the test runs with, or recorded with the test.
-- `qa-runner <command> --help` prints the options of one command.
+- `replayable-runner <command> --help` prints the options of one command.

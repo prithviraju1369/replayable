@@ -86,7 +86,7 @@ function EmptyTests({ projectId }: { projectId?: string }) {
         <div className="p-6">
           <div className="flex items-center gap-2 text-sm font-semibold text-ink"><Chrome className="w-4 h-4 text-brand-600" aria-hidden /> Record in your browser</div>
           <ol className="mt-4 space-y-3">
-            {['Press Add to Chrome below: it adds the Replayable Recorder, a small free add-on.', 'Open the site you test, click the Replayable icon, pick this project and press Record.', 'Use the site as a customer would, add checks, then press Stop. The test shows up here.'].map((t, i) => (
+            {['Get the Replayable Recorder, a small add-on for Chrome: the button below says how.', 'Open the site you test, click the Replayable icon, pick this project and press Record.', 'Use the site as a customer would, add checks, then press Stop. The test shows up here.'].map((t, i) => (
               <li key={i} className="flex gap-3 text-sm text-muted">
                 <span className="grid place-items-center w-6 h-6 shrink-0 rounded-full bg-brand-50 text-brand-700 text-xs font-semibold ring-1 ring-brand-100">{i + 1}</span>
                 <span className="pt-0.5">{t}</span>
@@ -94,7 +94,7 @@ function EmptyTests({ projectId }: { projectId?: string }) {
             ))}
           </ol>
           <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-brand-600 text-white text-sm font-medium hover:bg-brand-hover qa-btn-primary">
-            Add to Chrome <ExternalLink className="w-3.5 h-3.5" aria-hidden />
+            Get the recorder <ExternalLink className="w-3.5 h-3.5" aria-hidden />
           </a>
         </div>
         <div className="p-6">

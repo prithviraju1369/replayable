@@ -1,4 +1,4 @@
-// AI analysis of runs: the summary of a run and the chat about it (migration 051).
+// AI analysis of runs: the summary of a run and the chat about it.
 //
 // A summary is WORK, not part of finishing a run: `enqueueForRun` puts a row in
 // run_ai_summaries when a run ends and its test, batch or workspace asks for one; the

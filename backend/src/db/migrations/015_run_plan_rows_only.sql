@@ -1,4 +1,4 @@
--- Run plans (owner 2026-12-16): a group or test with data runs once per row and no longer once more
+-- Run plans: a group or test with data runs once per row and no longer once more
 -- without the data, unless that is asked for (`alsoPlain` on its data). What exists keeps running as it
 -- did: every copy made before today is marked.
 CREATE OR REPLACE FUNCTION pg_temp.mark_plain(l jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS

@@ -1,4 +1,4 @@
-// Data lists on tests (batch plans, part 3; owner 2026-12-13/14): "different environments have
+// Data lists on tests (batch plans, part 3): "different environments have
 // different data, and sometimes the same environment runs with several datasets". A test's list
 // holds datasets, each with the environments it is for (none named = every environment) and all
 // its rows or the rows chosen. A run of the test in an environment runs once for each row of every
@@ -143,7 +143,7 @@ export async function rowForBrowser(dataRows, actions) {
  * its steps (the helpers' included) name. Only offered, never used by themselves: a dataset on a helper's
  * page is for running the helper alone, and the tests that use it would otherwise all run many times.
  * `unused`: per dataset, the columns no step names. Choosing a row changes nothing there: the step types what
- * was recorded, for every row, and the run may pass (owner 2026-12-16: "i dont see respective value being picked").
+ * was recorded, for every row, and the run may pass.
  * `inUse`: the datasets of its own list that a step the run does names a column of.
  * → { names: [{ name, helper }], offered: [entry + { helper }], unused: { datasetId: [column] }, inUse: [datasetId] } */
 export async function offeredFor(sessionId) {

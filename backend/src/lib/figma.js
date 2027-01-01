@@ -11,7 +11,7 @@ export function figmaApiBase(env = process.env) {
 }
 
 // The fields a step's design data once carried a token in (the dashboard's old "Add
-// visual check" dialog wrote `figmaToken`). Migration 088 removes the same names from
+// visual check" dialog wrote `figmaToken`). The database was once cleared of the same names, in
 // stored steps and results; keep the two lists the same.
 export const STEP_TOKEN_FIELDS = ['figmaToken', 'figma_token', 'figmaAccessToken', 'accessToken'];
 

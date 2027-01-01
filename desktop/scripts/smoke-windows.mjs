@@ -24,7 +24,7 @@ try {
   await win.waitForLoadState('domcontentloaded').catch(() => {});
   const url = win.url();
   console.log('window opened on', url);
-  if (!/^https:\/\/app\.replayable\.com\//.test(url) && !/offline\.html/.test(url)) fail(`unexpected first page: ${url}`);
+  if (!/^http:\/\/localhost:3000\//.test(url) && !/offline\.html/.test(url)) fail(`unexpected first page: ${url}`);
   const facts = await app.evaluate(async ({ app: a }) => ({ version: a.getVersion(), packaged: a.isPackaged, userData: a.getPath('userData') }));
   console.log('app', JSON.stringify(facts));
   if (!facts.packaged) fail('the app does not think it is installed');

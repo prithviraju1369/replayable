@@ -32,7 +32,7 @@ export async function createRun(sessionId, triggeredBy, environmentId, batchId =
   // caller did name always wins: the column stays NULL and the profile's own size is used.
   // `made`: the values the run made up for itself, as the run page may say them
   // (runVariables.prepareRun; lib/generatedValues.js madeForReader). Null: it made none.
-  // `startedBy`: the signed-in person who started it (a user id; migration 132), so that a run in
+  // `startedBy`: the signed-in person who started it (a user id), so that a run in
   // their own browser, which has no job, still says who started it. Null: a key, a schedule, a batch.
   const result = await query(
     `INSERT INTO runs (session_id, status, triggered_by, environment_id, batch_id, device_profile, execution, grid, matrix_id, expected_steps, viewport, steps_hash, environment_name, made, started_by)
@@ -502,7 +502,7 @@ async function loadStepSnapshot(runId, actionId, sequence) {
     [runId, actionId, sequence]
   );
   if (rows[0]?.step) return snapshotFromAction(rows[0].step);
-  // A run in the person's own browser has no job: its steps are kept on the run (migration 104).
+  // A run in the person's own browser has no job: its steps are kept on the run.
   const { rows: own } = await query(
     `SELECT elem AS step FROM runs r
        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.steps) = 'array' THEN r.steps ELSE '[]'::jsonb END) elem

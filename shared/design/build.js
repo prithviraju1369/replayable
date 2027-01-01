@@ -77,7 +77,6 @@ fs.writeFileSync(path.join(here, 'tokens.ts'), ts);
 const targets = [
   ['frontend/src/design', ['tokens.css', 'tokens.ts']],
   ['desktop/src/renderer', ['tokens.css']],
-  ['../browser-agent/browser-agent/ui', ['tokens.css']],
   ['../replayable-recorder/src/design', ['tokens.css', 'tokens.js']],
 ];
 for (const [dir, files] of targets) {

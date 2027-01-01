@@ -33,7 +33,7 @@ export function runnerSettings(env = process.env) {
 }
 
 export function privateScreenshotsDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'qa-runner-shots-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'replayable-runner-shots-'));
 }
 
 // The stop sequence. `stop` / `handBack` are AbortControllers the loops listen to,

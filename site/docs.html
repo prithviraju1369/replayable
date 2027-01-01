@@ -59,14 +59,14 @@
           <li>In Chrome, open <code>chrome://extensions</code>, turn on Developer mode, choose Load unpacked and pick <code>dist/</code>.</li>
           <li>Click its icon and sign in: it opens this dashboard, where you confirm the code it shows.</li>
         </ol>
-        <p>It talks to <code>http://localhost:5001</code> and a dashboard at <code>http://localhost:3000</code>. For another server, build it with <code>REPLAY_API_URL=… REPLAY_DASHBOARD_URL=… npm run build</code>.</p>
+        <p>It talks to <code>http://localhost:5001</code> and a dashboard at <code>http://localhost:3000</code>. For another server, build it with <code>REPLAY_API_URL=https://your-server npm run build</code> (and <code>REPLAY_DASHBOARD_URL=…</code> when the dashboard is at another address than the API).</p>
       </section>
 
       <section id="install-desktop">
         <h2>The desktop app</h2>
         <p>The desktop app runs tests on your own computer, keeps schedules and runs the AI agent. It is built from the <code>desktop</code> folder of this repository and is not signed by Apple or Microsoft.</p>
         <ol class="steps">
-          <li>From the repository's root: <code>npm install</code>, then <code>npm run dist -w @replayable/desktop</code>. The installers are written to <code>desktop/release/</code>.</li>
+          <li>From the repository's root: <code>npm install</code>, then <code>npm run dist:mac</code>, <code>dist:win</code> or <code>dist:linux</code> with <code>-w @replayable/desktop</code>, on that kind of computer. The installers are written to <code>desktop/release/</code>.</li>
           <li>macOS: the first time, right-click the app and choose Open (an unsigned app is otherwise refused). Windows: choose More info, then Run anyway.</li>
           <li>Sign in from the app: it opens this dashboard in your browser, where you confirm the code it shows.</li>
         </ol>
@@ -417,7 +417,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       <article class="op" id="get_run_results">
         <h3>The step results of a run</h3>
         <p class="op-line"><span class="method method-get">GET</span> <code>/runs/{runId}/results</code> <span class="op-tool">MCP tool <code>get_run_results</code></span></p>
-        <p>One result per step, in order. <code>status</code> is one of <code>passed</code>, <code>failed</code>, <code>warned</code>, <code>skipped</code>; <code>error_message</code> says why a step failed. A site that refused the automated browser is reported as a failed step that names the protection, never as a pass.</p>
+        <p>One result per step, in order. <code>status</code> is one of <code>passed</code>, <code>failed</code>, <code>warned</code>, <code>skipped</code>; <code>error_message</code> says why a step failed. A site that refused the automated browser is reported as a failed step that names the protection, never as a pass. <code>screenshot_link</code> is there when Replayable keeps the step's screenshot: a path on this server that opens the picture without a key and stops working after some hours; reading the results again gives a new one.</p>
         <p class="op-keys">Keys that may call it: organization, CI, worker.</p>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Parameter</th><th scope="col">In</th><th scope="col">Type</th><th scope="col">Meaning</th></tr></thead>
@@ -440,8 +440,9 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
       &quot;error_message&quot;: null,
       &quot;selector_used&quot;: null,
       &quot;execution_time_ms&quot;: 812,
-      &quot;screenshot_storage&quot;: &quot;cloud&quot;,
-      &quot;screenshot_url&quot;: &quot;https://…&quot;,
+      &quot;screenshot_storage&quot;: &quot;runner&quot;,
+      &quot;screenshot_url&quot;: null,
+      &quot;screenshot_link&quot;: &quot;/api/screenshots/5473ca7d-ada7-4f2f-a656-751e13c6e31b/step-001.png?until=1794571200&amp;sig=…&quot;,
       &quot;created_at&quot;: &quot;2026-11-13T03:21:03.000Z&quot;
     }
   ]
@@ -525,7 +526,7 @@ curl http://localhost:5001/api/auth/me -H &quot;Authorization: Bearer $REPLAYABL
             <tr><th scope="row"><code>asRecorded</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code>, sent without <code>environmentName</code>, gives the batch no environment of its own: each test runs on its own default environment, or as it was recorded when it has none. The batch then answers <code>As recorded</code> as its <code>environment_name</code>.</td></tr>
             <tr><th scope="row"><code>projectIds</code></th><td>body</td><td>list of ids</td><td>Only tests of these projects. Default: every project.</td></tr>
             <tr><th scope="row"><code>device</code></th><td>body</td><td>text</td><td>A device profile id: every test of the batch runs as that device. Left out, each test runs at the screen size it was recorded at (&quot;as recorded&quot;), and a test that has no recorded size runs as <code>desktop</code>. Each run of the batch says the screen it had in <code>screen</code> (<code>{ width, height }</code>). Default <code>desktop</code>.</td></tr>
-            <tr><th scope="row"><code>aiAnalysis</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code> has an AI summary written for every run of the batch once it finishes, on plans with automatic AI summaries and with the workspace's own Claude, OpenAI or Gemini key saved. A test whose own setting is &quot;off&quot; gets none.</td></tr>
+            <tr><th scope="row"><code>aiAnalysis</code></th><td>body</td><td><code>true</code> | <code>false</code></td><td><code>true</code> has an AI summary written for every run of the batch once it finishes, with the workspace's own Claude, OpenAI or Gemini key saved. A test whose own setting is &quot;off&quot; gets none.</td></tr>
           </tbody>
         </table></div>
         <pre class="spec">curl -X POST http://localhost:5001/api/runs/batch \

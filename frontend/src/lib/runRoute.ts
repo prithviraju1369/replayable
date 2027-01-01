@@ -76,8 +76,8 @@ export interface RouteContext {
 export const CLOUD_GRACE_SECONDS = 15;
 
 const BROWSER_HOW = 'The Replayable Recorder extension replays it in a new tab of this browser. Leave that tab alone until it finishes.';
-const FREE_HERE = 'Runs on your own computer are free and unlimited.';
-const FREE_THERE = 'Runs there are free and unlimited.';
+const FREE_HERE = 'You can run as many tests there as you like.';
+const FREE_THERE = 'You can run as many tests there as you like.';
 
 function whose(c: RouteComputer): string {
   if (c.mine) return `your computer (${c.name})`;
@@ -102,12 +102,12 @@ function insteadOfThisComputer(base: Pick<RouteSaying, 'canRun' | 'execution' | 
     return { place: 'computer', tone: 'wait', canRun: false, execution: null, actions: [], browserOffered: false, title: 'This computer is connecting', detail: 'One moment: the run goes to this computer as soon as it has connected. This updates by itself.' };
   }
   const cloud = { ...base, place: 'cloud' as const, tone: 'ok' as const, title: 'Runs in the cloud, not on this computer', actions: ['where-tests-run'] as RouteAction[] };
-  const until = "this run goes to Replayable's servers and uses cloud minutes.";
+  const until = "this run goes to the server's own runner.";
   if (w.error || w.keyError) return { ...cloud, detail: `This computer cannot run it yet. ${sentence(w.error || w.keyError || '')} Until that is solved, ${until}` };
   if (w.state === 'starting') return { ...cloud, actions: [], title: 'Runs in the cloud while this computer gets ready', detail: `The first start downloads the test browser, which takes about a minute. Until this computer is ready, ${until} ${FREE_HERE}` };
   if (w.state === 'running') return { ...cloud, detail: `The test engine of this computer is running but has not reached Replayable. Until it has, ${until}` };
   if (w.state === 'crashed') return { ...cloud, detail: `The test engine of this computer stopped unexpectedly. Until it runs again, ${until}` };
-  return { ...cloud, detail: `Test runs on this computer are paused. Resume them on Where tests run to run it here for free. Until then, ${until}` };
+  return { ...cloud, detail: `Test runs on this computer are paused. Resume them on Where tests run to run it here. Until then, ${until}` };
 }
 
 // Inside the desktop app, a run that goes to ANOTHER computer of the same person: why the
@@ -134,8 +134,8 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
 
   // The computer that would take it has an app older than a step of this test.
   if (route.outdated) {
-    const how = `The Replayable app on ${route.outdated} is too old for a step of this test. Update it there: the Replayable icon, then “Restart to update”, or quit Replayable and open it again.`;
-    if (route.place === 'cloud') return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: `${how} Until then this test uses cloud minutes.` };
+    const how = `The Replayable app on ${route.outdated} is too old for a step of this test. Install the current version of the app there, over the one it has.`;
+    if (route.place === 'cloud') return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: `${how} Until then the server's own runner takes this test.` };
     return { place: 'none', title: 'Update the app to run this', detail: how, tone: 'stop', canRun: false, execution: null, actions: ['where-tests-run'], browserOffered: browserAllowed };
   }
 
@@ -145,7 +145,7 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
   const w = ctx.desktopWorker;
   if ((route.hold || 0) > 0 && w && ctx.thisComputer && w.state === 'starting' && !w.error && !w.keyError && (route.place === 'cloud' || (route.place === 'computer' && route.computer))) {
     const c = route.computer;
-    const after = route.place === 'cloud' ? 'the cloud and uses cloud minutes' : c!.mine ? `your other computer, ${c!.name}` : whose(c!);
+    const after = route.place === 'cloud' ? 'the cloud (the server’s own runner)' : c!.mine ? `your other computer, ${c!.name}` : whose(c!);
     return { ...base, place: 'computer', tone: 'ok', title: 'Runs on this computer when it is ready', detail: `This computer is getting ready: the first start downloads the test browser, which takes about a minute. The run waits for it. If it is not ready after ${route.hold} seconds, the run goes to ${after}.` };
   }
 
@@ -168,10 +168,10 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
 
   if (route.place === 'cloud') {
     if (route.reason === 'computers-busy' && route.computer) {
-      return { ...base, place: 'cloud', tone: 'ok', title: 'Runs on whichever is free first', detail: `${capital(whose(route.computer))} is running another test. If it is still busy after ${CLOUD_GRACE_SECONDS} seconds, this run goes to the cloud and uses cloud minutes.` };
+      return { ...base, place: 'cloud', tone: 'ok', title: 'Runs on whichever is free first', detail: `${capital(whose(route.computer))} is running another test. If it is still busy after ${CLOUD_GRACE_SECONDS} seconds, this run goes to the cloud (the server’s own runner).` };
     }
     if (route.reason === 'engine-missing') {
-      return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: "The browser you picked is not installed on a computer of yours that is online, so it runs on Replayable's servers and uses cloud minutes." };
+      return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: "The browser you picked is not installed on a computer of yours that is online, so it runs on the server's own runner." };
     }
     // Inside the desktop app: about this computer, unless the platform does see a computer
     // online while this one's engine runs (then it is seen, and may not take this run).
@@ -180,11 +180,11 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
     }
     if (route.reason === 'no-computer') {
       const detail = route.computers === 0
-        ? "On Replayable's servers, using your cloud minutes. To run for free instead, open the desktop app on a computer of yours."
-        : "None of your computers is online, so it runs on Replayable's servers and uses cloud minutes.";
+        ? "On the server's own runner. To run it on a computer of yours instead, open the desktop app there."
+        : "None of your computers is online, so it runs on the server's own runner.";
       return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail, actions: ctx.desktopWorker ? [] : ['open-app'] };
     }
-    return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: "On Replayable's servers." };
+    return { ...base, place: 'cloud', tone: 'ok', title: 'Runs in the cloud', detail: "On the server's own runner." };
   }
 
   // Nothing of the organization's can take it now.
@@ -211,7 +211,7 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
   if (why === 'localhost') return { ...stop, title: 'Open the app to run this test', detail: `This test opens a site on your own computer (localhost), so only that computer can run it. Open the Replayable app there. ${FREE_THERE}`, actions: ['open-app', 'get-app', ...extension] };
   if (why === 'private-address') return { ...stop, title: 'Open the app to run this test', detail: 'This test opens a site on your own network, which the cloud cannot reach. Open the Replayable app on a computer in that network.', actions: ['open-app', 'get-app', ...extension] };
   if (why === 'engine-missing') return { ...stop, title: 'Install the browser you picked', detail: 'It is not installed on a computer of yours that is online, and the cloud is not available to this run. Install it in the desktop app: Where tests run → Browsers on this computer.', actions: ['where-tests-run'] };
-  if (route.computers === 0) return { ...stop, title: `One step left: choose where to ${start}`, detail: 'The easiest is your own computer, free and unlimited: download the Replayable app, open it and sign in.', actions: ['get-app', 'open-app', ...extension] };
+  if (route.computers === 0) return { ...stop, title: `One step left: choose where to ${start}`, detail: 'The easiest is your own computer: get the Replayable app, open it and sign in.', actions: ['get-app', 'open-app', ...extension] };
   if (route.registered === 0) return { ...stop, title: `Sign in to the app to ${start}`, detail: `None of the connected computers is yours. Open the Replayable app on your computer and sign in. ${FREE_THERE}`, actions: ['open-app', 'get-app', ...extension] };
   return { ...stop, title: `Open the app to ${start}`, detail: `Your computer is not connected right now. Open the Replayable app on it, and you can start at once. ${FREE_THERE}`, actions: ['open-app', ...extension] };
 }

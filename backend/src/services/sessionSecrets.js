@@ -1,6 +1,6 @@
 // Secrets a recording typed (passwords, card numbers, one-time codes). The step stores a
 // {{NAME}} placeholder; the value is kept encrypted on the session and only ever leaves
-// the backend inside a run's variables. See migration 037.
+// the backend inside a run's variables.
 import { query } from '../db/connection.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
 

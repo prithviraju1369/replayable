@@ -1,4 +1,4 @@
--- Run plans (owner 2026-12-14): a saved batch becomes a run plan. A plan is either for a tag (its
+-- Run plans: a saved batch becomes a run plan. A plan is either for a tag (its
 -- tests are the tag's tests, at the moment it runs) or for tests picked by hand (as before).
 --   tag          : the tag the plan is for; null for picked tests. One plan per tag.
 --   group_names  : a name for each of `lines` (same position; '' = a test not in a group)

@@ -4,8 +4,7 @@
 //   GET /export.csv  the same filters                           → the whole filtered range
 // Who: an owner or admin, signed in as a person. No key of any kind (organization, CI,
 // runner, a connected app, the legacy server key), no viewer or member, no run-only
-// session. Plan: the `auditLog` feature (403 PLAN_REQUIRED otherwise); the events are
-// recorded on every plan all the same. Only the caller's own organization is ever read:
+// session. Only the caller's own organization is ever read:
 // the organization comes from the session, never from the request.
 // Not part of the published API (lib/apiReference.js).
 import { Router } from 'express';

@@ -58,7 +58,7 @@ function EmptyWorkspace({ name, onNew }: { name: string; onNew: () => void }) {
   const status = useRecorderStatus();
   const s = status.state;
   const steps = [
-    { icon: <Chrome />, title: 'Add the recorder', hint: 'A small free add-on for Chrome, Edge or Brave. It turns what you click and type into the steps of a test.', done: s === 'signedOut' || s === 'connected' || s === 'legacy' },
+    { icon: <Chrome />, title: 'Add the recorder', hint: 'A small add-on for Chrome, Edge or Brave. It turns what you click and type into the steps of a test.', done: s === 'signedOut' || s === 'connected' || s === 'legacy' },
     { icon: <Plug />, title: 'Connect it', hint: `One click signs it in to ${name}. Nothing to copy or type.`, done: s === 'connected' },
     { icon: <Circle className="fill-current text-recording" />, title: 'Record a test', hint: 'Open your site, click the Replayable icon and press Record. Then run it anywhere.', done: false },
   ];

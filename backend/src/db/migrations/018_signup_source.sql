@@ -1,5 +1,4 @@
--- How a person found Replayable (owner 2026-12-16: "identify how a user has landed on our
--- application and created account"). `signup_source`: where the visit that made the account
+-- How a person found Replayable and made an account. `signup_source`: where the visit that made the account
 -- came from, carried in the link from a site of your own (nothing is stored in the browser):
 -- { ref: host of the site that linked to us, land: first page read, page: page of the
 -- sign-up link, utm_source, utm_medium, utm_campaign }. `heard_from`: the person's own answer

@@ -23,12 +23,12 @@ export const deps = {
   resolveDatasetRow: (...a) => datasetService.resolveDatasetRowVariables(...a),
   resolveSessionSecrets: (...a) => sessionSecrets.resolveSecrets(...a),
   datasetRowSecretNames: (...a) => datasetService.datasetRowSecretNames(...a),
-  // The dynamic placeholders of the test's workspace among `names` (dynamic_placeholders, migration 133).
+  // The dynamic placeholders of the test's workspace among `names` (dynamic_placeholders).
   placeholdersFor: async (sessionId, names) => (await deps.query(
     `SELECT dp.id, dp.name, dp.kind, dp.config, dp.next_value FROM dynamic_placeholders dp
        JOIN projects p ON p.org_id = dp.org_id JOIN sessions s ON s.project_id = p.id
       WHERE s.id = $1 AND dp.name = ANY($2::text[])`, [sessionId, names])).rows,
-  // The number a run takes from a counter (one UPDATE … RETURNING; migration 134).
+  // The number a run takes from a counter (one UPDATE … RETURNING).
   takeCounter: (...a) => takeCounter(...a),
 };
 

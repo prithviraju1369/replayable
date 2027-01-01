@@ -1,5 +1,5 @@
--- Run plans are the one way to run several tests (owner 2026-12-14: "if we can create plans correctly
--- there is no batch separately required"). A plan now also says which tests it is for beyond a tag or
+-- Run plans are the one way to run several tests (a plan that is made well
+-- leaves no need for a batch form of its own). A plan now also says which tests it is for beyond a tag or
 -- picked tests, and how it runs (what the "New batch" form asked each time):
 --   scope       : null (a tag's plan, see `tag`, or picked tests), or
 --                 { "kind": "all" }                          every test of the projects below

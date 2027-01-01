@@ -38,7 +38,7 @@ router.post('/', async (req, res) => {
   try {
     if (req.auth.type !== 'user') return res.status(403).json({ ok: false, error: 'Sign in with your own account to create a workspace' });
     // A single sign-on session belongs to one organization and could never open the new one.
-    if (req.auth.ssoOrgId) return res.status(403).json({ ok: false, code: 'SSO_SESSION_ORG_ONLY', error: 'Sign in with your own password or Google account to create another workspace.' });
+    if (req.auth.ssoOrgId) return res.status(403).json({ ok: false, code: 'SSO_SESSION_ORG_ONLY', error: 'Sign in with your own password to create another workspace.' });
     const org = await identity.createOrg(req.auth.userId, req.body?.name);
     await audit.record(req, { orgId: org.id, action: 'organization.created', target: { type: 'organization', id: org.id, name: org.name } });
     res.status(201).json({ ok: true, org });

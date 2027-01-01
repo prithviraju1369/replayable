@@ -1,4 +1,4 @@
-// A workspace's dynamic placeholders (table dynamic_placeholders, migration 133; the kinds and the
+// A workspace's dynamic placeholders (table dynamic_placeholders; the kinds and the
 // date format: lib/placeholderFormat.js). Every read and write is by organization: an id of another
 // workspace is not found. A run fills them in services/runVariables.js.
 import { query } from '../db/connection.js';

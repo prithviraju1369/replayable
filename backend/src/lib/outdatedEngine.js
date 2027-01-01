@@ -1,6 +1,6 @@
 // A step that one of an organization's own computers could not do because its Replayable
-// app is OLDER than the step. The app keeps running in the menu bar for weeks and installs
-// an update only when it is quit, so a computer can lag behind what the recorder records
+// app is OLDER than the step. The app does not update itself: a newer one is installed
+// by hand, so a computer can lag behind what the recorder records
 // (seen: app 1.1.28, a selection of values that needs 1.1.30,
 // and the run failed with the engine's own "assert-list does not say which items to look
 // at"). The engine that failed cannot be changed any more; the server, which is current,
@@ -32,5 +32,5 @@ export function isOutdatedEngineFailure(message, step) {
 export function outdatedEngineMessage(message, { computer = null } = {}) {
   const where = computer ? `on “${computer}”` : 'on that computer';
   const said = String(message || '').split('\n')[0].trim();
-  return `The Replayable app ${where} is older than this step needs, so it could not do it. Update the app there (the Replayable icon, then “Restart to update”; or quit Replayable and open it again), then run the test again.${said ? ` (The app said: ${said})` : ''}`;
+  return `The Replayable app ${where} is older than this step needs, so it could not do it. Install the current version of the app there, over the one it has, then run the test again.${said ? ` (The app said: ${said})` : ''}`;
 }

@@ -1,5 +1,5 @@
-// A dropdown you can type in: for lists that grow, such as projects and tests (owner 2026-12-18:
-// "as the projects and tests grow, the dropdown would look completely bad"). It looks like Select
+// A dropdown you can type in: for lists that grow, such as projects and tests (a plain
+// dropdown of hundreds of tests is of no use). It looks like Select
 // when closed. Open, it has a search box (when the list is longer than a few items), the items under
 // their group (a project), the ones used last first, and works from the keyboard: arrows, Enter,
 // Escape. The list is drawn on top of the page (a portal placed by lib/menuPlace), like Menu.

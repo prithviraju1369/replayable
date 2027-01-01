@@ -1,5 +1,5 @@
--- Run plans, a tab per environment (owner 2026-12-16: "create copies for current plan for other env's
--- as tabs and let that be edited"). A tab is a plan row of its own with `parent_id`: its groups, order,
+-- Run plans, a tab per environment (a copy of the plan for another environment,
+-- edited on its own). A tab is a plan row of its own with `parent_id`: its groups, order,
 -- left-out steps, helper choices, data and how it runs are its own; the name and what the plan is for
 -- (tag, scope, projects) are read from the main plan. A batch in an environment that has a tab runs by it.
 ALTER TABLE saved_batches ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES saved_batches(id) ON DELETE CASCADE;

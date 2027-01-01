@@ -36,6 +36,7 @@ node marked-text.mjs [hosted,cli,browser] # "Text is on the page" with a marked 
 node other-layout.mjs [hosted,browser] # class names made anew by a next build, and a page that answers with another layout: a check never takes a look-alike (own page on :8984)
 node record-changes.mjs [hosted,browser] # recorded by clicks, then run after the page's next release (new made-up names, one box more, cards in another order, other prices): the same card and row are pressed; an Enter that presses a hidden button (own page on :8985)
 node kinds.mjs # data or template: a step recorded on one answer, run on others; about half of the cases must fail (58 cases, needs nothing running, under a minute)
+node record-chat.mjs [hosted,browser] [asks,checks] # a chat with other content for each question, two composers and cards: recorded once, run with other questions; the page says what was really pressed (own page on :8986; QA_CHAT_PORT to run both ways at once)
 node recorder-extras.mjs [hosted] # the picture shown when "Looks the same" is added, and "Leave one out…" of a selection of values (own page on :8977)
 node check-card.mjs [hosted,browser] # the recorder's one way to check: the two entries of "+ Add check", the card beside what was clicked, several values, Alt+click, the whole page (own page on :8979)
 node keep-open.mjs both|key    # what is open on the page (a menu, a popover, a tooltip) stays open until the check on it is added, for eight ways a page closes things (own page on :8991)
@@ -50,11 +51,16 @@ node record-echo.mjs         # a page and a chat frame that log an error for eve
 node record-order.mjs        # a check of a request stands after the click or key that sent it, also when the page is quicker than the recorder. QA_EXTENSION_DIST as above (own page on :8974)
 node record-late.mjs         # two messages to one address, the checked one 17 s after the click: the check waits long enough, and the other message is no warning; OLD_RECORDER=1 with a build before 1.0.48. QA_EXTENSION_DIST as above (own page on :8975)
 node html-note.mjs           # "Something on the page" names the HTML element: beside the pointer, on the card, for each part; it is what the click takes. QA_EXTENSION_DIST as above (own page on :8977)
+node stale-ended.mjs          # Record pressed while the page is still loading, right after a stop: the new recording goes on, one toolbar, nothing of the old recording is said (own page on :8981)
+node stop-run-timing.mjs [steps] # "Run in this browser", Stop pressed early in a long test: how long the bar stays (own page on :8982)
+node stop-timing.mjs <url>    # how long the recording toolbar stays after its Stop on any page
+node figma-standin.mjs &      # :4410, in place of Figma; start the server and the engine with FIGMA_API_URL=http://127.0.0.1:4410
+node design-checks.mjs [hosted,browser] # a design link pasted in the recorder, its designs compared, in both ways of running; needs the stand-in and the practice shop on :4400
 node fixture-frames.mjs &     # :8942 + :8943: same-origin frame, cross-origin frame, a link opening a tab
 node record-frames.mjs        # records through both frames and the new tab; QA_FIXTURE_URL=http://localhost:8942
 node replay.mjs frames hosted,browser [noframe|nopopup]   # with QA_FIXTURE_URL as above
 node real.mjs todomvc|saucedemo|internet|wikipedia # public sites, record + replay
-node tenancy.mjs              # auth, org isolation, key scopes, plan gates, hand-off, ingestion
+node tenancy.mjs              # auth, org isolation, key scopes, hand-off, ingestion
 node platform.mjs             # variables, secrets, history, datasets, batches, devices
 node fencing.mjs              # a worker sleeps mid-run, another takes over
 node desktop.mjs              # desktop app on an isolated profile (downloads Chromium)
@@ -85,9 +91,6 @@ Both read the messages from `email_outbox` (log transport, so no provider key ma
 in `.env` while they run) and delete their `mail+…@example.com` accounts afterwards. Stop
 the two extra servers by port (`lsof -tiTCP:5093 | xargs kill`), never by pattern.
 
-`google-only.mjs` (3 cases / 14 checks) needs the :5093 backend started with
-`PASSWORD_SIGN_IN=off` instead of `EMAIL_VERIFICATION=required`, and the same :3093 dashboard.
-
 ## Hosted runners on their own servers (`scale.mjs`, `scale-agent.mjs`)
 
 Both need a backend and database of their own (they refuse the shared dev database):
@@ -104,5 +107,5 @@ caffeinate -i node --env-file=<env> scripts/validate/scale-agent.mjs  # 10 check
 `RUNNER_EVIDENCE=upload`, a folder of their own and a clean environment, runs 18 recorded
 tests in real browsers, stops one runner mid-run with no time to finish (its runs are
 handed back and done again) and one with time (it finishes them), checks pictures through
-the API, plan limits, the scaling signal over time, then races 8 processes x 4 slots for
+the API, the limit per workspace, the scaling signal over time, then races 8 processes x 4 slots for
 120 jobs (`scale-racer.mjs`). `fixture.mjs` takes `FIXTURE_PORT`.

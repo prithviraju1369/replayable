@@ -52,7 +52,7 @@ export function serverMetadata(env = process.env) {
     revocation_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
     scopes_supported: [SCOPE],
     authorization_response_iss_parameter_supported: true,
-    service_documentation: 'http://localhost:3000/docs',
+    service_documentation: `${base}/docs`,
   };
 }
 
@@ -63,7 +63,7 @@ export function resourceMetadata(env = process.env) {
     scopes_supported: [SCOPE],
     bearer_methods_supported: ['header'],
     resource_name: 'Replayable',
-    resource_documentation: 'http://localhost:3000/docs',
+    resource_documentation: `${issuer(env)}/docs`,
   };
 }
 

@@ -43,11 +43,11 @@ export function SidebarRecorder({ rail }: { rail: boolean }) {
   const missing = s === 'missing';
   return (
     <a href={missing ? EXTENSION_INSTALL_URL : '/welcome'} target={missing ? '_blank' : undefined} rel="noopener noreferrer" data-testid="sidebar-recorder"
-      title={missing ? 'The Replayable Recorder: click through your site once in Chrome and every step becomes a test. Opens the Chrome Web Store.' : 'The recorder is in this browser but not signed in to this workspace.'}
+      title={missing ? 'The Replayable Recorder: click through your site once in Chrome and every step becomes a test. Opens the page that says how to get it.' : 'The recorder is in this browser but not signed in to this workspace.'}
       className="flex items-center gap-2.5 h-8 [@media(max-height:920px)]:h-7 px-2.5 rounded-md border border-brand-200 bg-brand-50 text-[13px] font-medium text-brand-700 hover:border-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
       <Chrome className="w-4 h-4 shrink-0 text-brand-600" aria-hidden />
       {missing
-        ? <span className="flex-1 truncate text-[12px]"><span className="text-ink">Recorder</span> <span aria-hidden className="text-subtle">·</span> Add to Chrome</span>
+        ? <span className="flex-1 truncate text-[12px]"><span className="text-ink">Recorder</span> <span aria-hidden className="text-subtle">·</span> Get it</span>
         : <span className="flex-1 truncate text-[12px]"><span className="text-ink">Recorder</span> <span aria-hidden className="text-subtle">·</span> Connect it</span>}
     </a>
   );

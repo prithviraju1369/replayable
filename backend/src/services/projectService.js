@@ -2,7 +2,7 @@ import { query, retryDeadlock, withTransaction } from '../db/connection.js';
 import { encrypt, decrypt } from '../lib/crypto.js';
 import { last4 } from '../lib/figma.js';
 
-// figma_token (plain) is the column from before migration 088. Nothing writes it any more;
+// figma_token (plain) is the column from before tokens were encrypted. Nothing writes it any more;
 // it is read only until `encryptPlainFigmaTokens` has moved its value into
 // figma_token_encrypted (the backend does that when it starts), and the encrypted one wins.
 const COLUMNS = 'id, name, description, figma_file_key, figma_token, figma_token_encrypted, figma_token_last4, figma_token_saved_at, request_headers_encrypted, created_at, updated_at';
@@ -125,7 +125,7 @@ export async function removeFigmaToken(projectId) {
   return rows[0] || null;
 }
 
-// One-off conversion of tokens stored before migration 088 (SQL cannot do our encryption):
+// One-off conversion of tokens stored before they were encrypted (SQL cannot do our encryption):
 // every plain token is encrypted into the new column and the plain column emptied. A row
 // that already has an encrypted token only loses its plain one. Safe to run again, and by
 // several processes at once (each row is one statement, guarded on the value it read).

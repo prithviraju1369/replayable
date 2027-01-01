@@ -33,7 +33,7 @@
     <div class="guide-body">
       <ol>
         <li><b>Remember the order number</b>: Add check → Something on the page → click the order number → “Remember it for later”, named ORDER.</li>
-        <li><b>Ask the server about it</b>: on the test’s page, Add step → Ask a server directly → <code>GET http://localhost:3000/demo/api/orders/{{ORDER}}</code>; check the status is 200 and <code>status</code> is “placed”.</li>
+        <li><b>Ask the server about it</b>: on the test’s page, Add step → Ask a server directly → <code>GET http://localhost:4400/demo/api/orders/{{ORDER}}</code>; check the status is 200 and <code>status</code> is “placed”.</li>
         <li><b>A download</b>: click Download invoice. A check that a file arrived is added by itself; on the test’s page you can also check its name and that it contains “subtotal”.</li>
         <li><b>A new tab</b>: click Track this order. The recording follows the new tab; check that it says the order number.</li>
         <li><b>What the page sent</b>: subscribe with an email address and check “Sent subscribe” works (code 200).</li>

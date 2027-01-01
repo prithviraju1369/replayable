@@ -1,14 +1,14 @@
 # Replayable desktop app
 
-Electron app that runs the platform's own runner engine on the user's machine (every plan,
-Free included) in the background and shows the web dashboard as its only UI. The window
+Electron app that runs the platform's own runner engine on the user's machine
+in the background and shows the web dashboard as its only UI. The window
 loads the dashboard origin signed in as the same user; the pages learn they are inside the
 app through `window.qaDesktop` (`src/dashboardPreload.cjs`) and show the machine's state
 where it belongs: the "Where tests run" page (route `/workers`) gets a "This computer" card (ready / running a test / paused,
 schedules, start at sign-in, show the browser, advanced: screenshots, proxy, log) and the sign-in page's single sign-on button hands off
 to the system browser. There is no native sidebar; the one native page is
-`renderer/offline.html`, shown when the dashboard cannot be loaded (retry or change the
-platform URL). The worker is the CLI worker from `cli/` run as a child process.
+`renderer/offline.html`, shown when the dashboard cannot be loaded (retry; the
+server's address is `QA_API_URL`, see below). The worker is the CLI worker from `cli/` run as a child process.
 
 ## Opening pages from the Chrome extension
 
@@ -39,8 +39,8 @@ folder when the person presses Install under "Browsers on this computer" (Where 
 run page; progress and Cancel there), or when a run sent to this computer needs one: the
 worker is started with `--install-browsers`, downloads it while it holds the run, and the
 page shows "Downloading for a test run". `src/engineInstalls.js` holds the rules; what is
-installed is asked of the bundled runner (`qa-runner browsers --json`, the same Playwright
-that launches), and the download is `qa-runner browsers install <engine>` (`runCli` in
+installed is asked of the bundled runner (`replayable-runner browsers --json`, the same Playwright
+that launches), and the download is `replayable-runner browsers install <engine>` (`runCli` in
 `src/browsers.js`). Bridge: `status().browsers`, `installBrowser(engine)`,
 `cancelBrowserInstall(engine)`. An app update that bumps Playwright makes them "Not
 installed" again; nothing removes the old folders.
@@ -82,12 +82,14 @@ inside the packaged `src/**`.
   then **Run anyway**.
 - **Linux:** `chmod +x Replayable-*.AppImage`, then run it.
 
-`scripts/smoke-windows.mjs` checks a built app on a Windows machine.
+`scripts/smoke-windows.mjs` checks a built app on a Windows machine. No Windows machine at hand:
+the workflow **Desktop app for Windows** (`.github/workflows/desktop-windows.yml`, started by hand
+in the Actions tab) builds the installer, starts it once and keeps it as a download of its run.
 
 ## How it talks to the platform
 
 - Sign-in: the dashboard's own sign-in page inside the window (email + password, API key),
-  or for Google the browser hand-off: `POST /api/auth/handoff/start` → the system browser
+  or the browser hand-off: `POST /api/auth/handoff/start` → the system browser
   opens the dashboard's `/connect` page → the app polls `POST /api/auth/handoff/:code/claim`
   and pushes the session into the page (`desktop:session`). Whatever the page does to its
   `qa_auth_token` slot (sign-in, org switch, sign-out) the preload reports back
@@ -95,8 +97,8 @@ inside the packaged `src/**`.
 - Worker key (never called that in the UI: "this computer is allowed to run tests"): minted automatically on first sign-in by an owner/admin
   (`POST /api/orgs/current/api-keys`, kind `worker`); members see why there is none.
   Keys are stored per organization (`settings.workerKeys`).
-- Worker loop: the CLI's `qa-runner worker` — registers as kind `desktop`, leases jobs,
-  reports results. With evidence `device` (the default; the only option on Free),
+- Worker loop: the CLI's `replayable-runner worker` — registers as kind `desktop`, leases jobs,
+  reports results. With evidence `device` (the default),
   screenshots stay under `~/.replayable/screenshots` and are served to the dashboard over
   `http://localhost:4711`.
 - Schedules: kept in `settings.schedules`, edited from the Where tests run page: every N minutes
@@ -117,8 +119,8 @@ inside the packaged `src/**`.
   none|ok|expiring|expired, expiresAt, needsSignIn, message }`; an expired session is
   notified once and stops schedules until the user signs in again.
 - AI agent: `window.qaDesktop.agent` (`start`, `command`, `state`, `shot`, `clear`, `onEvent`)
-  runs `qa-runner agent` as a child (`src/agentProcess.js`), a visible browser on this machine;
-  the dashboard's "Create with AI" page drives it. See "AI agent" in the repo's CLAUDE.md.
+  runs `replayable-runner agent` as a child (`src/agentProcess.js`), a visible browser on this machine;
+  the dashboard's "Create with AI" page drives it. The agent's own code is in `runner/src/agent`.
 - Showing the browser: `settings.showBrowser` (off by default) starts the worker with
   `--headed`; changing it restarts the worker. `status().worker.job` is `{ runId, title }`
   while a test runs (read from the worker's log lines, `jobFromLog`; the title is known only

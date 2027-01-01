@@ -1,4 +1,4 @@
-// A batch held for a pipeline's own machine (`qa-runner run-batch --here`, routes/runs.js
+// A batch held for a pipeline's own machine (`replayable-runner run-batch --here`, routes/runs.js
 // `onWorker`), against the real database: only that computer takes its runs, never another
 // computer of the organization nor the cloud; that computer takes nothing else when it asks
 // for its own runs only; and runs it never took are skipped, said plainly, once it is gone.
