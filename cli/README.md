@@ -323,6 +323,8 @@ A fuller workflow, run by hand with a choice of test, tag or story, is in `examp
             - results.xml
 ```
 
+A batch plan's page has a whole pipeline to paste instead: **Copy pipeline for Harness**.
+
 ### GitLab CI
 
 ```yaml

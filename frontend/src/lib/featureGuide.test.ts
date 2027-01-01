@@ -172,7 +172,7 @@ test('the labels the direction quotes are the product\'s own', () => {
     ['Create a Jira bug for each failed test', '../components/RunPlans.tsx'], ['Linked test case', '../components/TestLinksPanel.tsx'], ['Connect Zephyr', '../components/ZephyrSettingsSection.tsx'],
     ['Design checks', '../components/ProjectCard.tsx'], ['Add a Figma token', '../components/ProjectCard.tsx'], ['Advanced: sent with every run', '../components/ProjectCard.tsx'],
     ['More browsers, on real computers (BrowserStack)', '../pages/SessionDetail.tsx'], ['Configure and run…', '../pages/SessionDetail.tsx'],
-    ['From your pipeline, on the pipeline’s own machine', '../pages/RunPlan.tsx'],
+    ['From your pipeline, on the pipeline’s own machine', '../pages/RunPlan.tsx'], ['Copy pipeline for Harness', '../pages/RunPlan.tsx'],
     ['Pipeline key', '../pages/Settings.tsx'], ['Computer key', '../pages/Settings.tsx'],
     ['Summarize with AI', '../components/RunAiPanel.tsx'], ['Ask about this run', '../components/RunAiPanel.tsx'],
     ['Scheduled runs on this computer', '../components/ThisMachine.tsx'], ['Sign in with SSO', '../pages/Login.tsx'],

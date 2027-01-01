@@ -191,7 +191,7 @@ export const WORKS_WITH: WorksWith[] = [
     use: 'A test’s page → “Configure and run…” → “More browsers, on real computers (BrowserStack)”. For several tests: the same list on a batch plan’s page, under “How it runs”.', to: '/settings#browserstack' },
   { name: 'Your build pipeline: Jenkins, GitHub Actions, GitLab, Harness', gives: 'A batch plan runs each time your code changes, and the build fails when a test fails.',
     setUp: 'Settings → API keys → “Pipeline key”. Keep it in the pipeline’s secrets as QA_CI_KEY.', who: 'An owner or admin makes the key.',
-    use: 'A batch plan’s page → “From your pipeline, on the pipeline’s own machine”: copy the command into a step of your pipeline. That machine needs a checkout of the Replayable repository, Node.js 20 and the test browser, Chromium; the line under the command says how.', to: '/settings#api-keys' },
+    use: 'A batch plan’s page → “From your pipeline, on the pipeline’s own machine”: copy the command into a step of your pipeline. That machine needs Node.js 20, the command-line runner (one file, not on npm) and the test browser, Chromium: Where tests run says how to install them. For Harness, “Copy pipeline for Harness” gives the whole pipeline.', to: '/settings#api-keys' },
   { name: 'AI assistants: Claude, ChatGPT, Cursor', gives: 'The assistant starts your tests and reads the results, in a chat. It cannot create or change tests.',
     setUp: 'Settings → Connected apps: copy the address into the assistant as a connector.', who: 'Each person connects their own.',
     use: 'Ask the assistant in a chat, for example “run the smoke plan and tell me what failed”.', to: '/settings#connected-apps' },

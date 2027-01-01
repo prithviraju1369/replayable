@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { authorizeUrl, itemOf, keysOf, linkedTo, NEEDED, saysOver, SCOPES, searchJql, sitesOf } from './jira.js';
 
 test('the rights: fewer than fifty, none that deletes or manages, none of the two wide ones', () => {
@@ -43,4 +44,9 @@ test('an answer says only what we say ourselves', async () => {
   for (const err of [Object.assign(new Error('insert or update on table "jira_connections" violates foreign key constraint'), { code: '23503' }), Object.assign(new Error('x'), { status: 400, code: '23503' }), Object.assign(new Error('x'), { status: 400 }), Object.assign(new Error('x'), { code: 'JIRA_DOWN' }), Object.assign(new Error('x'), { status: 99, code: 'JIRA_DOWN' }), Object.assign(new Error('x'), { status: '400', code: 'JIRA_DOWN' }), new TypeError('Cannot read properties of undefined'), null, undefined, 'x'])
     assert.deepEqual(publicError(err), generic, String(err?.message ?? err));
   assert.deepEqual(publicError(Object.assign(new Error('Jira does not answer'), { status: 502, code: 'JIRA_DOWN' })), { status: 502, body: { ok: false, code: 'JIRA_DOWN', error: 'Jira does not answer' } });
+});
+
+test('the guide for whoever runs the server lists exactly the rights we ask for', () => {
+  const guide = fs.readFileSync(new URL('../../../docs/integrations.md', import.meta.url), 'utf8');
+  assert.deepEqual([...guide.matchAll(/^((?:read|write):\S+:jira)$/gm)].map(m => m[1]).sort(), SCOPES.filter(s => s !== 'offline_access').sort());
 });

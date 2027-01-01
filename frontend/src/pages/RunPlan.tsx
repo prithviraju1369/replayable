@@ -18,6 +18,7 @@ import { fetchSavedBatch, updateSavedBatch, deleteSavedBatch, addPlanEnvironment
 import { EntryEditor } from '../components/TestDataList';
 import { CopyButton, Prompt } from '../components/fromCode/parts';
 import { shellWord } from '../lib/shellWord';
+import { harnessPipeline } from '../lib/pipelineFile';
 import { isGroup, planIsEmpty, usePlanStarter, follows, planTests, planPath, tabName } from '../components/RunPlans';
 import { engineName, engineNames, browserWords, GRID_NAMES, DEVICE_LABEL, ENGINE_SMALL_PRINT } from '../lib/browserNames';
 import { deviceChoice, EACH_AS_RECORDED } from '../lib/screenWords';
@@ -528,6 +529,10 @@ function HowItRuns({ plan, environments, save, onRead }: { plan: SavedBatch; env
         <p className="text-xs font-medium text-ink mb-1">From your pipeline, on the pipeline’s own machine</p>
         <Prompt>{`${CLI_COMMAND} run-batch --here ${serverOption(window.location.origin)} --plan ${shellWord(plan.name)}${plan.parent_id && plan.environment_name ? ` --env ${shellWord(plan.environment_name)}` : ''} --junit results.xml`}</Prompt>
         <p className="text-xs text-muted mt-1">That machine needs Node.js 20, the command-line runner and its test browser (<Link to="/workers" className="underline">Where tests run</Link> says how to install them, under “Advanced”), and a pipeline key in its secrets, as QA_CI_KEY. You create the key in <Link to="/settings" className="underline">Settings</Link> under API keys.{remote.length > 0 && ' The BrowserStack browsers are opened from the server’s runner, not from that machine.'}{onlyOnServer(window.location.origin) && ' The address in the command is this computer’s own: for another machine, put the address under which it reaches this server.'}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="run-plan-harness">
+          <CopyButton size="sm" label="Copy pipeline for Harness" done="Copied: paste it in Harness" text={async () => harnessPipeline({ plan: plan.name, environment: plan.environment_name || null, environments: environments.map(e => e.name), server: window.location.origin })} />
+          <span className="text-xs text-muted">In Harness: open the pipeline, choose YAML and paste it over everything. Its first lines say what it needs. Starting it asks for the plan, the environment and how many browsers run at once.</span>
+        </div>
       </div>
       <p className="text-xs text-muted mt-3" data-testid="run-plan-elsewhere">
         {sel.kind === 'tag' ? <>A batch of the tag “{sel.tag}”{only} started from your pipeline, the command line or a schedule runs by this plan.</>

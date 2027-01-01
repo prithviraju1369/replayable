@@ -211,7 +211,7 @@ change:
 | `RESEND_API_KEY` or `POSTMARK_SERVER_TOKEN` | Sends invitation and password-reset email. Without one, messages are only logged. |
 | `OPENAI_API_KEY` | Default AI key for "Create a test with AI". Each workspace may set its own in Settings. |
 | `SUPPORT_EMAIL` | Where requests to you are emailed, such as an account to be deleted. They are listed on the admin page either way. |
-| `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET` | Your own Atlassian OAuth app, to connect Jira. |
+| `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET` | Your own Atlassian OAuth app, to connect Jira: the steps are in [docs/integrations.md](docs/integrations.md). |
 
 ## Licence
 
