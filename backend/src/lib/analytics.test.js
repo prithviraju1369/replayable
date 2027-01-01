@@ -29,6 +29,12 @@ test('paths lose ids, tokens and queries', () => {
   assert.equal(normalizePath('/pricing#faq'), '/pricing');
 });
 
+test('our own long page names stay readable, anything like an id or a secret does not', () => {
+  for (const p of ['/record-tests-without-code', '/convert-playwright-selenium-cypress-tests', '/help/values-made-for-each-run', '/ghost-inspector-alternative']) assert.equal(normalizePath(p), p);
+  for (const p of ['/x/9f8e7d6c5b4a39281706f5e4d3c2b1a0', '/x/abcdefghijklmnopqrstuvwxyzabcdef', '/x/k3v9-qm2x-77ab-zz10-pp4c-91ld', '/x/Ab-cdefgh-ijklmnop-qrstuv-wx', '/x/abcdefghijklmnop-qrstuvwxyz-ab']) assert.equal(normalizePath(p), '/x/:id');
+  assert.equal(normalizePath('/invite/some-long-secret-made-of-words'), '/invite/:token');
+});
+
 test('props stay small and flat', () => {
   const p = cleanProps({ to: 'start', n: 3, ok: true, nested: { a: 1 }, list: [1], 'bad key': 'x', long: 'word '.repeat(100), id: 'run 0b0f6a52-1c1c-4b1a-9d51-3a1f4e7b9c10' });
   assert.deepEqual(Object.keys(p).sort(), ['id', 'long', 'n', 'ok', 'to']);

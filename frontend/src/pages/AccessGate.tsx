@@ -25,6 +25,8 @@ export function AccessGate({ email, access, note, heard, onCheck }: { email?: st
   const ask = HEARD.find(h => h[0] === from)?.[2];
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState('');
   useEffect(() => {
     if (access !== 'pending') return;
     const look = () => { if (document.visibilityState === 'visible') onCheck(); };
@@ -33,6 +35,12 @@ export function AccessGate({ email, access, note, heard, onCheck }: { email?: st
     return () => { window.clearInterval(t); window.removeEventListener('focus', look); };
   }, [access]);
 
+  // Let in: this page is gone by the time the answer is here. Still here: say so.
+  async function checkNow() {
+    setChecking(true); setChecked('');
+    try { await onCheck(); setChecked('Checked just now: still waiting.'); }
+    finally { setChecking(false); }
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setSaid('');
     try { await apiFetch('/auth/access-note', { method: 'PUT', body: JSON.stringify({ note: text, heardFrom: from || null, heardDetail: ask ? detail : null }) }); setSaid('Sent. Thank you.'); }
@@ -68,9 +76,10 @@ export function AccessGate({ email, access, note, heard, onCheck }: { email?: st
           </>
         )}
         <div className="flex items-center justify-between text-xs pt-1">
-          <button type="button" onClick={() => onCheck()} className="text-brand-700 hover:underline">Check again</button>
+          {access === 'pending' && <button type="button" disabled={checking} onClick={checkNow} className="text-brand-700 hover:underline disabled:opacity-60 disabled:no-underline">{checking ? 'Checking…' : 'Check again'}</button>}
           <button type="button" onClick={() => signOut()} className="text-muted hover:text-ink">Use a different account</button>
         </div>
+        {access === 'pending' && <p className="text-xs text-muted empty:hidden" role="status">{checked}</p>}
       </div>
     </div>
   );

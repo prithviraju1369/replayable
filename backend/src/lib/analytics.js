@@ -35,10 +35,14 @@ export function uaInfo(userAgent = '') {
   return { browser, os };
 }
 
+// One of our own long page names, such as record-tests-without-code: three or more short words of
+// small letters. An id or a secret of that length has digits, capitals or no hyphens.
+const PAGE_NAME = /^[a-z]{1,12}(-[a-z]{1,12}){2,}$/;
+
 // A path without anything that names a customer's thing: no query, ids replaced.
 export function normalizePath(path) {
   if (typeof path !== 'string' || !path.startsWith('/')) return null;
-  return path.split(/[?#]/)[0].replace(UUID, ':id').replace(/\/(invite|reset-password|verify-email)\/[^/]+/g, '/$1/:token').replace(/\/[A-Za-z0-9_-]{24,}(?=\/|$)/g, '/:id').slice(0, 160) || '/';
+  return path.split(/[?#]/)[0].replace(UUID, ':id').replace(/\/(invite|reset-password|verify-email)\/[^/]+/g, '/$1/:token').replace(/\/([A-Za-z0-9_-]{24,})(?=\/|$)/g, (all, part) => (PAGE_NAME.test(part) ? all : '/:id')).slice(0, 160) || '/';
 }
 
 export function hostOf(url) {
