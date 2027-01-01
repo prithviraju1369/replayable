@@ -25,7 +25,7 @@ img { max-width: 100%; }
 .site-header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
 .site-header .bar { max-width: 1120px; margin: 0 auto; display: flex; align-items: center; gap: 18px; padding: 10px 20px; }
 .logo { font-weight: 700; color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.logo .mark { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 14px; }
+.logo .mark { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); display: grid; place-items: center; }
 .logo small { font-weight: 500; color: var(--subtle); font-size: 12px; }
 .nav { display: flex; align-items: center; gap: 4px; flex: 1; }
 .nav a, .nav button.navlink { color: var(--muted); text-decoration: none; padding: 7px 10px; border-radius: 6px; font: inherit; background: none; border: 0; cursor: pointer; }

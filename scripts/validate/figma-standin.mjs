@@ -30,7 +30,7 @@ const card = (ids, frameW, innerW, title, price, cardH) => [ids[0], `Product car
   [ids[3], 'Primary button · Add to basket', 'F', innerW, 44, { f: ['4f46e5'], r: 8, l: ['H', 20, 20, 12, 12, 0], z: 'FF' }, [text(ids[4], 'Add to basket', 101, 18, 'ffffff', 'Add to basket', 600, 15, 18, 'C')]],
 ]];
 const logo = (ids) => [ids[0], 'Logo', 'F', 217.42, 26, { l: ['H', 0, 0, 0, 0, 8], z: 'FF' }, [
-  [ids[1], 'Logo mark', 'F', 26, 26, { f: ['4f46e5'], r: 7, l: ['H', 0, 0, 0, 0, 0], z: 'FF' }, [text(ids[2], 'A', 11, 21, 'ffffff', 'A', 700, 14, 21)]],
+  [ids[1], 'Logo mark', 'F', 26, 26, { f: ['4f46e5'], r: 7, l: ['H', 0, 0, 0, 0, 0], z: 'FF' }, []],
   text(ids[3], 'Practice shop', 101, 23, '111827', 'Practice shop', 700, 15, 22.5),
   text(ids[4], 'Byline', 76, 18, '575e6b', 'by Replayable', 500, 12, 18),
 ]];

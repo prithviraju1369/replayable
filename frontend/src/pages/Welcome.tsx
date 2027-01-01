@@ -103,7 +103,7 @@ export function Welcome() {
   const left = skipped.filter((s, i) => s && !done[i]).length;
   const titles = [
     installed ? 'Recorder added' : 'Add the recorder',
-    done[1] ? 'Account ready' : mustVerify ? 'Confirm your email address' : inviteOnly ? 'Ask for a free account' : 'Create your free account',
+    done[1] ? 'Account ready' : mustVerify ? 'Confirm your email address' : inviteOnly ? 'Ask for an account' : 'Create your account',
     done[2] ? 'Recorder connected' : 'Connect the recorder',
     firstTest ? 'First test recorded' : 'Record your first test',
   ];
@@ -138,7 +138,7 @@ export function Welcome() {
           <div className="text-xs font-medium text-brand-700">Get started</div>
           <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Your first test in a few minutes</h1>
           <p className="mt-2 text-sm text-muted max-w-lg">To make a test you add a small Chrome add-on (the recorder) and use your site as you normally would: every click and typed word becomes a step. To run tests you use your own computer (free) or our cloud (paid).</p>
-          <p className="mt-1.5 text-sm text-muted max-w-lg" data-testid="welcome-what-is-left">{authed ? whatIsLeft : `Four short steps: add the recorder, ${inviteOnly ? 'ask for' : 'create'} a free account, connect the two, record.`}</p>
+          <p className="mt-1.5 text-sm text-muted max-w-lg" data-testid="welcome-what-is-left">{authed ? whatIsLeft : `Four short steps: add the recorder, ${inviteOnly ? 'ask for' : 'create'} an account, connect the two, record.`}</p>
         </div>
 
         <div className="mt-7 flex items-center gap-3" aria-label={`${progress} of 4 steps done${left ? `, ${left} skipped` : ''}`}>

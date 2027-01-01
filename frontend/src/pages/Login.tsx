@@ -44,9 +44,9 @@ export function Login({ onAuthed, note, initialMode, embedded = false }: { onAut
   const desktopStatus = useDesktopStatus();
   const handoff = desktopStatus?.handoff || null;
   usePublicPageHead(
-    mode === 'signup' ? 'Create a free account' : 'Sign in',
+    mode === 'signup' ? 'Create an account' : 'Sign in',
     mode === 'signup'
-      ? 'Create a free Replayable account: record end-to-end tests of your web app in Chrome, without code, and run them again whenever you like.'
+      ? 'Create a Replayable account: record end-to-end tests of your web app in Chrome, without code, and run them again whenever you like.'
       : 'Sign in to Replayable to see your recorded end-to-end tests, their runs and results.',
     !embedded,
   );

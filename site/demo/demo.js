@@ -136,9 +136,14 @@
       u ? el('button', { class: 'navlink', type: 'button', id: 'sign-out', text: 'Sign out', onclick: function () { localStorage.removeItem('demo_user'); location.href = BASE + '/login'; } })
         : link('/login', 'Sign in')
     ]));
+    // The sign of site/favicon.svg, in the shop's own colour.
+    var mark = el('span', { class: 'mark', 'aria-hidden': 'true' });
+    mark.innerHTML = '<svg viewBox="0 0 64 64" width="26" height="26" fill="#fff" stroke="#fff" stroke-linejoin="round">' +
+      '<path d="M44.3 21.7A16 16 0 1 0 47.5 36.1" fill="none" stroke-width="5.5" stroke-linecap="round"/>' +
+      '<path d="M49.8 26.6L54 37.4 41.6 34z" stroke-width="1.5"/><path d="M28.5 25v14l11-7z" stroke-width="2.5"/></svg>';
     var header = el('header', { class: 'site-header' }, [
       el('div', { class: 'bar' }, [
-        el('a', { class: 'logo', href: BASE }, [el('span', { class: 'mark', 'aria-hidden': 'true', text: 'A' }), 'Practice shop ', el('small', { text: 'by Replayable' })]),
+        el('a', { class: 'logo', href: BASE }, [mark, 'Practice shop ', el('small', { text: 'by Replayable' })]),
         el('button', { class: 'btn btn-secondary btn-small menu-toggle', type: 'button', 'aria-controls': 'main-nav', 'aria-expanded': 'false', text: 'Menu',
           onclick: function (e) { var open = nav.classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); } }),
         nav
