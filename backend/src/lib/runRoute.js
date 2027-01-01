@@ -255,3 +255,11 @@ function placeAmong({ kindRequired, ownOnly, cloud, computers, requestedBy, engi
   if (kindRequired === 'any') return { ...base, place: 'cloud', reason: nobody, computer: null, waiting: false };
   return { ...base, place: 'none', reason: lackEngine ? nobody : cloud || 'no-computer', computer: null, waiting: false };
 }
+
+// The same answer when the server's own runner is not running (services/runnerPresence.js): what it
+// was to take waits for a busy computer, or nothing can take it ('runner-off').
+export function withoutServerRunner(answer) {
+  if (answer.place !== 'cloud') return answer;
+  if (answer.reason === 'computers-busy') return { ...answer, place: 'computer', reason: 'busy', waiting: true };
+  return { ...answer, place: 'none', reason: answer.reason === 'engine-missing' ? answer.reason : 'runner-off' };
+}

@@ -27,7 +27,8 @@ import { requireGridTargets, gridJobPayload, gridRunColumn, gridLabel, fetchSess
 import { gridCredentials } from './grid.js';
 import { requireStepDelay, requireStepDelayTarget } from '../lib/stepDelay.js';
 import { namesCarried, refusalReason, refusal as browserRunRefusal } from '../lib/browserRunSecrets.js';
-import { requesterOf, routeJob, predictRoute, testScope, mayTake, startedOn } from '../lib/runRoute.js';
+import { requesterOf, routeJob, predictRoute, withoutServerRunner, testScope, mayTake, startedOn } from '../lib/runRoute.js';
+import { canBeTaken, serverRunnerOnline } from '../services/runnerPresence.js';
 import { rerouteBlocked } from '../lib/blockedReroute.js';
 import { actionsForRun } from '../services/includedTestsService.js';
 import * as audit from '../services/auditService.js';
@@ -80,10 +81,11 @@ router.get('/run-route', async (req, res) => {
     const routing = { execution: grid ? 'hosted' : req.query.execution === 'local' ? 'local' : 'auto', hostedFeature, cloudAllowed: true, sharing: true, scope, proxy, requestedBy };
     const computers = await jobService.listComputers(req.orgId);
     const route = routeJob(routing);
+    const predicted = predictRoute({ route, computers, requestedBy, engines, minApp, fromComputer: startedOn({ fromComputer: req.query.from, fromComputerState: req.query.fromState }) });
     res.json({
       ok: true,
       route: {
-        ...predictRoute({ route, computers, requestedBy, engines, minApp, fromComputer: startedOn({ fromComputer: req.query.from, fromComputerState: req.query.fromState }) }),
+        ...(predicted.place === 'cloud' && !(await serverRunnerOnline()) ? withoutServerRunner(predicted) : predicted),
         kind: route.kindRequired, scope, hostedFeature, sharing: routing.sharing,
         // Computers of the organization at all, whoever may use them: "get the desktop app" or "open it".
         computers: computers.length, computersOnline: computers.filter(c => c.online).length,
@@ -254,6 +256,12 @@ router.post('/sessions/:sessionId/run', async (req, res) => {
       const reason = await privateReason();
       if (reason) return res.status(403).json(browserRunRefusal(reason));
     }
+    // Before any run exists and any counter moves: is there anything that can take it?
+    if (!browserRun) {
+      const taken = await canBeTaken({ orgId: req.orgId, auth: req.auth, execution: gridOnHosted ? 'hosted' : requested, scope: testScope(substituteVariables(runActions, stepVars)), proxy: !!proxyFromVariables(variables) });
+      if (taken.refusal) return res.status(409).json(taken.refusal);
+      if (taken.waitsForComputer) res.set('X-QA-Queued-For', 'offline-worker');
+    }
     if (counters) {
       try { ({ environmentVariables: variables, actions: runActions, stepVariables: stepVars, sources, recordedIn, made, baseUrl } = await prepareRun(asked)); }
       catch (err) { return res.status(err.status || 500).json({ ok: false, code: err.code, ...(err.variables ? { variables: err.variables } : {}), error: err.message }); }
@@ -390,6 +398,13 @@ async function pipelineWorkerOf(req, id) {
   return { id: w.id };
 }
 
+// A batch when nothing is there to run any of it: refused, like a single run.
+async function nothingTakesBatch(req, res) {
+  const { refusal } = await canBeTaken({ orgId: req.orgId, auth: req.auth });
+  if (refusal) res.status(409).json(refusal);
+  return !!refusal;
+}
+
 router.post('/runs/batch', async (req, res) => {
   try {
     const { tag, environmentName, triggeredBy, projectIds, story, github, aiAnalysis } = req.body;
@@ -398,6 +413,7 @@ router.post('/runs/batch', async (req, res) => {
     if (req.body.rerunOf != null) {
       if (tag || story || req.body.all || req.body.savedBatch != null || req.body.jiraSprint != null || req.body.jiraVersion != null) return res.status(400).json({ ok: false, code: 'MATCH_AMBIGUOUS', error: 'rerunOf names its own tests: give it alone.' });
       if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(req.body.rerunOf))) return res.status(400).json({ ok: false, error: 'rerunOf must be the id of a batch' });
+      if (await nothingTakesBatch(req, res)) return;
       const again = await runBatchService.rerunFailed(req.body.rerunOf, req.orgId, { whole: true, requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body) });
       return res.status(201).json({ ok: true, ...again, dashboardUrl: (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/$/, '') });
     }
@@ -407,6 +423,7 @@ router.post('/runs/batch', async (req, res) => {
     // computer this same key registered: a key cannot send its batch to somebody's desktop app.
     const onWorker = req.body.onWorker != null ? await pipelineWorkerOf(req, req.body.onWorker) : null;
     if (onWorker && onWorker.refused) return res.status(onWorker.status).json({ ok: false, code: onWorker.code, error: onWorker.error });
+    if (!onWorker && await nothingTakesBatch(req, res)) return;
     // `savedBatch`: a saved batch by name or id (services/savedBatchService.js): its own tests, lines and
     // environment. Nothing else selects tests then.
     if (req.body.savedBatch != null) {
@@ -484,6 +501,7 @@ router.get('/runs/batch/preview', async (req, res) => {
 // environments, screen size and browsers. The first batch keeps its results.
 router.post('/runs/batch/:id/rerun-failed', async (req, res) => {
   try {
+    if (await nothingTakesBatch(req, res)) return;
     const result = await runBatchService.rerunFailed(req.params.id, req.orgId, {
       requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body),
     });
@@ -497,6 +515,7 @@ router.post('/runs/batch/:id/rerun-failed', async (req, res) => {
 // "Run this group again": one group of a batch plan's batch (its `group_key`), as a new batch.
 router.post('/runs/batch/:id/rerun-group', async (req, res) => {
   try {
+    if (await nothingTakesBatch(req, res)) return;
     const result = await runBatchService.rerunGroup(req.params.id, req.body?.group, req.orgId, { requestedBy: requesterOf(req.auth), fromComputer: startedOn(req.body) });
     res.status(201).json({ ok: true, ...result });
   } catch (err) {

@@ -59,6 +59,7 @@ jobs:
       QA_CI_KEY: ci-ci-key
       EXECUTION_MODE: queue
       AUTH_RATE_LIMIT: '5000'
+      RUNNERS_ON_DEMAND: 'true'      # no runner here: runs are queued and read, not refused
       DASHBOARD_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4

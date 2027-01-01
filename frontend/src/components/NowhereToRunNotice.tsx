@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { CircleAlert, Globe, Laptop, X } from 'lucide-react';
+import { CircleAlert, Globe, Laptop, Server, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import { desktop, useDesktopStatus } from '../lib/desktop';
@@ -59,11 +59,11 @@ export function NowhereToRunNotice() {
   function hide() { try { if (org?.id) localStorage.setItem(HIDDEN_KEY, org.id); } catch { /* private window */ } setHidden(true); }
   // Inside the desktop app the notice is about that computer (getting ready, paused): said as it is.
   if (inApp) return <RunPlace saying={saying} heading={null} className="mb-4 no-print" />;
-  return <WaysToRun title={saying.title} actions={saying.actions} onHide={hide} />;
+  return <WaysToRun title={saying.title} actions={saying.actions} runnerOff={route?.reason === 'runner-off'} onHide={hide} />;
 }
 
 // The ways tests can run, each with what it is. Only the ways the route offers are listed.
-function WaysToRun({ title, actions, onHide }: { title: string; actions: RouteAction[]; onHide: () => void }) {
+function WaysToRun({ title, actions, runnerOff, onHide }: { title: string; actions: RouteAction[]; runnerOff: boolean; onHide: () => void }) {
   const has = (a: RouteAction) => actions.includes(a);
   // On a phone the ways are one tap away, so the notice does not fill the first screen.
   const [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 768);
@@ -80,6 +80,11 @@ function WaysToRun({ title, actions, onHide }: { title: string; actions: RouteAc
       <Way key="browser" icon={<Globe />} name="This browser">
         The Replayable Recorder replays a test in a tab while you watch.{' '}
         <a href={EXTENSION_INSTALL_URL} target="_blank" rel="noreferrer" className={link}>Get the recorder</a>
+      </Way>
+    ),
+    runnerOff && (
+      <Way key="server" icon={<Server />} name="The server’s own runner">
+        It is not running. The person who runs this server can start it: <code>docker compose up -d runner</code>
       </Way>
     ),
     has('where-tests-run') && (

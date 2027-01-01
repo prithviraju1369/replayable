@@ -13,15 +13,18 @@ import * as projectService from './projectService.js';
 import * as runService from './runService.js';
 import * as datasetService from './datasetService.js';
 import { prepareRun, chooseEnvironmentId } from './runVariables.js';
-import { requesterOf } from '../lib/runRoute.js';
+import { requesterOf, testScope } from '../lib/runRoute.js';
+import { canBeTaken } from './runnerPresence.js';
 
 export const MAX_ROWS_PER_RUN = 200;
 
 const refuse = (status, body) => Object.assign(new Error(body.error), { status, body: { ok: false, ...body } });
 
-// A run always has somewhere to go: the server's own runners take what no computer can.
-async function refuseUnrunnable() {
-  return { queuedForOfflineWorker: false };
+// Nothing that can take the runs: refused before any exists (services/runnerPresence.js).
+async function refuseUnrunnable({ orgId, auth, execution, scope }) {
+  const { refusal, waitsForComputer } = await canBeTaken({ orgId, auth, execution, scope });
+  if (refusal) throw refuse(409, refusal);
+  return { queuedForOfflineWorker: waitsForComputer };
 }
 
 // "Run again" for one column of an existing comparison: the rows named must already be
@@ -63,7 +66,7 @@ export async function runDataset({ sessionId, datasetId, rowIds = null, environm
   if (rows.length === 0) throw refuse(400, { code: 'NO_ROWS', error: 'This dataset has no rows to run.' });
   if (rows.length > MAX_ROWS_PER_RUN) throw refuse(400, { code: 'TOO_MANY_ROWS', error: `At most ${MAX_ROWS_PER_RUN} rows can be run at once (${rows.length} chosen). Pick some of the rows.` });
 
-  const { queuedForOfflineWorker } = await refuseUnrunnable();
+  const { queuedForOfflineWorker } = await refuseUnrunnable({ orgId, auth, execution: requested, scope: testScope(actions) });
 
   // Every row is resolved before anything is created: a row that leaves a variable without
   // a value refuses the whole request, naming the row, instead of starting some of the runs.

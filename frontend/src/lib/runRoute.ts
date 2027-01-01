@@ -190,7 +190,8 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
   // Nothing of the organization's can take it now.
   const why = route.reason;
   if (browserAllowed) {
-    const because = why === 'localhost' ? 'This test opens a site on your own computer, and the desktop app is not open here.'
+    const because = why === 'runner-off' ? "The server's own runner is not running, and no computer of yours is online."
+      : why === 'localhost' ? 'This test opens a site on your own computer, and the desktop app is not open here.'
       : why === 'private-address' ? 'This test opens a site on your own network, and no computer of yours is online.'
       : 'No computer of yours is online.';
     return { place: 'browser', title: 'Runs in this browser', detail: `${because} ${BROWSER_HOW}`, tone: 'ok', canRun: true, execution: 'browser', actions: ctx.desktopWorker ? [] : ['open-app'], browserOffered: false };
@@ -208,6 +209,11 @@ export function describeRoute(route: RunRoute | null, ctx: RouteContext): RouteS
   }
   const start = ctx.general ? 'run your tests' : 'run this test';
   const extension: RouteAction[] = ctx.extension || ctx.browserPossible === false ? [] : ['get-extension'];
+  if (why === 'runner-off') {
+    const startIt = 'The person who runs this server can start it: docker compose up -d runner.';
+    if (route.kind === 'hosted') return { ...stop, title: 'The server’s own runner is not running', detail: `Only it can take this run. ${startIt}`, actions: [] };
+    return { ...stop, title: `Nothing can ${start} now`, detail: `The server’s own runner is not running, and no computer of yours is online. Open the Replayable app on your computer, or start the runner. ${startIt}`, actions: ['open-app', 'get-app', ...extension] };
+  }
   if (why === 'localhost') return { ...stop, title: 'Open the app to run this test', detail: `This test opens a site on your own computer (localhost), so only that computer can run it. Open the Replayable app there. ${FREE_THERE}`, actions: ['open-app', 'get-app', ...extension] };
   if (why === 'private-address') return { ...stop, title: 'Open the app to run this test', detail: 'This test opens a site on your own network, which the cloud cannot reach. Open the Replayable app on a computer in that network.', actions: ['open-app', 'get-app', ...extension] };
   if (why === 'engine-missing') return { ...stop, title: 'Install the browser you picked', detail: 'It is not installed on a computer of yours that is online, and the cloud is not available to this run. Install it in the desktop app: Where tests run → Browsers on this computer.', actions: ['where-tests-run'] };

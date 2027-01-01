@@ -256,7 +256,7 @@ test('what a run does and a person can change is in the fingerprint; what a run 
   await q("UPDATE actions SET code = $2, locator_value_1 = '#a', value = '#b' WHERE session_id = $1 AND sequence = 2", [code({ learned: ['#a'], learnedTo: '#b' })]); assert.equal(await hash(), drag, 'a run learned where it is dragged to'); await q("UPDATE actions SET value = '#elsewhere' WHERE session_id = $1 AND sequence = 2"); assert.notEqual(await hash(), drag);
   await q("UPDATE actions SET action_type = 'click', code = NULL, locator_value_1 = '#c', value = NULL, click_point = '{\"x\":0.1,\"y\":0.1}' WHERE session_id = $1 AND sequence = 2"); const at = await hash(); await q("UPDATE actions SET click_point = '{\"x\":0.95,\"y\":0.95}' WHERE session_id = $1 AND sequence = 2"); assert.notEqual(await hash(), at, 'where it clicks');
   // The run itself keeps it, however it is started.
-  const r = await api(`/sessions/${id}/run`, { method: 'POST', token: A.token, body: { execution: 'local' } }); assert.equal(r.status, 201, r.text); assert.equal((await query('SELECT steps_hash FROM runs WHERE id = $1', [r.data.run.id])).rows[0].steps_hash, await hash());
+  const r = await api(`/sessions/${id}/run`, { method: 'POST', token: A.token, body: {} }); assert.equal(r.status, 201, r.text); assert.equal((await query('SELECT steps_hash FROM runs WHERE id = $1', [r.data.run.id])).rows[0].steps_hash, await hash());
 });
 
 test('tests that run each other many times, a page of tests with many stories and a large file halt nobody', async () => {

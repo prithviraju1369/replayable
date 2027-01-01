@@ -68,6 +68,13 @@ test('nothing can run: says so and asks for the desktop app, by what is missing'
   assert.match(notMine.detail, /None of the connected computers is yours/);
   assert.match(describeRoute(none({ reason: 'localhost', cloud: 'localhost', scope: 'loopback' }), WEB).detail, /localhost\), so only that computer can run it/);
   assert.match(describeRoute(none({ reason: 'private-address', cloud: 'private-address', scope: 'private' }), WEB).detail, /your own network, which the cloud cannot reach/);
+  // The server's own runner is not running: said, with who can start it and how.
+  const off = describeRoute(none({ reason: 'runner-off', cloud: null, kind: 'any' }), WEB);
+  assert.deepEqual([off.place, off.canRun, off.title], ['none', false, 'Nothing can run this test now']);
+  assert.match(off.detail, /own runner is not running, and no computer of yours is online.*docker compose up -d runner/);
+  const onlyIt = describeRoute(none({ reason: 'runner-off', cloud: null, kind: 'hosted' }), WEB);
+  assert.match(onlyIt.detail, /Only it can take this run/); assert.deepEqual(onlyIt.actions, []);
+  assert.match(describeRoute(none({ reason: 'runner-off', cloud: null, kind: 'any' }), { extension: true }).detail, /^The server's own runner is not running/);
   // Where one browser window cannot do it, the extension is not suggested.
   assert.ok(!describeRoute(none(), { extension: false, browserPossible: false }).actions.includes('get-extension'));
 });

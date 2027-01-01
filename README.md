@@ -122,6 +122,51 @@ docker compose down          # stop; data is kept
 docker compose down -v       # stop and delete the database and stored results
 ```
 
+### Saving your data (backup)
+
+Three things make up your installation: the database, the pictures of the runs, and `.env`. Without
+the `SECRET_ENCRYPTION_KEY` in that `.env`, saved passwords and keys cannot be read again. In the
+`replayable` folder, while it is running:
+
+```bash
+mkdir -p backup
+docker compose exec -T postgres pg_dump -U qa -Fc replayable > backup/database.dump
+docker compose cp backend:/app/screenshots backup/
+cp .env backup/env
+```
+
+Keep the `backup` folder somewhere else, and private: it holds your keys. To put it back, on this
+computer or a new one (this replaces what is in the database there):
+
+```bash
+cp backup/env .env
+docker compose up -d postgres && sleep 10
+docker compose stop backend runner
+docker compose exec -T postgres dropdb -U qa --if-exists replayable
+docker compose exec -T postgres createdb -U qa replayable
+docker compose exec -T postgres pg_restore -U qa -d replayable < backup/database.dump
+docker compose up -d --build
+docker compose cp backup/screenshots/. backend:/app/screenshots
+```
+
+### Moving to a newer version
+
+Make a backup first. Then, in the `replayable` folder:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+The server brings the database up to date by itself when it starts; your tests and results stay.
+Compare `.env.example` with your `.env` for new settings: all but the three keys may stay unset. An
+older version does not read a newer database, so the way back is the backup.
+
+The other parts are updated by hand: in `replayable-recorder` run `git pull`, `npm install` and
+`npm run build`, then press Reload on its card in `chrome://extensions`; build the desktop app again
+(`desktop/README.md`) and install it over the one you have, which keeps its sign-in and schedules;
+build the command-line runner again (see below).
+
 ### For other people than yourself
 
 On a server others reach by a name, set in `.env`: `DASHBOARD_URL` and `ALLOWED_ORIGINS` (the
@@ -135,6 +180,8 @@ outside. Build the recorder for that address (`REPLAY_API_URL=https://…`, see 
 - `required variable ... is missing a value`: one of the three keys in step 3 is empty.
 - A port is taken: something else uses 3000, 4400, 5001 or 5433. Stop it, or change the port on the left
   of the `ports:` lines in `docker-compose.yml`.
+- “The server's own runner is not running”: start it with `docker compose up -d runner`, and look at
+  `docker compose logs runner` if it stops again.
 - `docker compose logs backend` and `docker compose logs runner` show what the server and the runner did.
 
 ## Development
@@ -163,7 +210,8 @@ npm run design:check                      # colours come from the design tokens
 
 The `test:e2e` tests need the database and a server that is running (`npm run dev -w
 @replayable/backend`), started with `QA_DASHBOARD_KEY` and `QA_CI_KEY` set in `.env` and
-`AUTH_RATE_LIMIT=5000`: the tests sign up many accounts. `.github/workflows/ci.yml` shows the whole set-up.
+`AUTH_RATE_LIMIT=5000` (the tests sign up many accounts) and `RUNNERS_ON_DEMAND=true` (they start runs
+without a runner). `.github/workflows/ci.yml` shows the whole set-up.
 
 After a change to the API's description run `npm run docs:build`: `/docs` is made from it, and a
 test fails when the two differ.

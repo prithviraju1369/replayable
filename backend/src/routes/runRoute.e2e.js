@@ -208,3 +208,24 @@ test('a worker\'s picture is kept, and only a plain file of its own run can be r
   await query(`UPDATE jobs SET status = 'failed', completed_at = NOW() WHERE run_id = $1 AND status = 'queued'`, [other]);
   await jobs.complete(job.id, computer.id, { status: 'completed' });
 });
+
+test('nothing that can take a run: refused with the reason, and no run is left behind', async () => {
+  const o = await freshOrg('nowhere');
+  const p = await api('/projects', { method: 'POST', token: o.token, body: { name: 'Nowhere', baseUrl: 'https://example.com' } }); assert.equal(p.status, 201, p.text);
+  const local = await record(o.token, p.data.project.id, 'On this computer', 'http://localhost:9/'), open = await record(o.token, p.data.project.id, 'Anywhere', 'https://example.com/');
+  const start = (id, body = {}) => api(`/sessions/${id}/run`, { method: 'POST', token: o.token, body });
+  const a = await start(local); assert.deepEqual([a.status, a.data.code], [409, 'NO_WORKER'], a.text); assert.match(a.data.error, /localhost/);
+  // The server's own runner is not there (this process decides, so the setting of the test server is put aside).
+  const was = process.env.RUNNERS_ON_DEMAND; delete process.env.RUNNERS_ON_DEMAND;
+  const { deps } = await import('../services/runnerPresence.js'), ask = deps.query; deps.query = async () => ({ rows: [{ online: false }] });
+  try {
+    const r = await route(o.token, `?sessionId=${open}`); assert.deepEqual([r.place, r.reason], ['none', 'runner-off']);
+    for (const x of [await start(open), await start(open, { execution: 'hosted' }), await api('/runs/batch', { method: 'POST', token: o.token, body: { all: true, projectIds: [p.data.project.id] } })]) {
+      assert.deepEqual([x.status, x.data.code], [409, 'NO_WORKER'], x.text); assert.match(x.data.error, /runner is not running/);
+    }
+  } finally { deps.query = ask; if (was !== undefined) process.env.RUNNERS_ON_DEMAND = was; }
+  assert.equal((await query('SELECT COUNT(*)::int AS n FROM runs WHERE session_id = ANY($1)', [[local, open]])).rows[0].n, 0);
+  // A computer that is known but closed: the run for it waits, and the answer says so.
+  await query("INSERT INTO workers (org_id, name, kind, last_seen_at) VALUES ($1, $2, 'desktop', NOW() - interval '1 day')", [o.org.id, `Closed-${stamp}`]);
+  assert.equal((await start(local)).status, 201);
+});
