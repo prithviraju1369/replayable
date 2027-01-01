@@ -99,6 +99,9 @@ the server's log:
 docker compose logs backend | grep "\[email:log\]"
 ```
 
+To open the admin page (`/admin`), the address named in `STAFF_EMAILS` has to be confirmed: open
+its confirmation link from that log once.
+
 ### 6. Record and run a first test
 
 1. Build and load the recorder (see "The recorder" below), click its icon and sign in: a page of
